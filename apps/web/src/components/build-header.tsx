@@ -53,6 +53,7 @@ function AcceptAll({
     <Button
       variant="outline"
       disabled={!hydrated || busy || !reviewable || toReview === 0}
+      icon="check"
       onClick={accept}
       size="sm"
     >
@@ -109,6 +110,7 @@ function ReviewActions({
         <Button
           size="sm"
           data-testid="review-next"
+          icon="chevron-right"
           href={hrefTo("/projects/$projectId/builds/$buildId/snapshots/$snapshotId", {
             projectId,
             buildId,
@@ -118,7 +120,7 @@ function ReviewActions({
           Review next
         </Button>
       ) : (
-        <Button disabled size="sm" data-testid="review-next">
+        <Button disabled size="sm" data-testid="review-next" icon="chevron-right">
           Review next
         </Button>
       )}

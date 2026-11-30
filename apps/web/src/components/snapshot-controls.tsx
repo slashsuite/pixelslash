@@ -83,6 +83,7 @@ function CompositionToggle({
         title={
           side ? "Draw the composition findings on Branch" : "Findings are drawn side by side only"
         }
+        icon="grid"
         onClick={() => onChange(!on)}
       >
         Composition
@@ -110,6 +111,7 @@ function PanelButton({ panel }: { panel: PanelToggle }) {
           ? "The panel stays open while you flag or ignore an area"
           : "Show or hide the side panel (the summary, the explanation and the tools)"
       }
+      icon="window"
       onClick={panel.onToggle}
     >
       Side panel
@@ -171,6 +173,7 @@ export function ViewerControls({
           title={
             measured ? "Draw the measured regions" : "Nothing was measured, so nothing to draw"
           }
+          icon="diff"
           onClick={() => onHighlight(!highlight)}
         >
           {highlight ? "Highlight on" : "Highlight off"}
