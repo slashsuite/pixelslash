@@ -24,6 +24,41 @@ function sources(dir: string): string[] {
   });
 }
 
+/*
+ * The docs site lists every flag of a command with the sentence cli.md opens on it: a bullet, a
+ * table row or a paragraph that starts with the flag in backticks and then a capitalised sentence.
+ * A flag that only `upload` takes has nowhere else to borrow one from, so each must have its own.
+ */
+const flagsIn = (line: string): string[] =>
+  [...line.matchAll(/--[a-z][a-z0-9-]*/g)].map((m) => m[0]);
+describe("upload's own flags", () => {
+  const synopses = CLI_MD.split("\n").filter((l) => /^pixelslash [a-z]/.test(l));
+  const elsewhere = new Set(
+    synopses.filter((l) => !l.startsWith("pixelslash upload ")).flatMap(flagsIn),
+  );
+  const own = [
+    ...new Set(synopses.filter((l) => l.startsWith("pixelslash upload ")).flatMap(flagsIn)),
+  ]
+    .filter((flag) => !elsewhere.has(flag))
+    .toSorted(byName);
+  const LEAD =
+    /^(?:[-*] |\| )?(`--[a-z][a-z0-9-]*[^`]*`(?:,? (?:and |or )?`--[a-z][a-z0-9-]*[^`]*`)*)[.:,]? ?(.*)$/;
+  const described = new Set(
+    CLI_MD.split("\n").flatMap((line) => {
+      const lead = LEAD.exec(line.trim());
+      return lead?.[1] && /^[A-Z]/.test(lead[2] ?? "") ? flagsIn(lead[1]) : [];
+    }),
+  );
+
+  test("are the bundle, brief and skipped flags", () => {
+    expect(own).toEqual(["--brief", "--brief-text", "--bundle", "--skipped"]);
+  });
+
+  test("each opens a line of cli.md that says what it does", () => {
+    expect(own.filter((flag) => !described.has(flag))).toEqual([]);
+  });
+});
+
 describe("--only", () => {
   const cliSrc = join(ROOT, "packages/cli/src");
   // A command's file is named after it (capture.ts, check.ts), and only a parser that calls takeOnly takes the flag.
