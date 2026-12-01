@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, test } from "vitest";
 import { flagSnapshot } from "#/db/flags";
 import { reviewSnapshot } from "#/db/review";
@@ -6,6 +7,9 @@ import { RED, shot } from "#/diff/test-shots";
 import { verifySignedImagePath } from "#/storage/signed";
 import { get, world } from "./test-read";
 import { must } from "#/test/must";
+
+const aString: unknown = expect.any(String);
+const aNumber: unknown = expect.any(Number);
 
 describe("the read API (ob 1729)", () => {
   test("projects: a personal token sees its user's orgs, a CI token its one project", async () => {
@@ -58,7 +62,7 @@ describe("the read API (ob 1729)", () => {
         skipped_flaky: 0,
         against_main: { changed: 1, new: 1 },
       },
-      created_at: expect.any(String),
+      created_at: aString,
       web_url: `http://app.test/projects/${w.projectId}/builds/${w.feature.id}`,
     });
     const onMain = await get(w.deps, `/api/v1/projects/${w.projectId}/builds?branch=main`, w.ada);
@@ -145,17 +149,17 @@ describe("the read API (ob 1729)", () => {
       diff_status: "changed",
       review_state: "accepted",
       reviewed_by: "ada",
-      reviewed_at: expect.any(String),
+      reviewed_at: aString,
       awaits_decision: false,
       carried_from: null,
       approved_earlier: null,
       web_url: `http://app.test/projects/${w.projectId}/builds/${w.feature.id}/snapshots/${about.id}`,
     });
-    expect(changed?.diff_result).toMatchObject({ size_changed: false, width: expect.any(Number) });
+    expect(changed?.diff_result).toMatchObject({ size_changed: false, width: aNumber });
     expect(changed?.diff_result?.changed_pixels).toBeGreaterThan(0);
     expect(changed?.diff_result?.regions[0]).toMatchObject({
       kind: "change",
-      changed_pixels: expect.any(Number),
+      changed_pixels: aNumber,
     });
     expect(changed).not.toHaveProperty("images");
   });
@@ -174,22 +178,26 @@ describe("the read API (ob 1729)", () => {
     expect(res.status).toBe(200);
     const { snapshot } = res.body;
     expect(snapshot).toMatchObject({ id: about.id, name: "about", diff_status: "changed" });
-    for (const [which, key] of [
-      ["head", about.imageKey],
-      ["baseline", about.baselineKey],
-      ["diff", about.diffKey],
-    ] as const) {
-      const url = new URL(must(snapshot.images[which]));
-      expect(url.origin).toBe("http://app.test");
-      expect(decodeURIComponent(url.pathname)).toBe(`/images/orgs/${w.orgId}/${key}`);
-      const ok = await verifySignedImagePath({
-        key: `orgs/${w.orgId}/${key}`,
-        expires: url.searchParams.get("exp"),
-        sig: url.searchParams.get("sig"),
-        secret: "test-image-secret",
-      });
-      expect(ok).toBe(true);
-    }
+    await inOrder(
+      [
+        ["head", about.imageKey],
+        ["baseline", about.baselineKey],
+        ["diff", about.diffKey],
+      ] as const,
+      async ([which, key]) => {
+        const url = new URL(must(snapshot.images[which]));
+        expect(url.origin).toBe("http://app.test");
+        expect(decodeURIComponent(url.pathname)).toBe(`/images/orgs/${w.orgId}/${key}`);
+        const ok = await verifySignedImagePath({
+          key: `orgs/${w.orgId}/${key}`,
+          expires: url.searchParams.get("exp"),
+          sig: url.searchParams.get("sig"),
+          secret: "test-image-secret",
+        });
+        expect(ok).toBe(true);
+        return true;
+      },
+    );
     const pricing = await w.shotOf(w.feature.id, "pricing");
     const fresh = await get(w.deps, `/api/v1/snapshots/${pricing.id}`, w.ada);
     expect(fresh.body.snapshot.images).toMatchObject({ baseline: null, diff: null });
@@ -231,6 +239,7 @@ describe("the read API (ob 1729)", () => {
     const homeFlag = all.body.detection_flags.find(
       (f: { snapshot: { id: string } }) => f.snapshot.id === home.id,
     );
+    const signedImage: unknown = expect.stringContaining("/images/");
     expect(homeFlag).toMatchObject({
       kind: "missed",
       note: "button moved",
@@ -238,7 +247,7 @@ describe("the read API (ob 1729)", () => {
       by: "ada",
       build: { id: w.feature.id, branch: "feature", commit_sha: sha(2) },
       measured: { diff_status: "unchanged", changed_pixels: 0 },
-      images: { head: expect.stringContaining("/images/") },
+      images: { head: signedImage },
     });
     const first = await get(w.deps, `${path}?limit=1`, w.ada);
     expect(first.body.detection_flags).toHaveLength(1);

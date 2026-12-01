@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import type { RenderJob, RenderOutcome } from "@slashsuite/pixelslash-engine";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { type Kept, MAX_QUEUED, MAX_STARTS, fileStore, renderWorker } from "./render-worker";
 
 const post = (body: unknown, type = "application/json") =>
@@ -25,6 +26,17 @@ function gatedRender() {
   return { events, render, release: () => waiting.shift()?.() };
 }
 
+type Worker = ReturnType<typeof renderWorker>;
+
+/** Hands `worker` a job for each build, one at a time, and expects each taken (202). */
+async function handEach(worker: Worker, ids: string[], token?: string) {
+  await inOrder(ids, async (id) => {
+    const res = await worker.handle(post({ buildId: id, token: token ?? `psr_${id}.x` }));
+    expect(res.status).toBe(202);
+    return true;
+  });
+}
+
 /** A store in memory: `saved` is what a new worker would load. */
 function memoryStore(start: Kept[] = []) {
   const store = {
@@ -43,8 +55,7 @@ describe("the render worker", () => {
     expect((await worker.handle(post({ buildId: "a", token: "psr_a.x" }))).status).toBe(202);
     expect((await worker.handle(post({ buildId: "b", token: "psr_b.x" }))).status).toBe(202);
     // The same build handed again (a retried finalise), rendering or queued, is not queued twice.
-    for (const id of ["a", "b"])
-      expect((await worker.handle(post({ buildId: id, token: `psr_${id}.x` }))).status).toBe(202);
+    await handEach(worker, ["a", "b"]);
     const health = await worker.handle(new Request("http://127.0.0.1:3100/health"));
     expect(await health.json()).toEqual({ queued: 1, rendering: ["a"] });
     expect(gated.events).toEqual(["start a"]);
@@ -66,8 +77,8 @@ describe("the render worker", () => {
     const plain = post({ buildId: "a", token: "t" }, "text/plain");
     expect((await worker.handle(plain)).status).toBe(415);
     expect((await worker.handle(post({ buildId: "", token: "t" }))).status).toBe(400);
-    for (let i = 0; i <= MAX_QUEUED; i++)
-      expect((await worker.handle(post({ buildId: `b${i}`, token: "t" }))).status).toBe(202);
+    const full = Array.from({ length: MAX_QUEUED + 1 }, (_, i) => `b${i}`);
+    await handEach(worker, full, "t");
     expect((await worker.handle(post({ buildId: "late", token: "t" }))).status).toBe(503);
     expect((await worker.handle(new Request("http://127.0.0.1:3100/other"))).status).toBe(404);
 
@@ -84,8 +95,7 @@ describe("the render worker", () => {
     const store = memoryStore();
     const gated = gatedRender();
     const first = renderWorker(gated.render, () => {}, { store });
-    for (const id of ["a", "b", "c"])
-      await first.handle(post({ buildId: id, token: `psr_${id}.x` }));
+    await handEach(first, ["a", "b", "c"]);
     // a is being rendered (started once), b and c wait: the worker is killed here.
     expect(store.saved).toEqual([
       { buildId: "a", token: "psr_a.x", starts: 1 },
@@ -191,8 +201,7 @@ describe("the render worker", () => {
     const store = memoryStore();
     const gated = gatedRender();
     const worker = renderWorker(gated.render, () => {}, { store, builds: 2 });
-    for (const id of ["a", "b", "c", "d"])
-      await worker.handle(post({ buildId: id, token: `psr_${id}.x` }));
+    await handEach(worker, ["a", "b", "c", "d"]);
     expect(gated.events).toEqual(["start a", "start b"]);
     const health = await worker.handle(new Request("http://127.0.0.1:3100/health"));
     expect(await health.json()).toEqual({ queued: 2, rendering: ["a", "b"] });
@@ -261,8 +270,7 @@ describe("the render worker", () => {
       );
     };
     const worker = renderWorker(render, (l) => lines.push(l), { store });
-    for (const id of ["a", "b", "c"])
-      await worker.handle(post({ buildId: id, token: `psr_${id}.x` }));
+    await handEach(worker, ["a", "b", "c"]);
     const del = (id: string) =>
       worker.handle(new Request(`http://127.0.0.1:3100/jobs/${id}`, { method: "DELETE" }));
     expect(await (await del("b")).json()).toEqual({ dropped: "queued" });

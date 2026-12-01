@@ -17,7 +17,24 @@ vi.mock("@sentry/cloudflare", async (original) => ({
 
 /** The commit status the App posts on a build's commit (PS-23), against a stand-in for GitHub's API. */
 
-const bodies = (calls: Call[]) => calls.map((c): StatusBody => JSON.parse(c.raw));
+const bodies = (calls: Call[]) => calls.map((c) => statusBody(c.raw));
+
+/** A commit status as it was sent to GitHub; a body that is not one fails the test. */
+function statusBody(raw: string): StatusBody {
+  const sent: unknown = JSON.parse(raw);
+  if (!isStatusBody(sent)) throw new Error(`not a commit status: ${raw}`);
+  return sent;
+}
+
+const STATES: ReadonlySet<unknown> = new Set(["pending", "success", "failure"]);
+const field = (x: object, key: string): unknown => Reflect.get(x, key);
+const isStatusBody = (x: unknown): x is StatusBody =>
+  typeof x === "object" &&
+  x !== null &&
+  STATES.has(field(x, "state")) &&
+  typeof field(x, "context") === "string" &&
+  typeof field(x, "description") === "string" &&
+  ["string", "undefined"].includes(typeof field(x, "target_url"));
 const states = (calls: Call[]) => bodies(calls).map((b) => `${b.state} ${b.description}`);
 
 afterEach(() => {

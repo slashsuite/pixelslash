@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, test } from "vitest";
 import { builds, snapshots } from "#/db/schema";
 import { issueOrgToken, issueUserToken } from "#/db/tokens";
@@ -53,10 +54,26 @@ async function changed() {
   const synced = () => {
     const calls = github.statusCalls().slice(seen);
     seen += calls.length;
-    return calls.map((c) => buildOf(JSON.parse(c.raw)));
+    return calls.map((c) => buildOf(statusBody(c.raw)));
   };
   return { ctx, feature, about, ada, synced };
 }
+
+/** A commit status GitHub was sent, read back from its JSON body. */
+function statusBody(raw: string): StatusBody {
+  const parsed: unknown = JSON.parse(raw);
+  if (!isStatusBody(parsed)) throw new Error(`not a commit status: ${raw}`);
+  return parsed;
+}
+
+const isStatusBody = (v: unknown): v is StatusBody =>
+  typeof v === "object" &&
+  v !== null &&
+  "state" in v &&
+  typeof v.state === "string" &&
+  "context" in v &&
+  typeof v.context === "string" &&
+  (!("target_url" in v) || typeof v.target_url === "string");
 
 /** The build id at the end of a status's Details link. */
 const buildOf = (status: StatusBody) => status.target_url?.split("/builds/")[1];
@@ -165,11 +182,13 @@ describe("review over the API", () => {
 
   test("a bad state is 400 and writes nothing", async () => {
     const { ctx, feature, about, ada, synced } = await changed();
-    for (const body of [{ state: "approved" }, {}, "accepted"])
+    await inOrder([{ state: "approved" }, {}, "accepted"], async (body) => {
       expect(await review(ctx, about.id, ada, body)).toMatchObject({
         status: 400,
         body: { error: { code: "bad_request" } },
       });
+      return true;
+    });
     expect(await buildStatus(ctx, feature.id)).toBe("changes");
     expect(synced()).toEqual([]);
   });
@@ -177,16 +196,22 @@ describe("review over the API", () => {
   test("a CI or org token is 403 on any id or body", async () => {
     const { ctx, feature, about, synced } = await changed();
     const org = (await issueOrgToken(ctx.db, ctx.userId, ctx.orgId, "ci")).token;
-    for (const token of [ctx.acme.token, org]) {
-      for (const id of [about.id, "missing"])
-        for (const body of [{ state: "accepted" }, { state: "nope" }])
+    await inOrder([ctx.acme.token, org], async (token) => {
+      await inOrder([about.id, "missing"], (id) =>
+        inOrder([{ state: "accepted" }, { state: "nope" }], async (body) => {
           expect((await review(ctx, id, token, body)).status).toBe(403);
-      for (const id of [feature.id, "missing"])
+          return true;
+        }),
+      );
+      await inOrder([feature.id, "missing"], async (id) => {
         expect(await acceptAll(ctx, id, token)).toMatchObject({
           status: 403,
           body: { error: { code: "forbidden" } },
         });
-    }
+        return true;
+      });
+      return true;
+    });
     expect(await buildStatus(ctx, feature.id)).toBe("changes");
     expect(synced()).toEqual([]);
   });

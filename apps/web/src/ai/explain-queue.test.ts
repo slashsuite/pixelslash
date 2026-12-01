@@ -24,6 +24,19 @@ async function tick(): Promise<false> {
   return false;
 }
 
+/** Moves the clock a tick at a time until `settled` has resolved. */
+async function tickUntil(settled: Promise<boolean>): Promise<void> {
+  if (await Promise.race([settled, tick()])) return;
+  return tickUntil(settled);
+}
+
+/** Lets the event loop turn `left` more times. */
+async function turns(left: number): Promise<void> {
+  if (left === 0) return;
+  await new Promise((resolve) => setImmediate(resolve));
+  return turns(left - 1);
+}
+
 /**
  * `inner`, answering 15 s after it is called, as one call to a reasoning model on the LAN does,
  * unless the call's signal stops it first.
@@ -78,7 +91,7 @@ describe("the explain queue (ob 1875)", () => {
         consumerDeps({ db: ctx.db, blobs: ctx.scoped, now, modelFetch: slow }),
       );
       const settled = drained.then(() => true);
-      for (let done = false; !done;) done = await Promise.race([settled, tick()]);
+      await tickUntil(settled);
       await drained;
     } finally {
       timeout.mockRestore();
@@ -136,7 +149,7 @@ describe("the explain queue (ob 1875)", () => {
       open += 1;
       most = Math.max(most, open);
       // Long enough that every call the shot would start at once has started.
-      for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+      await turns(20);
       open -= 1;
       return modelFetch(url, init);
     };

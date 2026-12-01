@@ -1,5 +1,4 @@
 import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { expect, test } from "@playwright/test";
 import { snapshot } from "@slashsuite/pixelslash-playwright";
 
@@ -25,7 +24,10 @@ test.beforeAll(async () => {
     res.writeHead(200, { "content-type": "text/html" }).end(PAGE);
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/dashboard`;
+  const address = server.address();
+  if (address === null || typeof address === "string")
+    throw new Error(`the server is not on a TCP port: ${String(address)}`);
+  url = `http://127.0.0.1:${address.port}/dashboard`;
 });
 
 test.afterAll(async () => {

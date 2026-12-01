@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/sqlite-proxy";
 import { inject } from "vitest";
@@ -15,6 +15,21 @@ import { ROOT, STATE, WEB, run } from "./paths";
  * What the local-build tests share: the server's URL and D1, one seed that gives a test its own org,
  * and the real CLI. The server itself is `server.ts`, the config's `globalSetup`.
  */
+
+const isView = (value: unknown): value is NodeJS.ArrayBufferView => ArrayBuffer.isView(value);
+
+/** A bound parameter as node:sqlite takes it; Drizzle hands over nothing else, so another value throws. */
+function sqlInput(value: unknown): SQLInputValue {
+  if (
+    value === null ||
+    typeof value === "number" ||
+    typeof value === "bigint" ||
+    typeof value === "string" ||
+    isView(value)
+  )
+    return value;
+  throw new Error(`not a SQLite parameter: ${typeof value}`);
+}
 
 /** The server's URL, from the global setup. */
 export const serverUrl = () => inject("localBuildUrl");
@@ -36,13 +51,15 @@ export function db() {
   const conn = sqlite;
   return drizzle(async (query, params, method) => {
     const stmt = conn.prepare(query);
+    const given: unknown[] = params;
+    const args = given.map(sqlInput);
     // Arrays, not objects: a join selecting two `id` columns must keep both.
     stmt.setReturnArrays(true);
     if (method === "run") {
-      stmt.run(...params);
+      stmt.run(...args);
       return { rows: [] };
     }
-    const rows = stmt.all(...params).map((r) => Object.values(r));
+    const rows = stmt.all(...args).map((r) => Object.values(r));
     return { rows: method === "get" ? (rows[0] ?? []) : rows };
   });
 }

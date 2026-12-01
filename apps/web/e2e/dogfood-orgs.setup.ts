@@ -6,13 +6,15 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import type { CaptureSetup } from "@slashsuite/pixelslash-engine";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { PERSIST, STUB, WEB } from "./dogfood-orgs.config";
 import { getPlatformProxy } from "wrangler";
 import { seedPng } from "./dogfood-images";
 import { seedBlobs, seedSql } from "./dogfood-seed";
 
 async function waitFor(url: string) {
-  for (let i = 0; i < 60; i++) {
+  const poll = async (left: number): Promise<void> => {
+    if (left === 0) throw new Error(`the GitHub stand-in did not come up at ${url}`);
     try {
       if ((await fetch(url)).ok) return;
     } catch {
@@ -20,8 +22,9 @@ async function waitFor(url: string) {
     }
     // oxlint-disable-next-line no-restricted-properties -- a readiness poll on a server this hand-run capture starts in the background (the capture's start takes one readyUrl, the app's), as Playwright's webServer url wait polls; no page state exists yet
     await Bun.sleep(250);
-  }
-  throw new Error(`the GitHub stand-in did not come up at ${url}`);
+    return poll(left - 1);
+  };
+  await poll(60);
 }
 
 /** Put the seeded shots' PNGs in the local bucket the build serves them from. */
@@ -33,10 +36,12 @@ async function seedImages() {
     configPath: join(WEB, "wrangler.jsonc"),
   });
   try {
-    for (const { key, orgId, index, moved } of seedBlobs())
+    await inOrder(seedBlobs(), async ({ key, orgId, index, moved }) => {
       await proxy.env.BLOBS.put(`orgs/${orgId}/${key}`, seedPng(index, moved), {
         httpMetadata: { contentType: "image/png" },
       });
+      return true;
+    });
   } finally {
     await proxy.dispose();
   }

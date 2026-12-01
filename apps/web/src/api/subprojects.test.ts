@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, test } from "vitest";
 import { InheritedFromParentError } from "#/db/effective";
 import { projectModelFor, setOrgModel, setProjectModel } from "#/db/models";
@@ -224,14 +225,19 @@ describe("what a subproject reads from its parent", () => {
       githubComment: true,
     });
 
-    for (const write of [
-      () => setGithubRepo(db, userId, w.e2e.id, "acme/e2e"),
-      () => setDefaultBranch(db, userId, w.e2e.id, "dev"),
-      () => setGithubComment(db, userId, w.e2e.id, false),
-      () => setProjectModel(db, userId, w.e2e.id, MODEL),
-      () => issueCiToken(db, userId, w.e2e.id, "ci"),
-    ])
-      await expect(write()).rejects.toThrow(InheritedFromParentError);
+    await inOrder(
+      [
+        () => setGithubRepo(db, userId, w.e2e.id, "acme/e2e"),
+        () => setDefaultBranch(db, userId, w.e2e.id, "dev"),
+        () => setGithubComment(db, userId, w.e2e.id, false),
+        () => setProjectModel(db, userId, w.e2e.id, MODEL),
+        () => issueCiToken(db, userId, w.e2e.id, "ci"),
+      ],
+      async (write) => {
+        await expect(write()).rejects.toThrow(InheritedFromParentError);
+        return true;
+      },
+    );
 
     await setOrgModel(db, userId, w.acme.org.id, { ...MODEL, model: "org" });
     expect((await projectModelFor(db, w.e2e.id, TEST_MODEL_KEY_SECRET))?.model).toBe("org");

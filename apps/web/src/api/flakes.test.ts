@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, test } from "vitest";
 import { flakes, snapshots } from "#/db/schema";
 import { issueUserToken } from "#/db/tokens";
@@ -110,7 +111,7 @@ describe("flakes over the API (ob 1724)", () => {
 
   test("list with evidence and signed images; resolve with a note names the person", async () => {
     const { deps, acme, ada } = await flakyUpload();
-    for (const token of [acme.token, ada]) {
+    await inOrder([acme.token, ada], async (token) => {
       const list = await json(
         await call(deps, `GET /api/v1/projects/${acme.project.id}/flakes`, token),
       );
@@ -121,7 +122,8 @@ describe("flakes over the API (ob 1724)", () => {
       expect(flake).toMatchObject({ status: "open", name: "pricing", created_by: null });
       expect(flake?.evidence[0]?.images.runs.map((r) => r.run)).toEqual([2, 3]);
       expect(flake?.evidence[0]?.images.head).toMatch(/^http:\/\/app\.test\/images\//);
-    }
+      return true;
+    });
     const [flake] = (
       await json(await call(deps, `GET /api/v1/projects/${acme.project.id}/flakes`, ada))
     ).body.flakes;

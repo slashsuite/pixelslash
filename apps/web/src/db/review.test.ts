@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, test } from "vitest";
 import { context, sha, upload } from "#/diff/test-builds";
 import { RED, shot } from "#/diff/test-shots";
@@ -94,9 +95,7 @@ describe("the review model reads", () => {
       },
     );
     expect(errored.status).toBe("errored");
-    const [summary] = (await listBuilds(ctx.db, ctx.projectId)).filter(
-      (b) => b.branch === "feat/x",
-    );
+    const summary = (await listBuilds(ctx.db, ctx.projectId)).find((b) => b.branch === "feat/x");
     expect(summary?.counts).toMatchObject({ unmeasured: 1, rebaseline: 0, changed: 0 });
     const view = await buildView(ctx.db, ctx.projectId, errored.id);
     expect(view.snapshots.map((s) => groupOf(s))).toEqual(["unmeasured"]);
@@ -275,7 +274,7 @@ describe("a decision needs a member of the project's org", () => {
       "the about shot",
     );
     const before = await reviewStates(ctx);
-    for (const state of ["accepted", "rejected"] as const)
+    await inOrder(["accepted", "rejected"] as const, async (state) => {
       await expect(
         decideShot(ctx.db, {
           projectId: ctx.projectId,
@@ -284,6 +283,8 @@ describe("a decision needs a member of the project's org", () => {
           userId: eve.id,
         }),
       ).rejects.toThrow(NotFoundError);
+      return true;
+    });
     expect(await reviewStates(ctx)).toEqual(before);
     const after = await buildView(ctx.db, ctx.projectId, feature.id);
     expect(after.build.status).toBe("changes");

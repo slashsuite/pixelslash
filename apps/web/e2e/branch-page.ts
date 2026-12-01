@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { expect, expectHydrated, open } from "./fixtures";
 
 /** What the stub judge says of every changed shot; `upload --judge` puts it on PATH. */
@@ -34,10 +35,12 @@ export async function expectBranchPage(
   await expect(lines).toHaveCount(3);
   await expect(lines.filter({ hasText: "pricing" })).toContainText("new: nothing to compare with");
   // The judge (a stub on PATH, ob 1745) wrote one sentence per changed shot; the new one has none.
-  for (const name of ["about", "hero"])
+  await inOrder(["about", "hero"], async (name) => {
     await expect(lines.filter({ hasText: name }).getByTestId("change-note")).toHaveText(
       `${JUDGE_SAYS}. `,
     );
+    return true;
+  });
   await expect(lines.filter({ hasText: "pricing" }).getByTestId("change-note")).toHaveCount(0);
   await expect(page.getByTestId("change-note-source")).toBeVisible();
   await capture(page, "10-branch-against-main");

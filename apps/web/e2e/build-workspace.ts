@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 
 function group(page: Page, name: string) {
   return page.getByTestId(`group-${name}`);
@@ -15,15 +16,17 @@ export async function expectBuildWorkspaceOpen(page: Page) {
   await expect(page.getByTestId("review-next")).toBeVisible();
   await expect(page.getByRole("button", { name: "Accept all" })).toBeVisible();
   await expect(page.getByTestId("build-baseline")).toHaveCount(0);
-  for (const [tab, count] of [
+  const counts = [
     ["changed", "2"],
     ["new", "1"],
     ["removed", "1"],
     ["unmeasured", "0"],
     ["unchanged", "1"],
-  ] as const) {
+  ] as const;
+  await inOrder(counts, async ([tab, count]) => {
     await expect(page.getByTestId(`tab-${tab}`)).toHaveText(new RegExp(`\\s${count}$`));
-  }
+    return true;
+  });
 }
 
 /** Walks the other tabs; Unchanged stays folded until asked for. Ends back on Changed. */

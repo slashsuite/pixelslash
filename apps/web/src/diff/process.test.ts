@@ -30,7 +30,7 @@ function statusWrites(db: Db, failVerdict = false) {
     const builder = db.update(...args);
     const set = builder.set.bind(builder);
     return new Proxy(builder, {
-      get(target, prop, receiver) {
+      get(target, prop, receiver): unknown {
         if (prop !== "set") return Reflect.get(target, prop, receiver);
         return (values: Parameters<typeof set>[0]) => {
           const status = "status" in values ? values.status : null;
@@ -43,7 +43,7 @@ function statusWrites(db: Db, failVerdict = false) {
   };
   return {
     db: new Proxy(db, {
-      get(target, prop, receiver) {
+      get(target, prop, receiver): unknown {
         return prop === "update" ? update : Reflect.get(target, prop, receiver);
       },
     }),
@@ -189,7 +189,7 @@ describe("build status", () => {
     );
     expect(branch.status).toBe("changes");
     // With the time it was first decided, which a `ci` build's pick reads.
-    expect(store.writes).toEqual([{ status: "changes", decidedAt: expect.anything() }]);
+    expect(store.writes).toEqual([{ status: "changes", decidedAt: expect.anything() as unknown }]);
   });
 
   test("a status write that throws ends the build at errored, never processing", async () => {

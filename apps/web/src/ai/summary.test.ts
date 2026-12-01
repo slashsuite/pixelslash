@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, test, vi } from "vitest";
 import { getBuild } from "#/db/builds";
 import type { Build } from "#/db/builds";
@@ -63,13 +64,12 @@ type ResumeDeps = { db: Ctx["db"]; blobs: BlobStore; now: () => number; modelFet
 
 /** Run `build`'s diff again, as the next request would, until it is no longer `errored` (at most 5 runs). */
 async function resumeUntilDone(ctx: Ctx, deps: ResumeDeps, first: Build) {
-  let build = first;
-  for (let i = 0; i < 5 && build.status === "errored"; i++) {
-    const current = build;
-    await explaining(deps, (d) => processBuild(d, current));
-    build = await getBuild(ctx.db, ctx.projectId, build.id);
-  }
-  return build;
+  const resume = async (build: Build, left: number): Promise<Build> => {
+    if (left === 0 || build.status !== "errored") return build;
+    await explaining(deps, (d) => processBuild(d, build));
+    return resume(await getBuild(ctx.db, ctx.projectId, build.id), left - 1);
+  };
+  return resume(first, 5);
 }
 
 describe("a build's AI summary (ob 1668)", () => {
@@ -129,12 +129,13 @@ describe("a build's AI summary (ob 1668)", () => {
     const deps = consumerDeps({ db: ctx.db, blobs: ctx.scoped, modelFetch });
     // Whether the build had a summary after each shot settled.
     const summarized: boolean[] = [];
-    for (const job of jobs) {
+    await inOrder(jobs, async (job) => {
       await consumeExplain(deps, [
         { body: job.body, attempts: 1, ack: () => undefined, retry: () => undefined },
       ]);
       summarized.push((await getBuild(ctx.db, ctx.projectId, build.id)).aiSummary !== null);
-    }
+      return true;
+    });
     expect(summarized).toEqual([false, false, true]);
     // Three shots of one region each, then one summary that saw all three notes.
     expect(order).toEqual(["region", "region", "region", "summary"]);

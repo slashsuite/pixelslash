@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 import { createOrg, createProject } from "./orgs";
@@ -21,18 +22,23 @@ async function buildWithSnapshots(
     branch: "main",
     status,
   });
-  for (let i = 0; i < n; i++)
-    await db.insert(snapshots).values({
-      id: crypto.randomUUID(),
-      buildId,
-      name: `page-${i}`,
-      platform: "web",
-      browser: "chromium",
-      viewport: "1280x720",
-      theme: "light",
-      envFingerprint: "fp",
-      imageKey: `builds/${buildId}/${i}.png`,
-    });
+  await inOrder(
+    Array.from({ length: n }, (_, i) => i),
+    async (i) => {
+      await db.insert(snapshots).values({
+        id: crypto.randomUUID(),
+        buildId,
+        name: `page-${i}`,
+        platform: "web",
+        browser: "chromium",
+        viewport: "1280x720",
+        theme: "light",
+        envFingerprint: "fp",
+        imageKey: `builds/${buildId}/${i}.png`,
+      });
+      return true;
+    },
+  );
 }
 
 describe("usage counts", () => {

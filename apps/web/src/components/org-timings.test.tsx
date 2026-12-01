@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, test } from "vitest";
 import { builds } from "#/db/schema";
 import { orgTimings } from "#/db/timings-stats";
@@ -38,7 +39,7 @@ describe("the Timings tab", () => {
       org: "Timings Co",
       projects: ["timed"],
     });
-    for (const [i, diffMs] of [900, 1_400].entries()) {
+    await inOrder([900, 1_400], async (diffMs, i) => {
       const end = new Date(now.getTime() - 1_000 * (i + 1));
       await db.insert(builds).values({
         id: crypto.randomUUID(),
@@ -50,16 +51,18 @@ describe("the Timings tab", () => {
         processingStartedAt: new Date(end.getTime() - diffMs),
         finishedAt: end,
       });
-    }
+      return true;
+    });
     await render(<TimingsPanel projects={await orgTimings(db, user.id, org.id, now)} />);
+    // A duration's number and unit are joined by a no-break space.
+    const medianOverMax: unknown = expect.stringMatching(/^900.ms \/ 1\.4.s max$/);
     // Every build ran the step, so no count sits beside the figures; no build summarised, so n/a.
     expect(rows()).toEqual([
       expect.objectContaining({
         Project: "timed",
         Builds: "2",
-        // A duration's number and unit are joined by a no-break space.
-        diff: expect.stringMatching(/^900.ms \/ 1\.4.s max$/),
-        "total from diff start": expect.stringMatching(/^900.ms \/ 1\.4.s max$/),
+        diff: medianOverMax,
+        "total from diff start": medianOverMax,
         "AI summary": "n/a",
       }),
     ]);

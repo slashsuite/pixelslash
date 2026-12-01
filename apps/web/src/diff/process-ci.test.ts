@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { ENGINE_VERSION } from "@slashsuite/pixelslash-engine/ci-diff";
 import { eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
@@ -34,11 +35,13 @@ const view = (r: Ran) => ({
 /** Each build sent twice in turn: to the ci project (acme), measured by the CLI, and to the server one. */
 async function onBothSides(held: Awaited<ReturnType<typeof ciProject>>, sequence: Run[]) {
   const ci = { ...held.deps, diff: noDiff };
-  const ran = [];
-  for (const spec of sequence) {
+  type Sent = Awaited<ReturnType<typeof run>>;
+  const ran: { onCi: Sent; onServer: Sent }[] = [];
+  await inOrder(sequence, async (spec) => {
     const onCi = await run(held, held.acme.token, spec, ci);
     ran.push({ onCi, onServer: await run(held, held.other.token, spec) });
-  }
+    return true;
+  });
   return ran;
 }
 

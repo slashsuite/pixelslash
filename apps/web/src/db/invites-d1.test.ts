@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { expect, onTestFinished, test } from "vitest";
 import { inviteMember } from "./invites";
 import { createOrg, listOrgs } from "./orgs";
@@ -17,10 +18,14 @@ test(`a sign-in with ${INVITES} pending invites joins every org, on a local D1`,
     name: null,
     avatarUrl: null,
   });
-  for (let i = 0; i < INVITES; i++) {
-    const org = await createOrg(db, owner.id, `Org ${String(i).padStart(2, "0")}`);
-    await inviteMember(db, owner, org.id, "newcomer");
-  }
+  await inOrder(
+    Array.from({ length: INVITES }, (_, i) => i),
+    async (i) => {
+      const org = await createOrg(db, owner.id, `Org ${String(i).padStart(2, "0")}`);
+      await inviteMember(db, owner, org.id, "newcomer");
+      return true;
+    },
+  );
   const newcomer = await signInGithubUser(db, {
     githubId: 2,
     login: "newcomer",

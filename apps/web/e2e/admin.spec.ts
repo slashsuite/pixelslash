@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { SIGNED_OUT, expect, open, test } from "./fixtures";
 import { CHANGED, SHA_MAIN, SHA_WORK, WHITE, uploadBuild } from "./api-upload";
 import { rivalContext, rivalSession } from "./rival";
@@ -76,7 +77,7 @@ test("only a listed operator gets the health page, and it reads every group", as
   });
 
   await test.step("each window reads snapshots per build and time per snapshot", async () => {
-    for (const key of ["24h", "7d"]) {
+    await inOrder(["24h", "7d"], async (key) => {
       const figures = page.getByTestId(`admin-${key}-figures`);
       await expect(figures.getByTestId(`admin-${key}-figures-per-build`)).toHaveText(
         /^\d[\d,]* \/ \d[\d,]*( max)? \/ (n\/a|\d[\d,]*) · n=\d[\d,]* builds$/,
@@ -85,6 +86,7 @@ test("only a listed operator gets the health page, and it reads every group", as
         / · n=\d[\d,]* compares$/,
       );
       await expect(figures).toContainText("a CI build's times are not in it");
-    }
+      return true;
+    });
   });
 });

@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, test } from "vitest";
 import { ForbiddenError, NotFoundError } from "./db";
 import { LastOwnerError, leaveOrg, removeMember, setMemberRole } from "./members";
@@ -99,7 +100,7 @@ async function seedBuild(
     status: "changes",
     createdAt: new Date(at),
   });
-  for (const [i, shot] of shots.entries()) {
+  await inOrder(shots, async (shot, i) => {
     await db.insert(snapshots).values({
       id: `${id}-${i}`,
       buildId: id,
@@ -112,7 +113,8 @@ async function seedBuild(
       imageKey: `${id}-${i}.png`,
       ...shot,
     });
-  }
+    return true;
+  });
 }
 
 describe("the organizations overview", () => {
@@ -228,10 +230,14 @@ describe("roles", () => {
       setOrgModel(db, userId, org.id, MODEL),
       clearOrgModel(db, userId, org.id),
     ];
-    for (const refused of ownerOnly(bob.id)) {
+    await inOrder(ownerOnly(bob.id), async (refused) => {
       await expect(refused).rejects.toThrow(ForbiddenError);
-    }
-    for (const refused of ownerOnly(eve.id)) await expect(refused).rejects.toThrow(NotFoundError);
+      return true;
+    });
+    await inOrder(ownerOnly(eve.id), async (refused) => {
+      await expect(refused).rejects.toThrow(NotFoundError);
+      return true;
+    });
     // Nothing changed: Alice still owns it, Bob is still a member, the token is live.
     expect(await roles(db, alice.id)).toEqual({ alice: "owner", bob: "member" });
     expect((await listOrgTokens(db, alice.id)).map((t) => [t.name, t.revokedAt])).toEqual([
@@ -282,12 +288,15 @@ describe("roles", () => {
 
   test("the last owner can never be removed, stepped down or leave", async () => {
     const { db, org, alice, bob } = await acmeOrg();
-    for (const refused of [
+    const lastOwnerMoves = [
       removeMember(db, alice.id, org.id, alice.id),
       setMemberRole(db, alice.id, { orgId: org.id, userId: alice.id }, "member"),
       leaveOrg(db, alice.id, org.id),
-    ])
+    ];
+    await inOrder(lastOwnerMoves, async (refused) => {
       await expect(refused).rejects.toThrow(LastOwnerError);
+      return true;
+    });
     expect(await roles(db, alice.id)).toEqual({ alice: "owner", bob: "member" });
 
     // With a second owner Alice may step down; then Bob is the last and may not.

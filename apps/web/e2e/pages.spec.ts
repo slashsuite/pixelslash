@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { expect, expectHydrated, open, test } from "./fixtures";
 import { SHA_MAIN, SHA_WORK, uploadBuild } from "./api-upload";
 import { openRunCard } from "./build-workspace";
@@ -88,10 +89,14 @@ test("every page fits a phone's width, with its folded parts opened", async ({
     await expectHydrated(page);
     await expect(page.getByRole("radiogroup", { name: "Compared with" })).toBeVisible();
     await fits(page, "the snapshot page");
-    for (const name of ["Overlay", "Slider", "Side by side", "1:1", "Zoom to change", "Fit"]) {
-      await page.getByRole("radio", { name, exact: true }).click();
-      await fits(page, `the snapshot page at ${name}`);
-    }
+    await inOrder(
+      ["Overlay", "Slider", "Side by side", "1:1", "Zoom to change", "Fit"],
+      async (name) => {
+        await page.getByRole("radio", { name, exact: true }).click();
+        await fits(page, `the snapshot page at ${name}`);
+        return true;
+      },
+    );
   });
 
   const routes: [string, string][] = [
@@ -109,11 +114,12 @@ test("every page fits a phone's width, with its folded parts opened", async ({
     ["the user settings", "/settings"],
     ["the operator page", "/_admin"],
   ];
-  for (const [what, path] of routes) {
+  await inOrder(routes, async ([what, path]) => {
     await test.step(what, async () => {
       const response = await open(page, path);
       expect(response?.status(), what).toBe(200);
       await fits(page, what);
     });
-  }
+    return true;
+  });
 });

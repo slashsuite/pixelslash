@@ -57,7 +57,9 @@ describe("the theme before first paint", () => {
     vi.stubGlobal("matchMedia", () => {
       throw new Error("no media queries");
     });
-    expect(() => runInThisContext(THEME_SCRIPT)).not.toThrow();
+    expect(() => {
+      runInThisContext(THEME_SCRIPT);
+    }).not.toThrow();
     expect(themeOn()).toBe("light");
   });
 });

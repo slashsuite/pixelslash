@@ -22,6 +22,12 @@ const PIXEL = {
   },
 };
 
+/** The keys of a parsed JSON object, in order. */
+function keysOf(value: unknown): string[] {
+  if (typeof value !== "object" || value === null) throw new Error("not a JSON object");
+  return Object.keys(value);
+}
+
 const put = (deps: Parameters<typeof call>[0], id: string, token: string, meta: object) =>
   call(deps, `PUT /api/v1/builds/${id}/snapshots`, token, snapshotForm(meta));
 
@@ -38,9 +44,9 @@ describe("native snapshots", () => {
     expect(android).toMatchObject({ browser: "Pixel 8 API 35", viewport: "412x915" });
     expect(JSON.parse(must(android?.envFingerprint))).toEqual(PIXEL.fingerprint);
     // A web fingerprint is stored exactly as before: three fields, no native keys.
-    const webFingerprint = JSON.parse(must(web?.envFingerprint));
+    const webFingerprint: unknown = JSON.parse(must(web?.envFingerprint));
     expect(webFingerprint).toEqual(META.fingerprint);
-    expect(Object.keys(webFingerprint)).toEqual(["image", "browser", "fonts"]);
+    expect(keysOf(webFingerprint)).toEqual(["image", "browser", "fonts"]);
   });
 
   // Which labels and scales are refused is `validate-native.test.ts`'s table; this is the wiring.

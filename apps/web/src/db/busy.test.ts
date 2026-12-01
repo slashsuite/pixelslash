@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { memoryStore } from "#/api/test-support";
@@ -92,16 +93,21 @@ describe("retryBusy", () => {
     const { binding, state } = standIn(Infinity);
     const settled = rejection(send.statement(retryBusy(binding)));
     const seen: number[] = [];
-    for (const wait of [25, 50, 100, 200]) {
+    await inOrder([25, 50, 100, 200], async (wait) => {
       await vi.advanceTimersByTimeAsync(wait - 1);
       seen.push(state.tries);
       await vi.advanceTimersByTimeAsync(1);
-    }
+      return true;
+    });
     expect(await settled).toContain("SQLITE_BUSY");
     expect(seen).toEqual([1, 2, 3, 4]);
     expect(state.tries).toBe(5);
   });
 });
+
+/** A method read off a statement or the binding, called with its own receiver. */
+type Member = (...args: unknown[]) => unknown;
+const isMember = (member: unknown): member is Member => typeof member === "function";
 
 /**
  * The binding, but a statement whose SQL matches `sql`, or a batch holding one, throws SQLITE_BUSY its
@@ -117,8 +123,8 @@ function locked(d1: D1Database, sql: RegExp) {
     new Proxy(inner, {
       get(target, prop) {
         if (prop === "bind") return (...v: unknown[]) => statement(target.bind(...v), hit);
-        const member = Reflect.get(target, prop, target);
-        if (typeof member !== "function") return member;
+        const member: unknown = Reflect.get(target, prop, target);
+        if (!isMember(member)) return member;
         if (!hit || !["run", "all", "raw", "first"].includes(String(prop)))
           return member.bind(target);
         return async () => busy();
@@ -133,8 +139,8 @@ function locked(d1: D1Database, sql: RegExp) {
           if (statements.some((s) => sql.test(String(Reflect.get(s, "statement"))))) busy();
           return target.batch(statements);
         };
-      const member = Reflect.get(target, prop, target);
-      return typeof member === "function" ? member.bind(target) : member;
+      const member: unknown = Reflect.get(target, prop, target);
+      return isMember(member) ? member.bind(target) : member;
     },
   });
   return { binding, state };

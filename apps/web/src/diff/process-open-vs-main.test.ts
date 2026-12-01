@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 import { baselineBuildOf } from "#/db/baseline-build";
@@ -89,13 +90,14 @@ async function theChain() {
   await leftPassed(ctx, passedOnIt, false);
   // `leftPassed` wrote a baseline-less state; the third build compared with the second's shots.
   const secondShots = await rows(ctx, measuredNothing);
-  for (const row of await rows(ctx, passedOnIt)) {
+  await inOrder(await rows(ctx, passedOnIt), async (row) => {
     const base = secondShots.find((s) => s.name === row.name);
     await ctx.db
       .update(snapshots)
       .set({ baselineSnapshotId: base?.id ?? null })
       .where(eq(snapshots.id, row.id));
-  }
+    return true;
+  });
   return { ctx, first, measuredNothing, passedOnIt };
 }
 
@@ -118,8 +120,25 @@ async function statusOf(ctx: Ctx, buildId: string): Promise<StatusBody> {
   );
   const body = github.statusCalls().at(-1);
   if (!body) throw new Error("no commit status was sent");
-  return JSON.parse(body.raw);
+  return statusBody(body.raw);
 }
+
+/** A commit status as it was sent to GitHub; a body that is not one fails the test. */
+function statusBody(raw: string): StatusBody {
+  const sent: unknown = JSON.parse(raw);
+  if (!isStatusBody(sent)) throw new Error(`not a commit status: ${raw}`);
+  return sent;
+}
+
+const STATES: ReadonlySet<unknown> = new Set(["pending", "success", "failure"]);
+const field = (x: object, key: string): unknown => Reflect.get(x, key);
+const isStatusBody = (x: unknown): x is StatusBody =>
+  typeof x === "object" &&
+  x !== null &&
+  STATES.has(field(x, "state")) &&
+  typeof field(x, "context") === "string" &&
+  typeof field(x, "description") === "string" &&
+  ["string", "undefined"].includes(typeof field(x, "target_url"));
 
 describe("open changes against main (PS-284)", () => {
   test("a build after the chain ends at changes, and its status waits on the changed and new shots", async () => {

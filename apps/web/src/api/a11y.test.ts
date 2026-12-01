@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, test } from "vitest";
 import { builds, snapshots } from "#/db/schema";
 import { buildView } from "#/db/review";
@@ -27,10 +28,12 @@ describe("a shot's accessibility scan (PS-238)", () => {
       pricing: { violations: [CONTRAST, LABEL] },
       clean: { violations: [] },
     };
-    for (const [name, a11y] of Object.entries(scans))
+    await inOrder(Object.entries(scans), async ([name, a11y]) => {
       expect(
         (await call(deps, path, acme.token, snapshotForm({ ...META, name, a11y }))).status,
       ).toBe(200);
+      return true;
+    });
     expect(
       (await call(deps, path, acme.token, snapshotForm({ ...META, name: "plain" }))).status,
     ).toBe(200);
@@ -46,16 +49,20 @@ describe("a shot's accessibility scan (PS-238)", () => {
     const id = await openBuild(deps, acme.token);
     const path = `PUT /api/v1/builds/${id}/snapshots`;
     const many = Array.from({ length: MAX_VIOLATIONS + 1 }, () => CONTRAST);
-    for (const [a11y, message] of [
-      [{ violations: [{ ...CONTRAST, impact: "huge" }] }, "a11y.violations[0].impact"],
-      [{ violations: many }, `at most ${MAX_VIOLATIONS}`],
-      [{ violations: [{ ...CONTRAST, selector: "" }] }, "a11y.violations[0].selector"],
-      ["yes", "a11y"],
-    ] as const) {
-      const res = await call(deps, path, acme.token, snapshotForm({ ...META, a11y }));
-      expect(res.status).toBe(400);
-      expect(await res.text()).toContain(message);
-    }
+    await inOrder(
+      [
+        [{ violations: [{ ...CONTRAST, impact: "huge" }] }, "a11y.violations[0].impact"],
+        [{ violations: many }, `at most ${MAX_VIOLATIONS}`],
+        [{ violations: [{ ...CONTRAST, selector: "" }] }, "a11y.violations[0].selector"],
+        ["yes", "a11y"],
+      ] as const,
+      async ([a11y, message]) => {
+        const res = await call(deps, path, acme.token, snapshotForm({ ...META, a11y }));
+        expect(res.status).toBe(400);
+        expect(await res.text()).toContain(message);
+        return true;
+      },
+    );
     expect(await db.select().from(snapshots)).toHaveLength(0);
   });
 });

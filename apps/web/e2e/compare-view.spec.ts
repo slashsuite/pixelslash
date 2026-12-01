@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { expect, expectHydrated, open, test } from "./fixtures";
 import { SHA_MAIN, SHA_WORK, uploadBuild } from "./api-upload";
 import { png } from "./png";
@@ -95,16 +96,22 @@ test("review one changed shot: counters, highlight, modes, overlay, the folding 
   });
 
   await test.step("the chosen mode stays checked, also across a theme toggle", async () => {
-    for (const mode of ["Slider", "Overlay", "Side by side"]) {
+    await inOrder(["Slider", "Overlay", "Side by side"], async (mode) => {
       await radio(mode).click();
       await expect(radio(mode)).toHaveAttribute("aria-checked", "true");
-      for (const other of ["Side by side", "Overlay", "Slider"].filter((m) => m !== mode))
-        await expect(radio(other)).toHaveAttribute("aria-checked", "false");
+      await inOrder(
+        ["Side by side", "Overlay", "Slider"].filter((m) => m !== mode),
+        async (other) => {
+          await expect(radio(other)).toHaveAttribute("aria-checked", "false");
+          return true;
+        },
+      );
       await theme.click();
       await expect(radio(mode)).toHaveAttribute("aria-checked", "true");
       await theme.click();
       await expect(radio(mode)).toHaveAttribute("aria-checked", "true");
-    }
+      return true;
+    });
   });
 
   await test.step("the overlay's opacity range starts at half and takes a value", async () => {

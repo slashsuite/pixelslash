@@ -276,6 +276,17 @@ function imported(shots: Record<string, object | null>, ...flags: string[]) {
   return { out, stdout: made.stdout };
 }
 
+/** The `snapshots` of a manifest the CLI wrote; anything else is a malformed manifest. */
+function manifestSnapshots(text: string): unknown[] {
+  const manifest: unknown = JSON.parse(text);
+  if (typeof manifest !== "object" || manifest === null || !("snapshots" in manifest))
+    throw new Error("a manifest with no snapshots");
+  const listed: unknown = manifest.snapshots;
+  if (!Array.isArray(listed)) throw new Error("a manifest whose snapshots are not a list");
+  const list: unknown[] = listed;
+  return list;
+}
+
 describe("layout metrics (PS-294)", () => {
   test("metrics beside imported PNGs, native and web, are uploaded and given by the API read", async () => {
     const { token } = await seed();
@@ -295,12 +306,12 @@ describe("layout metrics (PS-294)", () => {
     // One build carries the native and the web dir.
     const dir = tempDir("ps-local-build-both-");
     const manifests = [droid.out, web.out].map((d) =>
-      JSON.parse(readFileSync(join(d, "manifest.json"), "utf8")),
+      manifestSnapshots(readFileSync(join(d, "manifest.json"), "utf8")),
     );
     for (const d of [droid.out, web.out]) cpSync(d, dir, { recursive: true, force: true });
     writeFileSync(
       join(dir, "manifest.json"),
-      JSON.stringify({ version: 1, snapshots: manifests.flatMap((m) => m.snapshots) }),
+      JSON.stringify({ version: 1, snapshots: manifests.flat() }),
     );
     const up = cliUpload(dir, token, "main");
     expect({ code: up.code, stderr: up.stderr }).toMatchObject({ code: 0 });

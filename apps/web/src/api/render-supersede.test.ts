@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { createBuild } from "#/db/builds";
@@ -62,11 +63,12 @@ describe("a newer head of a pull request", () => {
       renderPlan: JSON.stringify(PLAN),
     });
     const fresh = await open(head(NEW));
-    for (const id of [old, sibling]) {
+    await inOrder([old, sibling], async (id) => {
       const row = await statusOf(id);
       expect(row?.status).toBe("errored");
       expect(row?.error).toMatch(/^superseded: commit ddddddd of pull request #7/);
-    }
+      return true;
+    });
     expect(deletes.toSorted()).toEqual(dropped(old, sibling));
     expect(await held.has(key)).toBe(false);
     // A renderer that missed the cancel is refused the plan, so it renders nothing.
@@ -86,9 +88,14 @@ describe("a newer head of a pull request", () => {
     expect((await statusOf(same))?.status).toBe("uploading");
     // E came after both: its arrival ends the late OLD build and NEW's, and nothing else.
     await open(head("e".repeat(40)));
-    for (const id of [client, otherPr, noPr])
+    await inOrder([client, otherPr, noPr], async (id) => {
       expect((await statusOf(id))?.status).toBe("uploading");
-    for (const id of [late, same]) expect((await statusOf(id))?.status).toBe("errored");
+      return true;
+    });
+    await inOrder([late, same], async (id) => {
+      expect((await statusOf(id))?.status).toBe("errored");
+      return true;
+    });
     expect(deletes.toSorted()).toEqual(dropped(late, same));
   });
 
@@ -125,10 +132,12 @@ describe("a newer head of a pull request", () => {
 
   test("a run id that is not a positive integer is a 400", async () => {
     const { deps, acme } = await renderingServer();
-    for (const ciRunId of [0, -1, 1.5, "12"])
+    await inOrder([0, -1, 1.5, "12"], async (ciRunId) => {
       expect(
         (await call(deps, "POST /api/v1/builds", acme.token, head(NEW, { ciRunId }))).status,
       ).toBe(400);
+      return true;
+    });
   });
 
   test("a renderer that cannot be reached does not fail the new build", async () => {

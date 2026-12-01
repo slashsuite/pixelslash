@@ -2,6 +2,7 @@ import {
   parseParityManifest,
   type ParityManifest,
 } from "@slashsuite/pixelslash-engine/parity-manifest";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, test } from "vitest";
 import { parityShotsOf } from "#/db/parity-columns";
 import { RED, shot } from "#/diff/test-shots";
@@ -57,14 +58,15 @@ type Shot = { meta: object; png?: Uint8Array<ArrayBuffer>; metrics?: string };
 
 async function uploadShots(deps: Deps, token: string, shots: Shot[], extra: object = {}) {
   const id = await idOf(await call(deps, "POST /api/v1/builds", token, newBuild(extra)));
-  for (const s of shots) {
+  await inOrder(shots, async (s) => {
     const form = new FormData();
     form.set("meta", JSON.stringify(s.meta));
     form.set("file", new File([(s.png ?? WEB_PNG).slice()], "shot.png", { type: "image/png" }));
     if (s.metrics !== undefined)
       form.set("metrics", new File([s.metrics], "metrics.json", { type: "application/json" }));
     expect((await call(deps, `PUT /api/v1/builds/${id}/snapshots`, token, form)).status).toBe(200);
-  }
+    return true;
+  });
   const done = await call(
     deps,
     `POST /api/v1/builds/${id}/finalize`,
@@ -108,11 +110,24 @@ type ApiParity = {
   };
 };
 
+/** The parity view's shape, checked as far as a test reads it before its own expects. */
+const isApiParity = (v: unknown): v is ApiParity =>
+  typeof v === "object" &&
+  v !== null &&
+  "name" in v &&
+  typeof v.name === "string" &&
+  "columns" in v &&
+  Array.isArray(v.columns) &&
+  "metrics" in v &&
+  typeof v.metrics === "object" &&
+  v.metrics !== null;
+
 async function parity(deps: Deps, buildId: string, token: string, name = "Button/primary") {
   const query = new URLSearchParams({ name, theme: "dark" });
   const res = await get(deps, `/api/v1/builds/${buildId}/parity?${query}`, token);
   expect(res.status).toBe(200);
-  const view: ApiParity = JSON.parse(JSON.stringify(res.body));
+  const view: unknown = JSON.parse(JSON.stringify(res.body));
+  if (!isApiParity(view)) throw new Error(`not a parity view: ${JSON.stringify(view)}`);
   return view;
 }
 
@@ -300,8 +315,8 @@ describe("the similarity score is a hint", () => {
     expect(after).toBe(before);
     expect(after).not.toMatch(/similarity/i);
     // The build's own status is the pixel diff's and the finalize's, not the hint's.
-    const build: { status?: string } = JSON.parse(after);
-    expect(build.status).toBe("changes");
+    const build: unknown = JSON.parse(after);
+    expect(build).toHaveProperty("status", "changes");
   });
 });
 

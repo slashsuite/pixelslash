@@ -40,17 +40,16 @@ describe("runCard with timings", () => {
   const c = card({ build: metricBuild({ finishedAt: finished }), shots, recaptures: 2 });
 
   test("states the wall time, derived from the build's two moments", () => {
-    expect(c.wall).toMatchObject({ value: d(4000), source: expect.stringContaining("derived") });
+    const derived: unknown = expect.stringContaining("derived");
+    expect(c.wall).toMatchObject({ value: d(4000), source: derived });
   });
 
   test("states each count with its source", () => {
     expect(byKey(c, "shots")?.value).toBe("3");
     expect(byKey(c, "compares")?.value).toBe("3");
     expect(byKey(c, "unmeasured")?.value).toBe("0");
-    expect(byKey(c, "recaptures")).toMatchObject({
-      value: "2",
-      source: expect.stringContaining("CLI"),
-    });
+    const fromCli: unknown = expect.stringContaining("CLI");
+    expect(byKey(c, "recaptures")).toMatchObject({ value: "2", source: fromCli });
     // Auto-accept happens on the default branch only; on a feature branch the line is absent.
     expect(byKey(c, "auto-accepted")).toBeUndefined();
   });

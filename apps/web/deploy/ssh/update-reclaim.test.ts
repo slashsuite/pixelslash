@@ -3,6 +3,9 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { cleanup, deploy, pack, setup } from "./update-harness";
 
+/** `expect.any(String)`, typed as what it is checked against. */
+const aString: unknown = expect.any(String);
+
 afterEach(cleanup);
 
 describe("update.sh frees the old checkout's disk", () => {
@@ -20,7 +23,7 @@ describe("update.sh frees the old checkout's disk", () => {
       writeFileSync(join(dir, "pkg/index.js"), "x\n");
     }
     const { status, stderr } = deploy(s, pack("aaaaaaa"));
-    expect({ status, stderr }).toEqual({ status: 0, stderr: expect.any(String) });
+    expect({ status, stderr }).toEqual({ status: 0, stderr: aString });
     for (const dir of trash) {
       expect({ dir, there: existsSync(dir) }).toEqual({ dir, there: false });
       expect(stderr).toContain(`removing ${dir}`);

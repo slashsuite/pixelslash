@@ -27,6 +27,9 @@ import {
 
 const SCRIPT = fileURLToPath(new URL("./update.sh", import.meta.url));
 
+/** `expect.any(String)`, typed as what it is checked against. */
+const aString: unknown = expect.any(String);
+
 afterEach(cleanup);
 
 describe("update.sh", () => {
@@ -35,7 +38,7 @@ describe("update.sh", () => {
     const { status, stderr, commands } = deploy(s, pack("aaaaaaa"));
     const rel = join(s.releases, "aaaaaaa");
 
-    expect({ status, stderr }).toEqual({ status: 0, stderr: expect.any(String) });
+    expect({ status, stderr }).toEqual({ status: 0, stderr: aString });
     expect(current(s)).toBe(rel);
     // The state is the old checkout's, linked, and the CT's secrets are copied in, private.
     expect(readlinkSync(join(rel, "apps/web/.wrangler/state"))).toBe(

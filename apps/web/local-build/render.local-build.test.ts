@@ -14,10 +14,11 @@ import { WEB } from "./paths";
  * with the render token it was given, uploads the shots into the same build and finalises it.
  */
 
-const story = (id: string, name: string) => [
-  id,
-  { type: "story", id, title: "UI/Card", name, importPath: "./card.stories.tsx", tags: [] },
-];
+const story = (id: string, name: string) =>
+  [
+    id,
+    { type: "story", id, title: "UI/Card", name, importPath: "./card.stories.tsx", tags: [] },
+  ] as const;
 
 const INDEX = {
   v: 5,

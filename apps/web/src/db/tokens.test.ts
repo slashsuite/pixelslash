@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, test } from "vitest";
 import { sha256Hex } from "#/lib/crypto";
 import { NotFoundError } from "./db";
@@ -137,10 +138,14 @@ describe("last used, written at most once in the window", () => {
    */
   async function uses(use: (now: Date) => Promise<unknown>, lastUsed: () => Promise<unknown>) {
     const seen: unknown[] = [];
-    for (const now of [t0, at(60_000), at(LAST_USED_WINDOW_MS), at(LAST_USED_WINDOW_MS + 1)]) {
-      await use(now);
-      seen.push(await lastUsed());
-    }
+    await inOrder(
+      [t0, at(60_000), at(LAST_USED_WINDOW_MS), at(LAST_USED_WINDOW_MS + 1)],
+      async (now) => {
+        await use(now);
+        seen.push(await lastUsed());
+        return true;
+      },
+    );
     return seen;
   }
   const twice = [t0, t0, t0, at(LAST_USED_WINDOW_MS + 1)];

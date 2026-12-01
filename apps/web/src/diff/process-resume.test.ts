@@ -47,12 +47,16 @@ function timed(ctx: Ctx, cost: number) {
 
 /** Run the diff again until the build leaves `errored`; the result of every run. */
 async function runsToFinish(ctx: Ctx, id: string, clock: ReturnType<typeof timed>) {
-  const results = [];
-  for (let i = 0; i < 20; i++) {
+  const results: Awaited<ReturnType<typeof processBuild>>[] = [];
+  /** At most `left` more runs, each only while the build is still `errored`. */
+  const rerun = async (left: number): Promise<void> => {
+    if (left === 0) return;
     const build = await getBuild(ctx.db, ctx.projectId, id);
-    if (build.status !== "errored") break;
+    if (build.status !== "errored") return;
     results.push(await processBuild({ db: ctx.db, blobs: clock.blobs, now: clock.now }, build));
-  }
+    return rerun(left - 1);
+  };
+  await rerun(20);
   return results;
 }
 

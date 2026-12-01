@@ -10,6 +10,22 @@ import { call, idOf, newBuild, openBuild, setup, snapshotForm } from "./test-sup
 
 afterEach(() => vi.restoreAllMocks());
 
+/** A commit status GitHub was sent, read back from its JSON body. */
+function statusBody(raw: string): StatusBody {
+  const parsed: unknown = JSON.parse(raw);
+  if (!isStatusBody(parsed)) throw new Error(`not a commit status: ${raw}`);
+  return parsed;
+}
+
+const isStatusBody = (v: unknown): v is StatusBody =>
+  typeof v === "object" &&
+  v !== null &&
+  "state" in v &&
+  typeof v.state === "string" &&
+  "context" in v &&
+  typeof v.context === "string" &&
+  (!("target_url" in v) || typeof v.target_url === "string");
+
 /** The build page a commit status links. */
 const linkOf = (status: StatusBody) => status.target_url;
 
@@ -111,7 +127,7 @@ describe("syncing ended builds' check runs (PS-324)", () => {
     // Each status links the build it is from: "old" never posted over "new".
     const linked = github
       .statusCalls()
-      .map((c) => `${c.path} ${linkOf(JSON.parse(c.raw))}`)
+      .map((c) => `${c.path} ${linkOf(statusBody(c.raw))}`)
       .toSorted();
     const page = `https://pixelslash.test/projects/${acme.project.id}/builds`;
     expect(linked).toEqual([

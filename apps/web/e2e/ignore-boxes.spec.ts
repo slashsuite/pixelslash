@@ -1,4 +1,5 @@
 import type { Browser, Page, Request } from "@playwright/test";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { expect, expectHydrated, open, test } from "./fixtures";
 import { CHANGED, SHA_MAIN, SHA_WORK, WHITE, uploadBuild } from "./api-upload";
 import { dragOver } from "./draw";
@@ -32,7 +33,10 @@ async function rivalIsRefused(browser: Browser, n: number, urls: string[], reque
     await rivalSession(`ignore-rival-${n}`, 90000 + n, `Ignore Rival ${n}`),
   );
   const other = await rival.newPage();
-  for (const url of urls) expect((await open(other, url))?.status()).toBe(404);
+  await inOrder(urls, async (url) => {
+    expect((await open(other, url))?.status()).toBe(404);
+    return true;
+  });
   // The captured headers carry the owner's cookie; the rival's own comes from its context.
   const { cookie: _owner, ...headers } = await request.allHeaders();
   const replay = await rival.request.post(request.url(), {
@@ -50,7 +54,9 @@ async function expectExportedConfig(page: Page) {
     .getByTestId("override-export")
     .getByRole("button", { name: "Export as config" })
     .click();
-  const exported = JSON.parse((await page.getByTestId("override-export-json").textContent()) ?? "");
+  const exported: unknown = JSON.parse(
+    (await page.getByTestId("override-export-json").textContent()) ?? "",
+  );
   expect(exported).toEqual({
     variants: [
       {

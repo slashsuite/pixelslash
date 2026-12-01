@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 import { builds } from "#/db/schema";
@@ -8,9 +9,26 @@ import { PLAIN, world } from "./test-world";
 
 /** The commit status a token-only server posts (PS-235); the App posts the same (check-run.test.ts). */
 
-const statusBodies = (calls: Call[]) => calls.map((c): StatusBody => JSON.parse(c.raw));
+const statusBodies = (calls: Call[]) => calls.map((c) => statusBody(c.raw));
 const statusStates = (calls: Call[]) =>
   statusBodies(calls).map((b) => `${b.state} ${b.description}`);
+
+/** A commit status as it was sent to GitHub; a body that is not one fails the test. */
+function statusBody(raw: string): StatusBody {
+  const sent: unknown = JSON.parse(raw);
+  if (!isStatusBody(sent)) throw new Error(`not a commit status: ${raw}`);
+  return sent;
+}
+
+const STATES: ReadonlySet<unknown> = new Set(["pending", "success", "failure"]);
+const field = (x: object, key: string): unknown => Reflect.get(x, key);
+const isStatusBody = (x: unknown): x is StatusBody =>
+  typeof x === "object" &&
+  x !== null &&
+  STATES.has(field(x, "state")) &&
+  typeof field(x, "context") === "string" &&
+  typeof field(x, "description") === "string" &&
+  ["string", "undefined"].includes(typeof field(x, "target_url"));
 
 describe("the PixelSlash commit status (token, no App)", () => {
   test("a build with nothing changed goes pending, then success, on its own commit", async () => {
@@ -52,11 +70,12 @@ describe("the PixelSlash commit status (token, no App)", () => {
   });
 
   test("with neither configured, or no repo, GitHub is not called", async () => {
-    for (const setting of [{ app: false, token: false }, { repo: null }]) {
+    await inOrder([{ app: false, token: false }, { repo: null }], async (setting) => {
       const w = await world({ app: false, token: true, ...setting });
       const main = await w.finalise({ commit: sha(1), branch: "main", png: PLAIN });
       expect(main.body.status).toBe("passed");
       expect(w.github.calls).toEqual([]);
-    }
+      return true;
+    });
   });
 });

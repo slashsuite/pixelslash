@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, test } from "vitest";
 import { createOrg, createProject } from "#/db/orgs";
 import { signInGithubUser } from "#/db/users";
@@ -127,9 +128,10 @@ describe("PUT /api/v1/projects/:id/twin", () => {
     expect(unknown.status).toBe(400);
     const self = await putTwin(deps, native.id, ada, { twin_project_id: native.id });
     expect(self.status).toBe(400);
-    for (const body of [{}, { twin_project_id: 7 }, { twin_project_id: "" }]) {
+    await inOrder([{}, { twin_project_id: 7 }, { twin_project_id: "" }], async (body) => {
       expect([body, (await putTwin(deps, native.id, ada, body)).status]).toEqual([body, 400]);
-    }
+      return true;
+    });
   });
 
   test("a non-member gets the 404 every project read gives, a CI token a 403, no token a 401", async () => {

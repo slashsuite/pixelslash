@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { expect, expectHydrated, open, test } from "./fixtures";
 import { CHANGED, SHA_MAIN, SHA_WORK, WHITE, uploadBuild } from "./api-upload";
 import { dragOver } from "./draw";
@@ -32,12 +33,13 @@ test("Details and Tools start shut; the slider draws both shots at one scale, st
   await test.step("Details and Tools start shut and open on a click", async () => {
     // The side panel leads with the summary; Details and Tools start collapsed and open with a click.
     await expect(page.getByTestId("sizes")).toBeHidden();
-    for (const name of ["Details", "Tools"]) {
+    await inOrder(["Details", "Tools"], async (name) => {
       const toggle = page.getByRole("button", { name, exact: true });
       await expect(toggle).toHaveAttribute("aria-expanded", "false");
       await toggle.click();
       await expect(toggle).toHaveAttribute("aria-expanded", "true");
-    }
+      return true;
+    });
     await expect(page.getByTestId("sizes")).toBeVisible();
     await expect(page.getByTestId("rerun-shot")).toBeVisible();
   });

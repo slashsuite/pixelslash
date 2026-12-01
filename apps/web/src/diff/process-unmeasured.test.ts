@@ -39,7 +39,7 @@ function losesResults(db: Db): Db {
     if (!Object.is(table, snapshots)) return builder;
     const set = builder.set.bind(builder);
     return new Proxy(builder, {
-      get(target, prop, receiver) {
+      get(target, prop, receiver): unknown {
         if (prop !== "set") return Reflect.get(target, prop, receiver);
         return (values: Parameters<typeof set>[0]) =>
           set("diffStatus" in values ? { ...values, diffStatus: null } : values);
@@ -47,7 +47,7 @@ function losesResults(db: Db): Db {
     });
   };
   return new Proxy(db, {
-    get: (target, prop, receiver) =>
+    get: (target, prop, receiver): unknown =>
       prop === "update" ? update : Reflect.get(target, prop, receiver),
   });
 }

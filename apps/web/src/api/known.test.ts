@@ -97,7 +97,8 @@ describe("/known", () => {
     expect(await stranger.json()).toEqual({ error: "build not found" });
     const bad = await known(deps, open, acme.token, ["not-a-hash"]);
     expect(bad.status).toBe(400);
-    expect(await bad.json()).toEqual({ error: expect.any(String) });
+    const aString: unknown = expect.any(String);
+    expect(await bad.json()).toEqual({ error: aString });
     expect((await call(deps, `POST /api/v1/builds/${open}/known`, acme.token, "{}")).status).toBe(
       400,
     );

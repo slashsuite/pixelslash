@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { TAR_END, tarHeader, tarPadding } from "@slashsuite/pixelslash-engine/bundle-tar";
@@ -32,6 +33,15 @@ const bundle = () =>
     ["iframe.html", "<html></html>"],
   ]);
 
+/** What the server hands the renderer: the build and its render token. */
+const isJob = (v: unknown): v is { buildId: string; token: string } =>
+  typeof v === "object" &&
+  v !== null &&
+  "buildId" in v &&
+  typeof v.buildId === "string" &&
+  "token" in v &&
+  typeof v.token === "string";
+
 /** A server with a renderer whose job endpoint records what it is handed. */
 async function renderingServer() {
   const held = await setup();
@@ -41,7 +51,9 @@ async function renderingServer() {
     render: {
       url: "http://renderer.test/jobs",
       fetch: async (_url, init) => {
-        jobs.push(JSON.parse(typeof init.body === "string" ? init.body : "null"));
+        const job: unknown = JSON.parse(typeof init.body === "string" ? init.body : "null");
+        if (!isJob(job)) throw new Error(`not a render job: ${JSON.stringify(job)}`);
+        jobs.push(job);
         return new Response(null, { status: 202 });
       },
     },
@@ -131,7 +143,8 @@ describe("sending the bundle", () => {
     const id = await openBundleBuild(deps, acme.token);
     const noIndex = await putBundle(deps, id, acme.token, await gzTar([["iframe.html", "x"]]));
     expect(noIndex.status).toBe(400);
-    expect(await noIndex.json()).toMatchObject({ error: expect.stringMatching(/^bundle: /) });
+    const bundleError: unknown = expect.stringMatching(/^bundle: /);
+    expect(await noIndex.json()).toMatchObject({ error: bundleError });
     const junk = await putBundle(deps, id, acme.token, new Uint8Array([1, 2, 3]));
     expect(junk.status).toBe(400);
     const client = idOf(await call(deps, "POST /api/v1/builds", acme.token, newBuild()));
@@ -186,8 +199,13 @@ describe("the render token", () => {
     expect((await call(deps, `GET /api/v1/builds/${id}`, token)).status).toBe(404);
     expect((await call(deps, "GET /api/v1/projects", token)).status).toBe(404);
     expect((await call(deps, "POST /api/v1/builds", token, newBuild())).status).toBe(404);
-    for (const path of [`GET /api/v1/builds/${id}/render`, `GET /api/v1/builds/${id}/bundle`])
-      expect((await call(deps, path, acme.token)).status).toBe(404);
+    await inOrder(
+      [`GET /api/v1/builds/${id}/render`, `GET /api/v1/builds/${id}/bundle`],
+      async (path) => {
+        expect((await call(deps, path, acme.token)).status).toBe(404);
+        return true;
+      },
+    );
     const forged = `${token.slice(0, -2)}xx`;
     expect((await call(deps, `GET /api/v1/builds/${id}/render`, forged)).status).toBe(401);
   });

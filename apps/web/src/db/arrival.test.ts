@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, test } from "vitest";
 import { context, onlyShot, sha, upload } from "#/diff/test-builds";
 import { shot } from "#/diff/test-shots";
@@ -59,17 +60,22 @@ describe("build arrival order", () => {
   test("builds created in one tight loop each get their own millisecond", async () => {
     const ctx = await context();
     const ids: string[] = [];
-    for (let n = 0; n < 50; n++)
-      ids.push(
-        await createBuild(ctx.db, ctx.projectId, {
-          commitSha: sha(n + 1),
-          branch: "main",
-          mergeBaseSha: null,
-          ancestorShas: [],
-          prNumber: null,
-          brief: null,
-        }),
-      );
+    await inOrder(
+      Array.from({ length: 50 }, (_, n) => n),
+      async (n) => {
+        ids.push(
+          await createBuild(ctx.db, ctx.projectId, {
+            commitSha: sha(n + 1),
+            branch: "main",
+            mergeBaseSha: null,
+            ancestorShas: [],
+            prNumber: null,
+            brief: null,
+          }),
+        );
+        return true;
+      },
+    );
     const listed = await listBuilds(ctx.db, ctx.projectId);
     expect(listed.map((b) => b.id)).toEqual(ids.toReversed());
     expect(new Set(listed.map((b) => b.createdAt.getTime())).size).toBe(ids.length);

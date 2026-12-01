@@ -3,6 +3,21 @@ import { type CallGate, callGate } from "./call-gate";
 
 const LEASE_MS = 1000;
 
+/** Settle `left` microtask turns, one after another. */
+async function yieldTimes(left: number): Promise<void> {
+  if (left === 0) return;
+  await Promise.resolve();
+  return yieldTimes(left - 1);
+}
+
+/** Run `step` `left` times, yielding a microtask turn after each. */
+async function eachYield(left: number, step: () => void): Promise<void> {
+  if (left === 0) return;
+  step();
+  await Promise.resolve();
+  return eachYield(left - 1, step);
+}
+
 /** A clock that only moves when a waiter sleeps, so a test never waits on real time. */
 function fakeTime() {
   let t = 0;
@@ -122,16 +137,16 @@ describe("callGate", () => {
     const order: string[] = [];
     const step = Promise.withResolvers<void>();
     void gate(async (renew) => {
-      for (let i = 0; i < 5; i++) {
+      // Renew at each of five yields, half a lease apart.
+      await eachYield(5, () => {
         t += LEASE_MS / 2;
         renew();
-        await Promise.resolve();
-      }
+      });
       order.push("long, still running");
       await step.promise; // Cancelled here: no more renewals and no finally.
     });
     const next = gate(async () => order.push("next"));
-    for (let i = 0; i < 20; i++) await Promise.resolve();
+    await yieldTimes(20);
     expect(order).toEqual(["long, still running"]);
     t += LEASE_MS + 1;
     await next;

@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 import { type Ctx, context, onlyShot, sha, upload } from "#/diff/test-builds";
@@ -128,7 +129,8 @@ describe("the orphan sweep", () => {
         const store = orgSweepBlobs(ctx.blobs.store, orgId);
         return {
           ...store,
-          list: async (dir) => (await store.list(dir)).map((b) => ({ ...b, uploaded: at })),
+          list: async (dir) =>
+            (await store.list(dir)).map((b) => ({ key: b.key, size: b.size, uploaded: at })),
         };
       };
     const plan = (at: Date) => planOrphans(ctx.db, putAt(at), { now: NOW });
@@ -157,7 +159,10 @@ describe("the orphan sweep", () => {
 
   test("the limit takes the first keys and the rest wait", async () => {
     const ctx = await context();
-    for (const n of [2, 3, 4]) await forget(ctx, (await one(ctx, n)).id);
+    await inOrder([2, 3, 4], async (n) => {
+      await forget(ctx, (await one(ctx, n)).id);
+      return true;
+    });
     expect((await sweep(ctx, false, 2)).result?.blobsDeleted).toBe(2);
     expect((await sweep(ctx)).result?.blobsDeleted).toBe(1);
     expect(images(ctx)).toEqual([]);
