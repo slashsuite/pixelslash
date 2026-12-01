@@ -13,7 +13,7 @@ import { MAX_PARAMS, chunk } from "./chunks";
 import type { Db } from "./db";
 import { labelOpenFlakes } from "./flakes";
 import { heldImages } from "./held-images";
-import { type UploadHooks, markedAfterRow } from "./image-deletes";
+import { type UploadHooks, refusedByHash } from "./image-deletes";
 import { snapshots } from "./schema";
 
 /**
@@ -56,8 +56,8 @@ function statementsOf(buildId: string, rows: (typeof snapshots.$inferInsert)[]):
  * `missing` and its shots are not stored; the client sends those with their files. A key sent
  * twice keeps its last shot, as a PUT sent twice does.
  *
- * Once written, the rows are checked against the orphan sweep: a row whose image the sweep has
- * marked for deletion is removed again and its hash named in `missing`, as for a hash not held.
+ * Once written, the rows are checked against the orphan sweep (`refusedByHash`): a row whose image
+ * the sweep may have deleted is removed again and its hash named in `missing`, as for a hash not held.
  * `hooks` are for tests only.
  */
 export async function putHeldSnapshots(
@@ -123,9 +123,8 @@ export async function putHeldSnapshots(
   }
   // A finalise between the check above and a statement leaves that statement's rows unwritten.
   if (stored.length !== rows.length) throw new BuildFinalisedError();
-  const marked = await timeIf(timer, "db", () =>
-    markedAfterRow(db, build.projectId, [...new Set(rows.map((r) => r.imageKey))], hooks),
-  );
+  const images = [...held].map(([sha256, { imageKey }]) => ({ imageKey, sha256 }));
+  const marked = await timeIf(timer, "db", () => refusedByHash(db, build.projectId, images, hooks));
   const imageOfRow = (key: SnapshotKey) => byKey.get(snapshotKeyOf(key));
   const refused = stored.filter((s) => marked.has(imageOfRow(s.key)?.imageKey ?? ""));
   for (const part of chunk(

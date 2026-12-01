@@ -1,6 +1,7 @@
 import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import { chunk } from "./chunks";
 import type { Db } from "./db";
+import { heldImages } from "./held-images";
 import type { PartTimer } from "#/server/server-timing";
 import type { BlobStore } from "#/storage/blobs";
 import { projects, snapshots } from "./schema";
@@ -121,16 +122,40 @@ export async function deletingOf(
 }
 
 /**
+ * Of images that rows just written by hash name, the keys a sweep may have deleted: marked now, or
+ * no longer named by a finished build. The second is a sweep that marked, deleted and cleared
+ * between the upload's lookup and its row: a finished build still naming the image after the mark
+ * read was named through the sweep's re-read, so its image was kept.
+ */
+export async function refusedByHash(
+  db: Db,
+  projectId: string,
+  images: { imageKey: string; sha256: string }[],
+  hooks: UploadHooks = {},
+): Promise<Set<string>> {
+  const marked = await markedAfterRow(
+    db,
+    projectId,
+    images.map((i) => i.imageKey),
+    hooks,
+  );
+  const held = await heldImages(db, projectId, [...new Set(images.map((i) => i.sha256))]);
+  const gone = images.filter((i) => marked.has(i.imageKey) || !held.has(i.sha256));
+  return new Set(gone.map((i) => i.imageKey));
+}
+
+/**
  * How an upload's row came to name an image it did not put: by its hash, or with its bytes that the
  * org already held. Either can race the orphan sweep; `null` when the upload put the image.
  */
-export type Reused = { byHash: true } | { bytes: ArrayBuffer } | null;
+export type Reused = { sha256: string } | { bytes: ArrayBuffer } | null;
 
 /**
- * After an upload's row naming `imageKey` is written: if the orphan sweep has marked that image, the
- * sweep may delete it. A shot sent by hash then removes its row and answers true (the caller throws
- * `ImageUnknownError`, so the client sends the PNG); a shot sent with its bytes waits for the sweep
- * to finish, puts them again and answers false.
+ * After an upload's row naming `imageKey` is written: has the orphan sweep deleted, or is it about to
+ * delete, that image? A shot sent by hash then removes its row and answers true (the caller throws
+ * `ImageUnknownError`, so the client sends the PNG). A shot sent with its bytes puts them again and
+ * answers false: after the sweep's mark goes, or when there was none and the blob is gone (a whole
+ * sweep ran between its `has` and its row).
  */
 export async function reuseRefused(
   { db, blobs, hooks }: UploadDeps,
@@ -138,12 +163,15 @@ export async function reuseRefused(
   { rowId, imageKey, reused }: { rowId: string; imageKey: string; reused: Reused },
 ): Promise<boolean> {
   if (!reused) return false;
-  if (!(await markedAfterRow(db, projectId, [imageKey], hooks)).has(imageKey)) return false;
-  if ("byHash" in reused) {
+  if ("sha256" in reused) {
+    const image = { imageKey, sha256: reused.sha256 };
+    if (!(await refusedByHash(db, projectId, [image], hooks)).has(imageKey)) return false;
     await db.delete(snapshots).where(eq(snapshots.id, rowId));
     return true;
   }
-  await waitForSweep(db, projectId, imageKey, hooks);
+  if ((await markedAfterRow(db, projectId, [imageKey], hooks)).has(imageKey))
+    await waitForSweep(db, projectId, imageKey, hooks);
+  else if (await blobs.has(imageKey)) return false;
   await blobs.put(imageKey, reused.bytes, "image/png");
   return false;
 }

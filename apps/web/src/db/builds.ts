@@ -158,7 +158,7 @@ async function imageOf(
       await timeIf(timer, "db", () => heldImages(db, build.projectId, [png.sha256]))
     ).get(png.sha256);
     if (!held) throw new ImageUnknownError();
-    return { image: held, reused: { byHash: true } };
+    return { image: held, reused: { sha256: png.sha256 } };
   }
   const imageSha256 = await timeIf(timer, "digest", () => sha256Bytes(png));
   const imageKey = imageKeyOf(imageSha256);

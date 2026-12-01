@@ -118,6 +118,7 @@ describe("an upload against the orphan sweep", () => {
     await sent;
     expect((await onlyShot(ctx, build)).imageKey).toBe(row.imageKey);
     expect(images(ctx)).toContain(row.imageKey);
+    expect(await ctx.db.select().from(imageDeletes)).toEqual([]);
   });
 
   test("a shot sent by hash, between the re-read and the delete, is refused and leaves no row", async () => {
@@ -147,7 +148,7 @@ describe("an upload against the orphan sweep", () => {
   test("held shots registered in a batch, between the re-read and the delete, come back as missing", async () => {
     const ctx = await context();
     const png = pngOf(2);
-    const { row } = await stored(ctx, png);
+    const { build: old, row } = await stored(ctx, png);
     await renameImage(ctx, row.id, "builds/elsewhere.png");
     const plan = await planOrphans(ctx.db, storeFor(ctx), { now: NOW });
     const sha256 = await sha256Bytes(png.buffer);
@@ -168,21 +169,64 @@ describe("an upload against the orphan sweep", () => {
     expect(await rows(ctx, build)).toEqual([]);
   });
 
-  test("an upload that is done before the sweep marks the image keeps it", async () => {
+  test("a shot sent with bytes the org holds, with a whole sweep between its check and its row, puts them again", async () => {
     const ctx = await context();
     const png = pngOf(2);
     const { build: old, row } = await stored(ctx, png);
     await ctx.db.delete(builds).where(eq(builds.id, old.id));
     const plan = await planOrphans(ctx.db, storeFor(ctx), { now: NOW });
-    expect(plan.orphans.map((o) => o.key)).toEqual([row.imageKey]);
     const build = await opened(ctx, 5);
-    await send(ctx, build, png, { hooks: { sleep: noSleep } });
-    expect(await applyOrphans(ctx.db, storeFor(ctx), plan)).toEqual({
-      blobsDeleted: 0,
-      bytesFreed: 0,
+    // The sweep marks, reads, deletes and clears after the upload found the blob and before its row.
+    const blobs = {
+      ...ctx.scoped,
+      has: async (key: string) => {
+        const found = await ctx.scoped.has(key);
+        await applyOrphans(ctx.db, storeFor(ctx), plan);
+        return found;
+      },
+    };
+    await putSnapshot({ db: ctx.db, blobs, hooks: { sleep: noSleep } }, build, {
+      input,
+      png: png.buffer,
+      flake: null,
     });
     expect(images(ctx)).toContain(row.imageKey);
-    expect(await ctx.db.select().from(imageDeletes)).toEqual([]);
+  });
+
+  test("a shot sent by hash, with a whole sweep between its lookup and its row, is refused", async () => {
+    const ctx = await context();
+    const png = pngOf(2);
+    const { build: old, row } = await stored(ctx, png);
+    // After the row: the build the lookup found is gone, and a sweep has deleted its image and
+    // cleared its mark.
+    const afterRow = async () => {
+      await ctx.db.delete(builds).where(eq(builds.id, old.id));
+      ctx.blobs.data.delete(`orgs/${ctx.orgId}/${row.imageKey}`);
+    };
+    const build = await opened(ctx, 5);
+    await expect(send(ctx, build, png, { byHash: true, hooks: { afterRow } })).rejects.toThrow(
+      ImageUnknownError,
+    );
+    expect(await rows(ctx, build)).toEqual([]);
+  });
+
+  test("held shots registered in a batch, with a whole sweep between the lookup and the rows, come back as missing", async () => {
+    const ctx = await context();
+    const png = pngOf(2);
+    const { build: old, row } = await stored(ctx, png);
+    const sha256 = await sha256Bytes(png.buffer);
+    const afterRow = async () => {
+      await ctx.db.delete(builds).where(eq(builds.id, old.id));
+      ctx.blobs.data.delete(`orgs/${ctx.orgId}/${row.imageKey}`);
+    };
+    const build = await opened(ctx, 5);
+    expect(
+      await putHeldSnapshots({ db: ctx.db, hooks: { afterRow } }, build, [{ input, sha256 }]),
+    ).toEqual({
+      stored: 0,
+      missing: [sha256],
+    });
+    expect(await rows(ctx, build)).toEqual([]);
   });
 
   test("a mark older than an hour is ignored", async () => {

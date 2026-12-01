@@ -211,10 +211,13 @@ image before it writes the shot, and the names are read again just before each d
 an image it does not put (the org already holds those bytes, or the CLI sent only the hash) cannot lose it
 to the sweep either: the sweep marks each image in the `image_deletes` table before that second read and
 clears the mark after the delete, and the upload reads the marks after it has written its shot. One with
-the bytes waits for the mark to go (at most 10 s) and puts the image again; one with only the hash is
-answered `image_unknown` and the CLI sends the PNG. A mark over an hour old (a sweep that died) is ignored.
-Each extra row costs D1 writes: the sweep inserts and deletes one `image_deletes` row per image it is about
-to delete, and an upload that reuses a stored image reads that table once (once per chunk of a batch).
+the bytes waits for the mark to go (at most 10 s), or finds no mark and the image gone (a whole sweep ran
+in between), and puts the image again; one with only the hash, marked or no longer named by a finished
+build, is answered `image_unknown` and the CLI sends the PNG. A mark over an hour old (a sweep that died)
+is ignored. The cost in D1: the sweep inserts and deletes one `image_deletes` row per image it is about to
+delete; an upload that reuses a stored image with its bytes reads that table once, and one that sends the
+hash reads it and looks the image up again (per chunk of a batch). No upload writes a row for this unless
+it is refused.
 
 - **Dry run first.** The Worker's hourly cron (`triggers.crons` in `wrangler.jsonc`) runs the build sweep only
   with a window set, and both sweeps only log `retention dry run: would delete ...` and `orphaned images dry

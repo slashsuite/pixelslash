@@ -19,13 +19,15 @@ import { builds, flakes, orgs, projects, snapshots } from "./schema";
  * exactly the keys about to go. That leaves an upload that names a blob it did not put (it found it
  * stored with `has`, or sent only its hash) and writes its row after that second read. So the sweep
  * marks each key in `image_deletes` before the second read and clears the marks after the delete,
- * and such an upload reads the marks after it has written its row (`guardReused` in builds.ts,
- * `putHeldSnapshots`). Each side awaits its write before its read, and D1 and SQLite apply
- * statements in the order they arrive, so at least one side sees the other: the sweep sees the row
- * and keeps the image, or the upload sees the mark. An upload with the bytes then waits for the mark
- * to go (at most `SWEEP_WAIT_MS`) and puts them again; one with only the hash removes its row and
- * is refused with `image_unknown`, and the client sends the PNG. No transaction is needed. A mark
- * older than `DELETING_FRESH_MS` is a sweep that died before its clear, and uploads ignore it.
+ * and such an upload reads the marks after it has written its row (`reuseRefused` and
+ * `refusedByHash` in image-deletes.ts). Each side awaits its write before its read, and D1 and
+ * SQLite apply statements in the order they arrive, so the sweep sees the row and keeps the image,
+ * or the upload sees the mark, or the sweep's clear came before the upload's read, and so did its
+ * delete. An upload with the bytes then waits for the mark to go (at most `SWEEP_WAIT_MS`), or
+ * finds no mark and the blob gone, and puts them again; one with only the hash, marked or no longer
+ * named by a finished build, removes its row and is refused with `image_unknown`, and the client
+ * sends the PNG. No transaction is needed. A mark older than `DELETING_FRESH_MS` is a sweep that
+ * died before its clear, and uploads ignore it.
  */
 
 /** How long an image stays out of the sweep after it is put. */
@@ -115,8 +117,6 @@ export async function planOrphans(
 export type ApplyHooks = {
   /** Runs after the rows are read again and before the delete. */
   afterReread?: (orgId: string, keys: string[]) => Promise<void>;
-  /** The time a mark is stamped with; real time by default, since uploads compare it to theirs. */
-  now?: () => Date;
 };
 
 /**
@@ -137,7 +137,7 @@ export async function applyOrphans(
     // The org id is bound beside the keys when the marks are cleared.
     for (const blobs of chunk(all, 1)) {
       const keys = blobs.map((b) => b.key);
-      await markDeleting(db, orgId, keys, hooks.now?.() ?? new Date());
+      await markDeleting(db, orgId, keys, new Date());
       try {
         const named = await stillNamed(db, orgId, keys);
         await hooks.afterReread?.(orgId, keys);
