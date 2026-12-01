@@ -72,7 +72,7 @@ async function waitForSweep(
 }
 
 /** A mark older than this is a sweep that died between its mark and its clear: uploads ignore it. */
-export const DELETING_FRESH_MS = 60 * 60 * 1000;
+const DELETING_FRESH_MS = 60 * 60 * 1000;
 
 /** Mark `keys` of `orgId` as about to be deleted; a mark left by an older sweep is moved to `at`. */
 export async function markDeleting(db: Db, orgId: string, keys: string[], at: Date): Promise<void> {
