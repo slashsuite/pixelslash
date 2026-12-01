@@ -138,6 +138,16 @@ test("an owner removes a member, and a member sees no controls on anyone else's 
 }) => {
   const { orgId } = await provision({ org: "Roles Co" });
   const people = addPeople(orgId);
+  // A saved org model, so an owner has a Remove a member must not get.
+  sql(
+    `INSERT INTO org_models (org_id, base_url, model, api_key) VALUES ('${orgId}', 'https://example.invalid/v1', 'test-model', 'e2e-unsealed-key')`,
+  );
+  await open(page, `/orgs?org=${orgId}&tab=model`);
+  await expectHydrated(page);
+  await expect(page.getByTestId("model-remove")).toHaveCount(1);
+  await expect(page.getByTestId("model-key-set")).toHaveText(
+    "Key set for https://example.invalid/v1",
+  );
   await open(page, `/orgs?org=${orgId}&tab=members`);
   const row = (login: string) => page.getByTestId("member-row").filter({ hasText: login });
   await expect(page.getByTestId("member-row")).toHaveCount(3);
@@ -176,7 +186,9 @@ test("an owner removes a member, and a member sees no controls on anyone else's 
   await open(page, `/orgs?org=${orgId}&tab=model`);
   await expect(page.getByText("Only an owner sets the org's model.")).toBeVisible();
   await expect(page.getByTestId("model-base-url")).toBeDisabled();
+  await expect(page.getByTestId("model-base-url")).toHaveValue("https://example.invalid/v1");
   await expect(page.getByTestId("model-save")).toHaveCount(0);
+  await expect(page.getByTestId("model-remove")).toHaveCount(0);
 });
 
 /** The settings page's diff location form: a save survives a reload. What a CI project's upload then does is `local-build/upload.local-build.test.ts`. */

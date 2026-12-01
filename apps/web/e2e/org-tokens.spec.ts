@@ -46,7 +46,18 @@ test("mint an org token in the org settings, see it is live, revoke it", async (
     "Only an owner of this organization can do that.",
   );
   await expect(row).toContainText("active");
+
+  // A fresh load as a member: the token is still live, and there is no Revoke or Issue to reach.
+  await page.reload();
+  await expectHydrated(page);
+  await expect(row).toContainText("active");
+  await expect(row.getByRole("button", { name: "Revoke monorepo CI" })).toHaveCount(0);
+  await expect(page.getByText("Only an owner issues and revokes org tokens.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Issue org token" })).toHaveCount(0);
+
   sql(`UPDATE members SET role = 'owner' WHERE ${viewer}`);
+  await page.reload();
+  await expectHydrated(page);
 
   await row.getByRole("button", { name: "Revoke monorepo CI" }).click();
   await expect(row).toContainText("revoked");
