@@ -9,7 +9,9 @@ import type { BlobStore } from "#/storage/blobs";
 import { type Db, NotFoundError } from "./db";
 import { type SentFlake, labelFlake } from "./flakes";
 import { type Held, type HeldImage, heldImages } from "./held-images";
+import { type Reused, type UploadDeps, reuseRefused } from "./image-deletes";
 import { heldShot } from "./markers";
+import { type CiShot, putMasks, putMetrics } from "./shot-parts";
 import { arrival } from "./schema-columns";
 import { snapshotStem } from "./stem";
 import { decidedNow } from "./verdict";
@@ -120,49 +122,6 @@ export async function getBuild(db: Db, projectId: string, buildId: string): Prom
   return row;
 }
 
-/**
- * What a CLI in a `ci` project sent with a shot (ob 1727): per baseline it measured against, the
- * result and its diff mask. Stored unchecked as `CiUpload`; finalise checks the server's pick.
- */
-type CiShot = {
-  engineVersion: string;
-  /** The shot's size, from its PNG header; null on a shot sent by hash, which takes the held image's. */
-  image: { width: number; height: number } | null;
-  results: { baselineId: string; status: unknown; diffResult: unknown; mask: ArrayBuffer }[];
-};
-
-/** Store each CI mask beside the shot, one per baseline, and return what `ci_results` holds. */
-async function putMasks(
-  blobs: BlobStore,
-  stem: string,
-  ci: CiShot & { image: CiUpload["image"] },
-): Promise<CiUpload> {
-  const results = await Promise.all(
-    ci.results.map(async ({ mask, ...result }) => {
-      const diffKey = `${stem}.vs-${result.baselineId}.diff.png`;
-      await blobs.put(diffKey, mask, "image/png");
-      return { ...result, diffKey };
-    }),
-  );
-  return { engineVersion: ci.engineVersion, image: ci.image, results };
-}
-
-/**
- * Store the layout metrics file (PS-294) beside the shot and return its key, or null when the shot
- * came without one: a re-upload without metrics clears the key, and the old blob stays under the
- * build and goes with it.
- */
-async function putMetrics(
-  blobs: BlobStore,
-  stem: string,
-  metrics: ArrayBuffer | null,
-): Promise<string | null> {
-  if (!metrics) return null;
-  const key = `${stem}.metrics.json`;
-  await blobs.put(key, metrics, "application/json");
-  return key;
-}
-
 /** One upload: the shot's meta, its PNG (or the hash of one the project holds) and, from a CI project's CLI, what it measured (ob 1727). */
 export type SentSnapshot = {
   input: SnapshotInput;
@@ -193,18 +152,20 @@ async function imageOf(
   { db, blobs, timer }: { db: Db; blobs: BlobStore; timer?: PartTimer | undefined },
   build: Build,
   png: ArrayBuffer | HeldImage,
-): Promise<Held> {
+): Promise<{ image: Held; reused: Reused }> {
   if (!(png instanceof ArrayBuffer)) {
     const held = (
       await timeIf(timer, "db", () => heldImages(db, build.projectId, [png.sha256]))
     ).get(png.sha256);
     if (!held) throw new ImageUnknownError();
-    return held;
+    return { image: held, reused: { sha256: png.sha256 } };
   }
   const imageSha256 = await timeIf(timer, "digest", () => sha256Bytes(png));
   const imageKey = imageKeyOf(imageSha256);
-  if (!(await blobs.has(imageKey))) await blobs.put(imageKey, png, "image/png");
-  return { imageKey, imageSha256, imageSize: readPngSize(new Uint8Array(png)) };
+  const stored = await blobs.has(imageKey);
+  if (!stored) await blobs.put(imageKey, png, "image/png");
+  const image = { imageKey, imageSha256, imageSize: readPngSize(new Uint8Array(png)) };
+  return { image, reused: stored ? { bytes: png } : null };
 }
 
 /**
@@ -217,13 +178,14 @@ async function rowFields(
   stem: string,
   { input, png, metrics = null, ci = null, flake = null }: SentSnapshot,
 ) {
-  const image = await imageOf({ db, blobs, timer }, build, png);
+  const { image, reused } = await imageOf({ db, blobs, timer }, build, png);
   const ciResults = await putCiResults(blobs, stem, ci, image);
-  return fieldsOf(input, image, {
+  const fields = fieldsOf(input, image, {
     metricsKey: await putMetrics(blobs, stem, metrics),
     ciResults,
     flake,
   });
+  return { fields, reuse: { imageKey: image.imageKey, reused } };
 }
 
 /** A shot's row values besides its identity: what `rowFields` writes, from parts already stored. */
@@ -301,9 +263,12 @@ function whileUploading(buildId: string, row: typeof snapshots.$inferInsert): SQ
  * metrics, flaky-shot captures) is stored under the shot's own stem as for any shot. With no such
  * build it throws `ImageUnknownError` before anything is written. A hash is never trusted for
  * bytes the server received: a shot sent with its PNG is hashed here.
+ *
+ * A row that names an image this call did not put is checked against the orphan sweep after it is
+ * written (`reuseRefused`). `hooks` are for tests only.
  */
 export async function putSnapshot(
-  { db, blobs, timer }: { db: Db; blobs: BlobStore; timer?: PartTimer | undefined },
+  { db, blobs, timer, hooks }: UploadDeps,
   build: Build,
   sent: SentSnapshot,
 ): Promise<{ id: string }> {
@@ -312,7 +277,8 @@ export async function putSnapshot(
   const stem = await timeIf(timer, "digest", () =>
     snapshotStem({ buildId: build.id, name, platform, browser, viewport, theme }),
   );
-  const fields = await rowFields({ db, blobs: timedBlobs(blobs, timer), timer }, build, stem, sent);
+  const timed = timedBlobs(blobs, timer);
+  const { fields, reuse } = await rowFields({ db, blobs: timed, timer }, build, stem, sent);
   const { flake = null } = sent;
   // The row is written only while the build is still `uploading`, in the same statement: a
   // finalise between the check above and here (PS-398) leaves no row and no change to one.
@@ -345,6 +311,8 @@ export async function putSnapshot(
       .returning({ id: snapshots.id, flakeId: snapshots.flakeId }),
   );
   if (!row) throw new BuildFinalisedError();
+  if (await reuseRefused({ db, blobs: timed, hooks }, build.projectId, { rowId: row.id, ...reuse }))
+    throw new ImageUnknownError();
   const key = { name, platform, browser, viewport, theme };
   await timeIf(timer, "flake", () =>
     labelFlake(

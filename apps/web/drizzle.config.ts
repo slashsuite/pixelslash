@@ -11,6 +11,7 @@ export default defineConfig({
     "./src/db/schema-timings.ts",
     "./src/db/schema-pr-comments.ts",
     "./src/db/schema-models.ts",
+    "./src/db/schema-image-deletes.ts",
   ],
   out: "./drizzle",
 });

@@ -45,7 +45,8 @@ const sizeAlertKey = (day: string) => `ops/size-alert/${day}`;
  * explains each finalised build's changed shots with the project's model off the request, and the
  * hourly sweep: abandoned builds end `errored` first (PS-324, always on), then the database size alert, which only tells, then the retention sweep (PS-239), which does nothing
  * until `PIXELSLASH_RETENTION_DAYS` or `PIXELSLASH_RETENTION_MAIN_DAYS` is set, then the orphaned
- * images, and both only log what they would delete until `PIXELSLASH_RETENTION_DELETE` is `true`. All report their errors to Sentry when `SENTRY_DSN` is set (PS-227) and run unwrapped when it is not.
+ * images, and both only log what they would delete until `PIXELSLASH_RETENTION_DELETE` is `true`. With it
+ * on, an upload that reuses an image the orphan sweep is deleting keeps it (`src/db/orphans.ts`). All report their errors to Sentry when `SENTRY_DSN` is set (PS-227) and run unwrapped when it is not.
  */
 export default withOptionalSentry({
   fetch: (request) => {
