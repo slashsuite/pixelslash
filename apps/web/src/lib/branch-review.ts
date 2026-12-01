@@ -16,7 +16,7 @@ export const MAIN_GROUPS = ["rejected", "waiting", "accepted", "same", "unmeasur
 export type MainGroup = (typeof MAIN_GROUPS)[number];
 
 /** Who decided a shot's change against main, and on which build of the branch. */
-export type Decision = {
+type Decision = {
   state: "accepted" | "rejected";
   by: string | null;
   buildId: string;

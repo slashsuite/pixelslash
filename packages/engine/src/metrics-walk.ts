@@ -17,7 +17,7 @@ import {
  */
 
 /** The attribute that names a part. */
-export const PART_ATTRIBUTE = "data-part";
+const PART_ATTRIBUTE = "data-part";
 
 /** What the page gives back for one element, before it is turned into a part. */
 export type RawPart = {

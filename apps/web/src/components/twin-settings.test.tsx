@@ -12,7 +12,8 @@ import { TwinSettings } from "./twin-settings";
 
 vi.mock("#/server/env", () => import("#/test/render").then((m) => m.serverEnv));
 vi.mock("#/server/session", () => import("#/test/render").then((m) => m.serverSession));
-vi.mock("#/server/twin-fns", async (actual) => {
+// Typed by the import, so knip sees the module's uses; the factory returns test doubles, not its types.
+vi.mock<Record<string, unknown>>(import("#/server/twin-fns"), async (actual) => {
   const fns = await actual<typeof import("#/server/twin-fns")>();
   const { bindServerFn } = await import("#/test/render");
   return {

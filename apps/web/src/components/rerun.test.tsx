@@ -28,7 +28,8 @@ vi.mock("#/server/env", async () => ({
   explainQueue: () => undefined,
 }));
 vi.mock("#/server/session", () => import("#/test/render").then((m) => m.serverSession));
-vi.mock("#/server/rerun", async (actual) => {
+// Typed by the import, so knip sees the module's uses; the factory returns test doubles, not its types.
+vi.mock<Record<string, unknown>>(import("#/server/rerun"), async (actual) => {
   const fns = await actual<typeof import("#/server/rerun")>();
   const { bindServerFn } = await import("#/test/render");
   const { rerunFor } = await import("#/server/rerun-for");

@@ -80,6 +80,7 @@ bun run typecheck                 # moon run --concurrency 3 :typecheck  (tsc, s
 bun run lint                      # moon run --concurrency 3 :lint  (oxlint --type-aware --deny-warnings + check-slop;
                                   # check-dashes fails on an em or en dash in any tracked text file)
 bun run format:check              # oxfmt --check  (`bun run format` fixes)
+bun run audit                     # bun audit: the npm advisories for every installed package (CI's gate job runs it too)
 bun run test                      # moon run --concurrency 3 :test  (Vitest under the Bun runtime)
                                   # lint and test also run engines/wasm: cargo fmt --check and clippy in
                                   # wasm:lint, cargo test and wasm:wasm-check (the committed diff.wasm rebuilt) in wasm:test
@@ -113,6 +114,7 @@ Outside CI moon only downloads (`cache.localReadOnly`). A local run with no toke
 `bun run test` took 57 s with no token and 80 s with one, on a busy desktop): moon then runs on
 `.moon/cache` alone. A contributor who has a read token may set `MOON_REMOTE_TOKEN` to it.
 Lint rules are all errors; fix the code, do not disable a rule.
+`bun run audit` ignores one advisory, GHSA-67mh-4wv8-2f99: it affects only esbuild's dev `serve`, and the vulnerable esbuild 0.18.20 comes only through drizzle-kit 0.31.11 > @esbuild-kit/core-utils, which loads the config with the transform API and never serves. PS-821 removes the ignore when drizzle-kit 1.0 is stable.
 Tests live in `packages/*/test/` and run with `bun --bun vitest`, because the
 code and tests use Bun APIs (`Bun.file`, `Bun.serve`, `Bun.spawn`).
 Real-browser tests run on Chromium only; Firefox and WebKit are never used in testing.

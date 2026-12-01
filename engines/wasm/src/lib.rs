@@ -12,7 +12,11 @@
 //! to the wasm instructions; nothing allocates through std, and a panic aborts (a trap in JS).
 
 #[cfg(target_arch = "wasm32")]
-use std::arch::wasm32::{self, *};
+use std::arch::wasm32::{
+    self, i16x8_abs, i16x8_add, i16x8_le, i16x8_shr, i16x8_splat, i16x8_sub, i32x4_add, i32x4_extadd_pairwise_i16x8,
+    u8x16_narrow_i16x8, u8x16_sub, u16x8_extend_high_u8x16, u16x8_extend_low_u8x16, u32x4_extract_lane, u32x4_splat,
+    v128, v128_and, v128_bitselect,
+};
 use std::slice;
 
 #[cfg(target_arch = "wasm32")]
@@ -40,30 +44,40 @@ fn heap_base() -> usize {
     static BASE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *BASE.get_or_init(|| {
         let layout = std::alloc::Layout::from_size_align(ARENA, 16).unwrap();
-        unsafe { std::alloc::alloc(layout) as usize }
+        // SAFETY: the layout's size is not zero.
+        let arena = unsafe { std::alloc::alloc(layout) };
+        if arena.is_null() {
+            std::alloc::handle_alloc_error(layout);
+        }
+        arena as usize
     })
 }
 
 /// Forget every allocation: the next `alloc` starts at the bottom of the heap again.
 #[unsafe(no_mangle)]
 pub extern "C" fn reset() {
+    // SAFETY: the module runs on one thread (one wasm instance, or the bench's one thread) and
+    // never holds a reference to `TOP`, so no access to it can overlap this one.
     unsafe { TOP = heap_base() }
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn mark() -> usize {
+    // SAFETY: one thread, no reference held (see `reset`).
     unsafe { TOP }
 }
 
 /// Free everything allocated since `mark` returned `to`.
 #[unsafe(no_mangle)]
 pub extern "C" fn rewind(to: usize) {
+    // SAFETY: one thread, no reference held (see `reset`).
     unsafe { TOP = to }
 }
 
 /// `len` bytes, 8-aligned, growing the memory when it must; 0 when it cannot grow.
 #[unsafe(no_mangle)]
 pub extern "C" fn alloc(len: usize) -> usize {
+    // SAFETY: one thread, no reference held (see `reset`).
     let start = (unsafe { TOP }.max(heap_base()) + 7) & !7;
     let Some(end) = start.checked_add(len) else {
         return 0;
@@ -82,29 +96,34 @@ pub extern "C" fn alloc(len: usize) -> usize {
     if end > heap_base() + ARENA {
         return 0;
     }
+    // SAFETY: one thread, no reference held (see `reset`).
     unsafe { TOP = end }
     start
 }
 
 fn bytes<'a>(ptr: usize, len: usize) -> &'a [u8] {
+    // SAFETY: every caller passes a buffer the JS (or the bench) allocated with `alloc` and sized
+    // for `len` bytes; the module's memory is never freed, so it lives as long as any `'a`.
     unsafe { slice::from_raw_parts(ptr as *const u8, len) }
 }
 
 fn bytes_mut<'a>(ptr: usize, len: usize) -> &'a mut [u8] {
+    // SAFETY: as in `bytes`; and no two live slices a call makes overlap, since each buffer is
+    // its own `alloc`.
     unsafe { slice::from_raw_parts_mut(ptr as *mut u8, len) }
 }
 
 const CRC_TABLE: [u32; 256] = {
     let mut table = [0u32; 256];
-    let mut n = 0;
+    let mut n = 0u32;
     while n < 256 {
-        let mut c = n as u32;
+        let mut c = n;
         let mut k = 0;
         while k < 8 {
             c = if c & 1 != 0 { 0xedb8_8320 ^ (c >> 1) } else { c >> 1 };
             k += 1;
         }
-        table[n] = c;
+        table[n as usize] = c;
         n += 1;
     }
     table
@@ -115,19 +134,28 @@ const CRC_TABLE: [u32; 256] = {
 pub extern "C" fn crc32(ptr: usize, len: usize) -> u32 {
     let mut c = !0u32;
     for &b in bytes(ptr, len) {
-        c = CRC_TABLE[((c ^ b as u32) & 0xff) as usize] ^ (c >> 8);
+        c = CRC_TABLE[((c ^ u32::from(b)) & 0xff) as usize] ^ (c >> 8);
     }
     !c
 }
 
+/// The low byte of `v`, as a store into a `Uint8Array` keeps it: a sample known to fit in a byte, or
+/// a filtered byte pngjs wraps.
+#[inline]
+fn low_byte(v: u32) -> u8 {
+    v.to_le_bytes()[0]
+}
+
 // Ported from pngjs (MIT): see NOTICE.
 /// pngjs's Paeth predictor: left, then above, then upper-left on ties.
+#[expect(clippy::inline_always, reason = "a per-pixel step; the measured speed (bench/PERF.md) depends on it inlining")]
 #[inline(always)]
 fn paeth(left: u8, above: u8, up_left: u8) -> u8 {
-    let p = left as i32 + above as i32 - up_left as i32;
-    let p_left = (p - left as i32).abs();
-    let p_above = (p - above as i32).abs();
-    let p_up_left = (p - up_left as i32).abs();
+    let (l, a, ul) = (i32::from(left), i32::from(above), i32::from(up_left));
+    let p = l + a - ul;
+    let p_left = (p - l).abs();
+    let p_above = (p - a).abs();
+    let p_up_left = (p - ul).abs();
     if p_left <= p_above && p_left <= p_up_left {
         left
     } else if p_above <= p_up_left {
@@ -198,6 +226,7 @@ fn unfilter_rgb(data: &[u8], w: usize, h: usize, out: &mut [u8]) -> u32 {
 /// against `up` (None on the first line, where every byte above is 0). Each filter is its own
 /// loop with no test inside, a pixel at a time, so the compiler can keep the left pixel in
 /// registers and vectorise Up. False on a filter type pngjs refuses.
+#[expect(clippy::inline_always, reason = "a per-pixel step; the measured speed (bench/PERF.md) depends on it inlining")]
 #[inline(always)]
 fn unfilter_pixels<const B: usize>(filter: u8, line: &[u8], up: Option<&[u8]>, out: &mut [u8]) -> bool {
     match (filter, up) {
@@ -222,7 +251,7 @@ fn unfilter_pixels<const B: usize>(filter: u8, line: &[u8], up: Option<&[u8]>, o
             for (i, (to, px)) in out.as_chunks_mut::<B>().0.iter_mut().zip(line.as_chunks::<B>().0).enumerate() {
                 for c in 0..B {
                     let above = up.map_or(0, |up| up[i * B + c]);
-                    left[c] = px[c].wrapping_add(((left[c] as u32 + above as u32) >> 1) as u8);
+                    left[c] = px[c].wrapping_add(left[c].midpoint(above));
                 }
                 to.copy_from_slice(&left);
             }
@@ -308,7 +337,8 @@ fn line_bytes(width: usize, channels: usize, depth: usize) -> usize {
 pub extern "C" fn inflated_len(width: u32, height: u32, depth: u32, colour: u32, interlace: u32) -> u32 {
     let (list, n) = passes(width as usize, height as usize, interlace != 0);
     let channels = channels_of(colour);
-    list[..n].iter().map(|p| (line_bytes(p.width, channels, depth as usize) + 1) * p.height).sum::<usize>() as u32
+    let len = list[..n].iter().map(|p| (line_bytes(p.width, channels, depth as usize) + 1) * p.height).sum::<usize>();
+    u32::try_from(len).unwrap_or(u32::MAX)
 }
 
 // Ported from pngjs (MIT): see NOTICE.
@@ -330,8 +360,8 @@ fn unfilter_line(filter: u8, line: &mut [u8], up: &[u8], bpp: usize) -> bool {
         }
         3 => {
             for x in 0..line.len() {
-                let left = if x >= bpp { line[x - bpp] as u32 } else { 0 };
-                line[x] = line[x].wrapping_add(((left + above(x) as u32) >> 1) as u8);
+                let left = if x >= bpp { line[x - bpp] } else { 0 };
+                line[x] = line[x].wrapping_add(left.midpoint(above(x)));
             }
         }
         4 => {
@@ -346,14 +376,15 @@ fn unfilter_line(filter: u8, line: &mut [u8], up: &[u8], bpp: usize) -> bool {
 }
 
 /// Sample `i` of a line of `depth`-bit samples: big-endian for 16, most significant bits first below 8.
+#[expect(clippy::inline_always, reason = "a per-pixel step; the measured speed (bench/PERF.md) depends on it inlining")]
 #[inline(always)]
 fn sample(line: &[u8], i: usize, depth: usize) -> u32 {
     match depth {
-        8 => line[i] as u32,
-        16 => (line[i * 2] as u32) << 8 | line[i * 2 + 1] as u32,
+        8 => u32::from(line[i]),
+        16 => u32::from(line[i * 2]) << 8 | u32::from(line[i * 2 + 1]),
         _ => {
             let bit = i * depth;
-            (line[bit / 8] as u32 >> (8 - depth - bit % 8)) & ((1 << depth) - 1)
+            (u32::from(line[bit / 8]) >> (8 - depth - bit % 8)) & ((1 << depth) - 1)
         }
     }
 }
@@ -382,7 +413,8 @@ pub extern "C" fn decode(
     t2: u32,
     dst: usize,
 ) -> u32 {
-    let (w, h, depth) = (width as usize, height as usize, depth as usize);
+    let (w, h, bits) = (width as usize, height as usize, depth);
+    let depth = bits as usize;
     let channels = channels_of(colour);
     let bpp = match depth {
         8 => channels,
@@ -390,7 +422,7 @@ pub extern "C" fn decode(
         _ => 1,
     };
     let (list, n) = passes(w, h, interlace != 0);
-    let data = bytes_mut(src, inflated_len(width, height, depth as u32, colour, interlace) as usize);
+    let data = bytes_mut(src, inflated_len(width, height, bits, colour, interlace) as usize);
     let mut at = 0;
     for pass in &list[..n] {
         let stride = line_bytes(pass.width, channels, depth) + 1;
@@ -399,7 +431,7 @@ pub extern "C" fn decode(
             let up: &[u8] = if y == 0 { &[] } else { &before[at - stride + 1..] };
             let filter = rest[0];
             if !unfilter_line(filter, &mut rest[1..stride], up, bpp) {
-                return 0x100 | filter as u32;
+                return 0x100 | u32::from(filter);
             }
             at += stride;
         }
@@ -424,7 +456,7 @@ pub extern "C" fn decode(
                 let px = &mut out[(oy * w + ox) * 4..(oy * w + ox) * 4 + 4];
                 if colour == 3 {
                     // The index, looked up in output order below as pngjs's `dePalette` does.
-                    px[0] = s(0) as u8;
+                    px[0] = low_byte(s(0));
                     continue;
                 }
                 let raw = match channels {
@@ -436,7 +468,7 @@ pub extern "C" fn decode(
                 let clear =
                     (trans_n == 1 && raw[0] == t0) || (trans_n == 3 && raw[0] == t0 && raw[1] == t1 && raw[2] == t2);
                 for c in 0..4 {
-                    px[c] = if clear { 0 } else { scale(raw[c]) as u8 };
+                    px[c] = if clear { 0 } else { low_byte(scale(raw[c])) };
                 }
             }
             at += stride;
@@ -445,11 +477,12 @@ pub extern "C" fn decode(
     if colour == 3 {
         let colours = bytes(palette, entries as usize * 4);
         for px in out.as_chunks_mut::<4>().0 {
-            let index = px[0] as usize;
-            if index >= entries as usize {
-                return 0x200 | index as u32;
+            let index = px[0];
+            if u32::from(index) >= entries {
+                return 0x200 | u32::from(index);
             }
-            px.copy_from_slice(&colours[index * 4..index * 4 + 4]);
+            let at = usize::from(index) * 4;
+            px.copy_from_slice(&colours[at..at + 4]);
         }
     }
     0
@@ -460,6 +493,7 @@ pub extern "C" fn decode(
 const BPP: usize = 4;
 
 /// The predictor of `filter` (1 Sub, 2 Up, 3 Average, 4 Paeth; 0 None) for one byte.
+#[expect(clippy::inline_always, reason = "a per-pixel step; the measured speed (bench/PERF.md) depends on it inlining")]
 #[inline(always)]
 #[cfg(target_arch = "wasm32")]
 fn predict(filter: usize, left: i32, above: i32, up_left: i32) -> i32 {
@@ -468,16 +502,21 @@ fn predict(filter: usize, left: i32, above: i32, up_left: i32) -> i32 {
         1 => left,
         2 => above,
         3 => (left + above) >> 1,
-        _ => paeth(left as u8, above as u8, up_left as u8) as i32,
+        _ => i32::from(paeth(
+            low_byte(left.cast_unsigned()),
+            low_byte(above.cast_unsigned()),
+            low_byte(up_left.cast_unsigned()),
+        )),
     }
 }
 
 /// The byte at `x` and its left, above and upper-left neighbours (0 off the row's left edge).
+#[expect(clippy::inline_always, reason = "a per-pixel step; the measured speed (bench/PERF.md) depends on it inlining")]
 #[inline(always)]
 #[cfg(target_arch = "wasm32")]
 fn neighbours(line: &[u8], up: &[u8], x: usize) -> (i32, i32, i32, i32) {
-    let (left, up_left) = if x >= BPP { (line[x - BPP] as i32, up[x - BPP] as i32) } else { (0, 0) };
-    (line[x] as i32, left, up[x] as i32, up_left)
+    let (left, up_left) = if x >= BPP { (i32::from(line[x - BPP]), i32::from(up[x - BPP])) } else { (0, 0) };
+    (i32::from(line[x]), left, i32::from(up[x]), up_left)
 }
 
 /// Eight bytes at `at`, widened to i16 lanes: `high` picks the upper half of the 16.
@@ -508,7 +547,8 @@ fn paeth_v(left: v128, above: v128, up_left: v128) -> v128 {
 #[cfg(target_arch = "wasm32")]
 fn load(bytes: &[u8], at: usize) -> v128 {
     debug_assert!(at + 16 <= bytes.len());
-    unsafe { v128_load(bytes.as_ptr().add(at) as *const v128) }
+    // SAFETY: the caller keeps `at + 16` inside `bytes`, and the read is unaligned.
+    unsafe { bytes.as_ptr().add(at).cast::<v128>().read_unaligned() }
 }
 
 // Ported from pngjs (MIT): see NOTICE.
@@ -518,20 +558,20 @@ fn load(bytes: &[u8], at: usize) -> v128 {
 #[target_feature(enable = "simd128")]
 #[cfg(target_arch = "wasm32")]
 fn filter_sums(line: &[u8], up: &[u8]) -> [u64; 5] {
+    // Each step adds at most 4 × 255 to a u32 lane, so lanes are flushed to `sums` well before
+    // they could wrap.
+    const FLUSH: usize = 1 << 20;
     let mut sums = [0u64; 5];
     let add = |sums: &mut [u64; 5], x: usize| {
         let (cur, left, above, up_left) = neighbours(line, up, x);
         for (f, sum) in sums.iter_mut().enumerate() {
-            *sum += (cur - predict(f, left, above, up_left)).unsigned_abs() as u64;
+            *sum += u64::from((cur - predict(f, left, above, up_left)).unsigned_abs());
         }
     };
     let row = line.len();
     let head = BPP.min(row);
     (0..head).for_each(|x| add(&mut sums, x));
     let mut x = head;
-    // Each step adds at most 4 × 255 to a u32 lane, so lanes are flushed to `sums` well before
-    // they could wrap.
-    const FLUSH: usize = 1 << 20;
     while x + 16 <= row {
         let mut acc = [u32x4_splat(0); 5];
         let mut steps = 0;
@@ -552,10 +592,10 @@ fn filter_sums(line: &[u8], up: &[u8]) -> [u64; 5] {
             steps += 1;
         }
         for (sum, lane) in sums.iter_mut().zip(acc) {
-            let total = u32x4_extract_lane::<0>(lane) as u64
-                + u32x4_extract_lane::<1>(lane) as u64
-                + u32x4_extract_lane::<2>(lane) as u64
-                + u32x4_extract_lane::<3>(lane) as u64;
+            let total = u64::from(u32x4_extract_lane::<0>(lane))
+                + u64::from(u32x4_extract_lane::<1>(lane))
+                + u64::from(u32x4_extract_lane::<2>(lane))
+                + u64::from(u32x4_extract_lane::<3>(lane));
             *sum += total;
         }
     }
@@ -571,7 +611,7 @@ fn filter_row(filter: usize, line: &[u8], up: &[u8], to: &mut [u8]) {
     let row = line.len();
     let one = |x: usize, to: &mut [u8]| {
         let (cur, left, above, up_left) = neighbours(line, up, x);
-        to[x] = (cur - predict(filter, left, above, up_left)) as u8;
+        to[x] = low_byte((cur - predict(filter, left, above, up_left)).cast_unsigned());
     };
     if filter == 0 {
         to.copy_from_slice(line);
@@ -593,7 +633,9 @@ fn filter_row(filter: usize, line: &[u8], up: &[u8], to: &mut [u8]) {
             }
         };
         let pred = u8x16_narrow_i16x8(pred(false), pred(true));
-        unsafe { v128_store(to.as_mut_ptr().add(x) as *mut v128, u8x16_sub(cur, pred)) };
+        // SAFETY: the loop keeps `x + 16` inside the row, and `to` is as long as `line`; the
+        // write is unaligned.
+        unsafe { to.as_mut_ptr().add(x).cast::<v128>().write_unaligned(u8x16_sub(cur, pred)) };
         x += 16;
     }
     (x..row).for_each(|x| one(x, to));
@@ -605,6 +647,10 @@ fn filter_row(filter: usize, line: &[u8], up: &[u8], to: &mut [u8]) {
 /// None, Sub, Up, Average and Paeth, and the first filter with the smallest sum wins. Writes the
 /// filtered rows (`(width * 4 + 1) * height` bytes, each led by its filter type) to `dst`. 0 on
 /// success, 1 when memory for the zero row above the first ran out.
+///
+/// # Panics
+///
+/// Never on its own: each filtered row holds at least its filter byte.
 #[unsafe(no_mangle)]
 #[cfg(target_arch = "wasm32")]
 pub extern "C" fn filter(src: usize, width: u32, height: u32, dst: usize) -> u32 {
@@ -624,15 +670,15 @@ pub extern "C" fn filter(src: usize, width: u32, height: u32, dst: usize) -> u32
         let up: &[u8] = if y == 0 { zeros } else { &data[(y - 1) * row..y * row] };
         // wasm SIMD: workerd's V8 and Bun both run it, and a runtime without it refuses the module.
         let sums = filter_sums(line, up);
-        let mut best = 0;
-        for f in 1..5 {
-            if sums[f] < sums[best] {
+        let mut best = 0u8;
+        for f in 1..5u8 {
+            if sums[usize::from(f)] < sums[usize::from(best)] {
                 best = f;
             }
         }
         let (kind, to) = out[y * (row + 1)..(y + 1) * (row + 1)].split_first_mut().unwrap();
-        *kind = best as u8;
-        filter_row(best, line, up, to);
+        *kind = best;
+        filter_row(usize::from(best), line, up, to);
     }
     rewind(scratch);
     0
@@ -640,7 +686,7 @@ pub extern "C" fn filter(src: usize, width: u32, height: u32, dst: usize) -> u32
 
 // Ported from pixelmatch (ISC): see NOTICE.
 /// Largest YIQ delta (squared, weighted) between black and white; `MAX_YIQ_DELTA` in diff.ts.
-const MAX_YIQ_DELTA: f64 = 35215.0;
+const MAX_YIQ_DELTA: f64 = 35_215.0;
 const PIXEL_CHANGED: u8 = 1;
 const PIXEL_ANTIALIASED: u8 = 2;
 
@@ -652,40 +698,44 @@ struct Img<'a> {
 
 // Ported from pixelmatch (ISC): see NOTICE.
 /// The pixel at `i` blended over white when it is not opaque, as `lumaIq` does.
+#[expect(clippy::inline_always, reason = "a per-pixel step; the measured speed (bench/PERF.md) depends on it inlining")]
 #[inline(always)]
-fn blended(d: &[u8], i: usize) -> (f64, f64, f64) {
-    let mut r = d[i] as f64;
-    let mut g = d[i + 1] as f64;
-    let mut b = d[i + 2] as f64;
-    let a = d[i + 3] as f64 / 255.0;
-    if a < 1.0 {
-        r = 255.0 + (r - 255.0) * a;
-        g = 255.0 + (g - 255.0) * a;
-        b = 255.0 + (b - 255.0) * a;
+fn blended(px: &[u8], at: usize) -> (f64, f64, f64) {
+    let mut red = f64::from(px[at]);
+    let mut green = f64::from(px[at + 1]);
+    let mut blue = f64::from(px[at + 2]);
+    let alpha = f64::from(px[at + 3]) / 255.0;
+    if alpha < 1.0 {
+        red = 255.0 + (red - 255.0) * alpha;
+        green = 255.0 + (green - 255.0) * alpha;
+        blue = 255.0 + (blue - 255.0) * alpha;
     }
-    (r, g, b)
+    (red, green, blue)
 }
 
 // Ported from pixelmatch (ISC): see NOTICE.
+#[expect(clippy::inline_always, reason = "a per-pixel step; the measured speed (bench/PERF.md) depends on it inlining")]
 #[inline(always)]
-fn luma(d: &[u8], i: usize) -> f64 {
-    let (r, g, b) = blended(d, i);
-    r * 0.29889531 + g * 0.58662247 + b * 0.11448223
+fn luma(px: &[u8], at: usize) -> f64 {
+    let (red, green, blue) = blended(px, at);
+    red * 0.298_895_31 + green * 0.586_622_47 + blue * 0.114_482_23
 }
 
 // Ported from pixelmatch (ISC): see NOTICE.
+#[expect(clippy::inline_always, reason = "a per-pixel step; the measured speed (bench/PERF.md) depends on it inlining")]
 #[inline(always)]
-fn luma_iq(d: &[u8], i: usize) -> (f64, f64, f64) {
-    let (r, g, b) = blended(d, i);
+fn luma_iq(px: &[u8], at: usize) -> (f64, f64, f64) {
+    let (red, green, blue) = blended(px, at);
     (
-        r * 0.29889531 + g * 0.58662247 + b * 0.11448223,
-        r * 0.59597799 - g * 0.2741761 - b * 0.32180189,
-        r * 0.21147017 - g * 0.52261711 + b * 0.31114694,
+        red * 0.298_895_31 + green * 0.586_622_47 + blue * 0.114_482_23,
+        red * 0.595_977_99 - green * 0.274_176_1 - blue * 0.321_801_89,
+        red * 0.211_470_17 - green * 0.522_617_11 + blue * 0.311_146_94,
     )
 }
 
 // Ported from pixelmatch (ISC): see NOTICE.
 /// `colourDelta`: signed perceptual distance, negative when `b` is the lighter one.
+#[expect(clippy::inline_always, reason = "a per-pixel step; the measured speed (bench/PERF.md) depends on it inlining")]
 #[inline(always)]
 fn colour_delta(a: &[u8], ia: usize, b: &[u8], ib: usize) -> f64 {
     if a[ia..ia + 4] == b[ib..ib + 4] {
@@ -701,6 +751,7 @@ fn colour_delta(a: &[u8], ia: usize, b: &[u8], ib: usize) -> f64 {
 }
 
 /// The in-bounds 3x3 window around (x, y): `(y0, y1, x0, x1)`, inclusive.
+#[expect(clippy::inline_always, reason = "a per-pixel step; the measured speed (bench/PERF.md) depends on it inlining")]
 #[inline(always)]
 fn window(img: &Img, x: usize, y: usize) -> (usize, usize, usize, usize) {
     (y.saturating_sub(1), (y + 1).min(img.h - 1), x.saturating_sub(1), (x + 1).min(img.w - 1))
@@ -770,6 +821,7 @@ fn is_antialiased(img: &Img, x: usize, y: usize, other: &Img) -> bool {
 }
 
 /// `Math.round` for the non-negative values the amplitude takes: halves round up.
+#[expect(clippy::inline_always, reason = "a per-pixel step; the measured speed (bench/PERF.md) depends on it inlining")]
 #[inline(always)]
 fn js_round(v: f64) -> f64 {
     let r = v.floor();
@@ -792,7 +844,7 @@ struct Compare<'a> {
     antialiased: u32,
 }
 
-impl<'a> Compare<'a> {
+impl Compare<'_> {
     /// The loop's state for `diff`'s arguments, with the field and the overlay zeroed.
     #[allow(clippy::too_many_arguments, reason = "takes the extern diff exports' arguments unchanged")]
     fn new(
@@ -846,6 +898,10 @@ impl<'a> Compare<'a> {
     }
 
     /// The pixel loop over columns `x0..x1` of rows `y0..y1`, row by row.
+    #[expect(
+        clippy::inline_always,
+        reason = "a per-pixel step; the measured speed (bench/PERF.md) depends on it inlining"
+    )]
     #[inline(always)]
     fn rect(&mut self, x0: usize, y0: usize, x1: usize, y1: usize) {
         let (a, b, ow) = (&self.a, &self.b, self.ow);
@@ -869,8 +925,14 @@ impl<'a> Compare<'a> {
                 }
                 self.kind[at] = PIXEL_CHANGED;
                 let level = js_round((size / MAX_YIQ_DELTA).sqrt() * 255.0);
-                self.amplitude[at] = if level > 255.0 { 255 } else { level as u8 };
-                self.lighter[at] = if delta < 0.0 { 1 } else { 0 };
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "level is a whole number from 0 up, and `as` saturates past 255 as the test above does"
+                )]
+                let amplitude = if level > 255.0 { 255 } else { level as u8 };
+                self.amplitude[at] = amplitude;
+                self.lighter[at] = u8::from(delta < 0.0);
                 self.changed += 1;
                 let p = (y * self.paint_w + x) * 4;
                 self.paint[p..p + 4].copy_from_slice(&[255, 0, 255, 255]);
@@ -879,6 +941,7 @@ impl<'a> Compare<'a> {
     }
 
     fn finish(&self, out: usize) {
+        // SAFETY: `out` is the caller's 8-byte, 8-aligned `alloc` for the two counts.
         let out = unsafe { slice::from_raw_parts_mut(out as *mut u32, 2) };
         out[0] = self.changed;
         out[1] = self.antialiased;
@@ -886,6 +949,7 @@ impl<'a> Compare<'a> {
 
     /// `finish`, adding this band's counts to the ones already at `out`.
     fn add_to(&self, out: usize) {
+        // SAFETY: as in `finish`.
         let out = unsafe { slice::from_raw_parts_mut(out as *mut u32, 2) };
         out[0] += self.changed;
         out[1] += self.antialiased;
@@ -931,7 +995,7 @@ fn tile_grid(w: usize, h: usize) -> (usize, usize) {
 #[unsafe(no_mangle)]
 pub extern "C" fn tile_map_len(w: u32, h: u32) -> u32 {
     let (tw, th) = tile_grid(w as usize, h as usize);
-    (tw * th) as u32
+    u32::try_from(tw * th).unwrap_or(u32::MAX)
 }
 
 const SEED: u64 = 0x9e37_79b9_7f4a_7c15;
@@ -939,11 +1003,13 @@ const SEED: u64 = 0x9e37_79b9_7f4a_7c15;
 /// One step of the tile hash. For a fixed `h` it is a bijection of `w` (xor, multiply by an odd
 /// constant, rotate), and for a fixed `w` a bijection of `h`, so two inputs that differ in exactly
 /// one word always hash apart.
+#[expect(clippy::inline_always, reason = "a per-pixel step; the measured speed (bench/PERF.md) depends on it inlining")]
 #[inline(always)]
 fn mix(h: u64, w: u64) -> u64 {
     (h ^ w).wrapping_mul(SEED).rotate_left(31)
 }
 
+#[expect(clippy::inline_always, reason = "a per-pixel step; the measured speed (bench/PERF.md) depends on it inlining")]
 #[inline(always)]
 fn word(bytes: &[u8], at: usize) -> u64 {
     let mut w = [0u8; 8];
@@ -997,8 +1063,8 @@ pub extern "C" fn tiles(a: usize, aw: u32, ah: u32, b: usize, bw: u32, bh: u32, 
         for tx in 0..tw {
             let (x0, x1) = (tx * TILE, (tx * TILE + TILE).min(ow));
             let differs = tile_hash(&a, x0, y0, x1, y1) != tile_hash(&b, x0, y0, x1, y1);
-            map[ty * tw + tx] = differs as u8;
-            dirty += differs as u32;
+            map[ty * tw + tx] = u8::from(differs);
+            dirty += u32::from(differs);
         }
     }
     dirty
@@ -1085,7 +1151,7 @@ pub extern "C" fn diff_tiled_rows(
 /// `blobBoxes(field, dilatedChanged(field, gap))`: the changed pixels of `kind` (`w` x `h`)
 /// dilated by `gap` in x then y, and for each 8-connected blob in index order of its first cell,
 /// the box of its changed pixels as [x0, y0, x1, y1]. Writes the boxes' address to `out` and
-/// returns how many there are, or u32::MAX when memory ran out.
+/// returns how many there are, or `u32::MAX` when memory ran out.
 #[unsafe(no_mangle)]
 pub extern "C" fn blob_boxes(kind: usize, w: u32, h: u32, gap: f64, out: usize) -> u32 {
     let h = h as usize;
@@ -1102,10 +1168,15 @@ pub extern "C" fn blob_boxes(kind: usize, w: u32, h: u32, gap: f64, out: usize) 
 pub extern "C" fn blob_boxes_tiled(kind: usize, w: u32, h: u32, gap: f64, map: usize, out: usize) -> u32 {
     let (w, h) = (w as usize, h as usize);
     let kind = bytes(kind, w * h);
-    if gap >= h as f64 {
+    if gap >= coordinate(h) {
         return banded_boxes(kind, w, &[(0, h)], gap, out);
     }
     // NaN and a negative gap dilate nothing, so they reach no further rows.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "gap is from 0 up and under the height here, so its floor is a row count"
+    )]
     let reach = if gap >= 0.0 { gap.floor() as usize } else { 0 };
     let (tw, th) = tile_grid(w, h);
     let map = bytes(map, tw * th);
@@ -1113,6 +1184,7 @@ pub extern "C" fn blob_boxes_tiled(kind: usize, w: u32, h: u32, gap: f64, map: u
     if at == 0 {
         return u32::MAX;
     }
+    // SAFETY: `at` is a fresh 8-aligned `alloc` of `th` pairs of usize.
     let spans = unsafe { slice::from_raw_parts_mut(at as *mut (usize, usize), th) };
     let mut bands = 0;
     for ty in 0..th {
@@ -1137,7 +1209,7 @@ pub extern "C" fn blob_boxes_tiled(kind: usize, w: u32, h: u32, gap: f64, map: u
 fn banded_boxes(kind: &[u8], w: usize, bands: &[(usize, usize)], gap: f64, out: usize) -> u32 {
     let rows = bands.iter().map(|&(start, end)| end - start).max().unwrap_or(0);
     let n = w * rows;
-    let (first, second, lasts, stack) = (alloc(n), alloc(n), alloc(w * 8), alloc(n * 4));
+    let (first, second, lasts, stack) = (alloc(n), alloc(n), alloc(w * 8), alloc(n * size_of::<usize>()));
     if first == 0 || second == 0 || lasts == 0 || stack == 0 {
         return u32::MAX;
     }
@@ -1150,6 +1222,7 @@ fn banded_boxes(kind: &[u8], w: usize, bands: &[(usize, usize)], gap: f64, out: 
             None => return u32::MAX,
         }
     }
+    // SAFETY: `out` is the caller's usize-aligned `alloc` for the boxes' address.
     unsafe { *(out as *mut usize) = boxes };
     count
 }
@@ -1167,104 +1240,140 @@ struct Scratch {
 fn band_boxes(kind: &[u8], w: usize, h: usize, top: usize, gap: f64, scratch: &Scratch) -> Option<u32> {
     let n = w * h;
     let changed = bytes_mut(scratch.first, n);
-    for i in 0..n {
-        changed[i] = (kind[i] == PIXEL_CHANGED) as u8;
+    for (cell, &k) in changed.iter_mut().zip(&kind[..n]) {
+        *cell = u8::from(k == PIXEL_CHANGED);
     }
-    // x: each row on its own, forward then backward, as `dilateAxis` does.
     let wide = bytes_mut(scratch.second, n);
-    wide.fill(0);
-    for y in 0..h {
-        let src = &changed[y * w..(y + 1) * w];
-        let dst = &mut wide[y * w..(y + 1) * w];
+    dilate_rows(changed, wide, w, h, gap);
+    let blob = bytes_mut(scratch.first, n);
+    // SAFETY: `lasts` is the scratch's 8-aligned `alloc` of one f64 a column.
+    let lasts = unsafe { slice::from_raw_parts_mut(scratch.lasts as *mut f64, w) };
+    dilate_columns(wide, blob, lasts, w, h, gap);
+    let seen = bytes_mut(scratch.second, n);
+    // SAFETY: `stack` is the scratch's 8-aligned `alloc` of one usize a cell.
+    let stack = unsafe { slice::from_raw_parts_mut(scratch.stack as *mut usize, n) };
+    flood_boxes(kind, blob, seen, stack, w, h, top)
+}
+
+/// A pixel coordinate or size as the f64 the TS diff compares it in. Each comes from a u32, so f64
+/// holds it exactly (and on wasm32 the conversion cannot fail).
+#[inline]
+fn coordinate(v: usize) -> f64 {
+    f64::from(u32::try_from(v).unwrap_or(u32::MAX))
+}
+
+/// x: `src` dilated by `gap` into `dst`, each row on its own, forward then backward, as
+/// `dilateAxis` does.
+fn dilate_rows(src: &[u8], dst: &mut [u8], w: usize, h: usize, gap: f64) {
+    dst.fill(0);
+    for row in 0..h {
+        let from = &src[row * w..(row + 1) * w];
+        let to = &mut dst[row * w..(row + 1) * w];
         let mut last = f64::NEG_INFINITY;
-        for p in 0..w {
-            if src[p] != 0 {
-                last = p as f64;
+        for col in 0..w {
+            if from[col] != 0 {
+                last = coordinate(col);
             }
-            if p as f64 - last <= gap {
-                dst[p] = 1;
+            if coordinate(col) - last <= gap {
+                to[col] = 1;
             }
         }
         last = f64::INFINITY;
-        for p in (0..w).rev() {
-            if src[p] != 0 {
-                last = p as f64;
+        for col in (0..w).rev() {
+            if from[col] != 0 {
+                last = coordinate(col);
             }
-            if last - p as f64 <= gap {
-                dst[p] = 1;
+            if last - coordinate(col) <= gap {
+                to[col] = 1;
             }
         }
     }
-    // y: every column at once, a row at a time, which is the same per-column scan in cache order.
-    let blob = bytes_mut(scratch.first, n);
+}
+
+/// y: `wide` dilated by `gap` into `blob`, every column at once, a row at a time, which is the
+/// same per-column scan in cache order. `lasts` is one f64 a column of scratch.
+fn dilate_columns(wide: &[u8], blob: &mut [u8], lasts: &mut [f64], w: usize, h: usize, gap: f64) {
     blob.fill(0);
-    let lasts = unsafe { slice::from_raw_parts_mut(scratch.lasts as *mut f64, w) };
     lasts.fill(f64::NEG_INFINITY);
-    for y in 0..h {
-        for x in 0..w {
-            if wide[y * w + x] != 0 {
-                lasts[x] = y as f64;
+    for row in 0..h {
+        for col in 0..w {
+            if wide[row * w + col] != 0 {
+                lasts[col] = coordinate(row);
             }
-            if y as f64 - lasts[x] <= gap {
-                blob[y * w + x] = 1;
+            if coordinate(row) - lasts[col] <= gap {
+                blob[row * w + col] = 1;
             }
         }
     }
     lasts.fill(f64::INFINITY);
-    for y in (0..h).rev() {
-        for x in 0..w {
-            if wide[y * w + x] != 0 {
-                lasts[x] = y as f64;
+    for row in (0..h).rev() {
+        for col in 0..w {
+            if wide[row * w + col] != 0 {
+                lasts[col] = coordinate(row);
             }
-            if lasts[x] - y as f64 <= gap {
-                blob[y * w + x] = 1;
+            if lasts[col] - coordinate(row) <= gap {
+                blob[row * w + col] = 1;
             }
         }
     }
-    // Flood each blob; a box is the bounds of a set, so the visiting order does not change it.
-    let seen = bytes_mut(scratch.second, n);
+}
+
+/// Flood each blob of `blob` and allocate the box of its changed pixels in `kind`, with `top`
+/// added to its y; a box is the bounds of a set, so the visiting order does not change it. `seen`
+/// and `stack` are scratch, one cell each. None when memory ran out.
+fn flood_boxes(
+    kind: &[u8],
+    blob: &[u8],
+    seen: &mut [u8],
+    stack: &mut [usize],
+    w: usize,
+    h: usize,
+    top: usize,
+) -> Option<u32> {
     seen.fill(0);
-    let stack = unsafe { slice::from_raw_parts_mut(scratch.stack as *mut u32, n) };
     let mut count = 0u32;
-    for start in 0..n {
+    for start in 0..w * h {
         if blob[start] == 0 || seen[start] != 0 {
             continue;
         }
         seen[start] = 1;
-        stack[0] = start as u32;
+        stack[0] = start;
         let mut depth = 1;
-        let mut found = false;
-        let (mut x0, mut y0, mut x1, mut y1) = (0, 0, 0, 0);
+        let mut bounds: Option<[usize; 4]> = None;
         while depth > 0 {
             depth -= 1;
-            let at = stack[depth] as usize;
-            let (x, y) = (at % w, at / w);
+            let at = stack[depth];
+            let (col, row) = (at % w, at / w);
             if kind[at] == PIXEL_CHANGED {
-                if found {
-                    (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
-                } else {
-                    (x0, y0, x1, y1, found) = (x, y, x, y, true);
-                }
+                bounds = Some(match bounds {
+                    Some([left, upper, right, lower]) => {
+                        [left.min(col), upper.min(row), right.max(col), lower.max(row)]
+                    }
+                    None => [col, row, col, row],
+                });
             }
-            for ny in y.saturating_sub(1)..=(y + 1).min(h - 1) {
-                for nx in x.saturating_sub(1)..=(x + 1).min(w - 1) {
-                    let next = ny * w + nx;
+            for next_row in row.saturating_sub(1)..=(row + 1).min(h - 1) {
+                for next_col in col.saturating_sub(1)..=(col + 1).min(w - 1) {
+                    let next = next_row * w + next_col;
                     if blob[next] == 0 || seen[next] != 0 {
                         continue;
                     }
                     seen[next] = 1;
-                    stack[depth] = next as u32;
+                    stack[depth] = next;
                     depth += 1;
                 }
             }
         }
-        if found {
+        if let Some([left, upper, right, lower]) = bounds {
             let at = alloc(16);
             if at == 0 {
                 return None;
             }
+            // SAFETY: `at` is a fresh 8-aligned `alloc` of 16 bytes, four u32.
             let cell = unsafe { slice::from_raw_parts_mut(at as *mut u32, 4) };
-            cell.copy_from_slice(&[x0 as u32, (top + y0) as u32, x1 as u32, (top + y1) as u32]);
+            // The field is at most u32::MAX on a side, so every coordinate fits.
+            let fit = |v: usize| u32::try_from(v).unwrap_or(u32::MAX);
+            cell.copy_from_slice(&[fit(left), fit(top + upper), fit(right), fit(top + lower)]);
             count += 1;
         }
     }

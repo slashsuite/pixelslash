@@ -82,7 +82,7 @@ export async function acceptDefaultBranchBuild(
  * Why a run failed, as the build says it. Drizzle wraps a database error in "Failed query: <sql>",
  * which hides what the database said; the cause is added, so a locked database reads as one (PS-228).
  */
-export function reasonOf(e: unknown): string {
+function reasonOf(e: unknown): string {
   if (!(e instanceof Error)) return String(e);
   const cause = e.cause instanceof Error ? e.cause.message : "";
   return cause && !e.message.includes(cause) ? `${e.message}: ${cause}` : e.message;

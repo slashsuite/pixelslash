@@ -12,7 +12,7 @@ import { isObj, str } from "./api.ts";
 type Store = { servers: Record<string, { token: string }> };
 
 /** `$XDG_CONFIG_HOME/pixelslash/credentials.json`, else `~/.config/pixelslash/credentials.json`. */
-export function credentialsPath(env: NodeJS.ProcessEnv): string {
+function credentialsPath(env: NodeJS.ProcessEnv): string {
   const config = env.XDG_CONFIG_HOME || join(env.HOME || homedir(), ".config");
   return join(config, "pixelslash", "credentials.json");
 }

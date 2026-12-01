@@ -88,7 +88,7 @@ async function against(
 }
 
 /** Measure one shot against main and queue its row's write. */
-export async function diffAgainstMain(
+async function diffAgainstMain(
   writes: SnapshotWrites,
   compare: Comparer | null,
   shot: SnapshotRow,

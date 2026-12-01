@@ -18,7 +18,7 @@ const IGNORED = ["pixelslash-snapshots/", ".pixelslash/"];
 const PROBE_TIMEOUT_MS = 3_000;
 
 /** One question, answered with a line; an empty line (or none) takes the default. */
-export type Ask = (question: string) => Promise<string>;
+type Ask = (question: string) => Promise<string>;
 
 export type InitDeps = {
   fetch?: FetchLike;
@@ -209,7 +209,7 @@ function check(a: Answers): void {
 const q = (s: string) => JSON.stringify(s);
 
 /** The config's source. Strings go through `JSON.stringify`, so an answer cannot break out of one. */
-export function configSource(a: Answers): string {
+function configSource(a: Answers): string {
   const variants = a.viewports.flatMap((v) =>
     a.themes.map(
       (t) => `    { viewport: { width: ${v.width}, height: ${v.height} }, theme: ${q(t)} },`,

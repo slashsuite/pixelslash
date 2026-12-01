@@ -61,7 +61,7 @@ export async function world() {
  * Every key a read reply can carry, typed as if all were there: a test reads the one its endpoint
  * sends and asserts the rest away. An upload endpoint's `error` is a string, compared whole.
  */
-export type Reply = {
+type Reply = {
   api_version: number;
   error: { code: string; message: string };
   projects: ApiProject[];

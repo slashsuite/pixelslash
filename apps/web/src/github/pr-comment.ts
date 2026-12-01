@@ -23,7 +23,7 @@ import type { MemberLine } from "./pr-comment-group";
  */
 
 /** Marks the comment as ours, for a person reading the source and for anything that lists them. */
-export const COMMENT_MARKER = "<!-- pixelslash:pr-comment -->";
+const COMMENT_MARKER = "<!-- pixelslash:pr-comment -->";
 
 export type PrCommentDeps = { db: Db; publicUrl: string | undefined };
 
@@ -159,7 +159,7 @@ const names = (all: ProjectBuild[]) => all.map((p) => plain(p.projectName)).join
  * with one commenting project reads as it did before projects shared the comment: no per-project
  * heading. With several, every section is named, even when only one of them built the head.
  */
-export function commentOf(all: ProjectBuild[], headSha: string, alone: boolean): string {
+function commentOf(all: ProjectBuild[], headSha: string, alone: boolean): string {
   const sha = `\`${headSha.slice(0, 7)}\``;
   const [only] = all;
   if (alone && only) {

@@ -5,7 +5,7 @@ import { capture, tmp } from "./support.ts";
 export const SERVER = "https://ps.example";
 export const USER_TOKEN = "psu_secret_user_token";
 
-export type Seen = {
+type Seen = {
   method: string;
   url: URL;
   auth: string | null;

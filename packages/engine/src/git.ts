@@ -24,7 +24,7 @@ export type GitContext = {
  * The server accepts at most this many; the baseline pick takes the nearest. Deep enough for a
  * project that nx/turbo "affected" skipped for a long stretch of main (ob 1788).
  */
-export const MAX_ANCESTORS = 200;
+const MAX_ANCESTORS = 200;
 
 /** With no merge-base there is no history to walk but HEAD's own, and it stays as it was. */
 const HEAD_ANCESTORS = 20;

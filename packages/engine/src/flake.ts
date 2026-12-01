@@ -12,7 +12,7 @@ import type { Shoot, SnapshotEntry } from "./snapshot.ts";
  */
 
 /** One re-capture, numbered from 2: run 1 is the shot itself. */
-export type FlakeRun = {
+type FlakeRun = {
   run: number;
   png: Buffer;
   /** It differs from run 1 under the shot's own thresholds and ignore areas. */

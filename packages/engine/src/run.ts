@@ -28,9 +28,7 @@ export type RunManifest = {
   timings?: Timings;
 };
 
-export const RUN_FILES = ["main.png", "branch.png", "diff.png"] as const;
-
-export type FrameSize = { width: number; height: number };
+type FrameSize = { width: number; height: number };
 
 export type WrittenRun = {
   manifest: RunManifest;
@@ -40,11 +38,11 @@ export type WrittenRun = {
   branch: FrameSize;
 };
 
-export function newRunId(): string {
+function newRunId(): string {
   return `${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
 }
 
-export function isSafeRunId(id: string): boolean {
+function isSafeRunId(id: string): boolean {
   return /^[a-zA-Z0-9_-]+$/.test(id) && id.length > 0 && id.length <= 80;
 }
 

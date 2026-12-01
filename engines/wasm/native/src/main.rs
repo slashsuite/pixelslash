@@ -45,8 +45,9 @@ fn alloc(len: usize) -> usize {
 
 /// FNV-1a (32-bit) over `len` bytes at `at`, so a wasm run and this one compare without a dump.
 fn fnv(at: usize, len: usize) -> u32 {
+    // SAFETY: `at` is an `alloc` of the arena holding at least `len` bytes the run wrote.
     let bytes = unsafe { std::slice::from_raw_parts(at as *const u8, len) };
-    bytes.iter().fold(0x811c_9dc5, |h, &b| (h ^ b as u32).wrapping_mul(0x0100_0193))
+    bytes.iter().fold(0x811c_9dc5, |h, &b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193))
 }
 
 fn ms(since: Instant) -> f64 {
@@ -65,6 +66,7 @@ fn run(pair: &[Shot; 2], max_delta: f64, gap: f64) -> ([f64; 4], String) {
         let lines = diff::mark();
         let started = Instant::now();
         let raw = alloc(shot.rows.len());
+        // SAFETY: `raw` is a fresh `alloc` of `shot.rows.len()` bytes in the arena, apart from the shot's Vec.
         unsafe { std::ptr::copy_nonoverlapping(shot.rows.as_ptr(), raw as *mut u8, shot.rows.len()) };
         times[0] += ms(started);
         let started = Instant::now();
@@ -72,27 +74,41 @@ fn run(pair: &[Shot; 2], max_delta: f64, gap: f64) -> ([f64; 4], String) {
         times[1] += ms(started);
         diff::rewind(lines);
     }
-    let [a, b] = pair;
-    let (w, h) = (a.width.min(b.width), a.height.min(b.height));
-    let n = (w * h) as usize;
-    let overlay_len = (a.width.max(b.width) * a.height.max(b.height) * 4) as usize;
-    let (overlay, field, out) = (alloc(overlay_len), alloc(n * 3), alloc(16));
+    let [main, branch] = pair;
+    let (width, height) = (main.width.min(branch.width), main.height.min(branch.height));
+    let cells = (width * height) as usize;
+    let overlay_len = (main.width.max(branch.width) * main.height.max(branch.height) * 4) as usize;
+    let (overlay, field, out) = (alloc(overlay_len), alloc(cells * 3), alloc(16));
     let started = Instant::now();
-    diff::diff(rgba[0], a.width, a.height, rgba[1], b.width, b.height, 0, max_delta, field, overlay, out);
+    diff::diff(
+        rgba[0],
+        main.width,
+        main.height,
+        rgba[1],
+        branch.width,
+        branch.height,
+        0,
+        max_delta,
+        field,
+        overlay,
+        out,
+    );
     times[2] = ms(started);
     let started = Instant::now();
-    let count = diff::blob_boxes(field, w, h, gap, out + 8);
+    let count = diff::blob_boxes(field, width, height, gap, out + 8);
     times[3] = ms(started);
+    // SAFETY: `out` is a 16-byte `alloc`: `diff` wrote the two counts at its start.
     let counts = unsafe { std::slice::from_raw_parts(out as *const u32, 2) };
+    // SAFETY: `blob_boxes` wrote the boxes' address, a usize, at `out + 8`.
     let boxes = unsafe { *((out + 8) as *const usize) };
     let found = format!(
         "\"changed\":{},\"antialiased\":{},\"boxes\":{},\"rgba\":[{},{}],\"field\":{},\"overlay\":{},\"box_bytes\":{}",
         counts[0],
         counts[1],
         count,
-        fnv(rgba[0], (a.width * a.height * 4) as usize),
-        fnv(rgba[1], (b.width * b.height * 4) as usize),
-        fnv(field, n * 3),
+        fnv(rgba[0], (main.width * main.height * 4) as usize),
+        fnv(rgba[1], (branch.width * branch.height * 4) as usize),
+        fnv(field, cells * 3),
         fnv(overlay, overlay_len),
         fnv(boxes, count as usize * 16),
     );

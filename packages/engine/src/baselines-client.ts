@@ -27,7 +27,7 @@ export type RemovedKey = {
   theme: string;
 };
 
-export function snapshotKey(e: SnapshotEntry) {
+function snapshotKey(e: SnapshotEntry) {
   const { width, height } = e.variant.viewport;
   return {
     name: e.name,

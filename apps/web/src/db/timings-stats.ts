@@ -14,7 +14,7 @@ import { real } from "./synthetic";
 export const TIMINGS_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** The newest builds of the window an org's page reads; an org with more is summarised on these. */
-export const TIMINGS_MAX_BUILDS = 5000;
+const TIMINGS_MAX_BUILDS = 5000;
 
 export type ProjectTimings = {
   projectId: string;

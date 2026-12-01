@@ -37,9 +37,9 @@ export type DevSpec = { path: string; text: string };
 
 export type DevFeature = { spec: DevSpec | null; refs: DevRef[] };
 
-export type FigmaSource = { token: string | undefined; fetch: FetchLike };
+type FigmaSource = { token: string | undefined; fetch: FetchLike };
 
-export const refsDir = (store: DevStore) => join(store.root, "refs");
+const refsDir = (store: DevStore) => join(store.root, "refs");
 
 /** A PNG's size from its header, without decoding it; null when it is not a PNG. */
 export async function pngSize(file: string): Promise<Size | null> {

@@ -310,7 +310,7 @@ export function referencedBuilds(
  * What a sweep with these options would delete, and how many bytes that frees. Reads the database
  * and lists the store; changes neither.
  */
-export async function planRetention(
+async function planRetention(
   db: Db,
   storeFor: (orgId: string) => SweepBlobStore,
   options: RetentionOptions,
@@ -337,7 +337,7 @@ export async function planRetention(
  * with it), so a sweep that stops half way leaves rows whose blobs are gone, which the next one
  * finishes, never blobs with no row to find them by.
  */
-export async function applyRetention(
+async function applyRetention(
   db: Db,
   storeFor: (orgId: string) => SweepBlobStore,
   plan: RetentionPlan,

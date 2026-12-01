@@ -29,7 +29,7 @@ export type Shot = {
 };
 
 /** The environment every fixture shot is captured in unless it names another. */
-export const FINGERPRINT = { image: "version:e2e", browser: "chromium 1", fonts: "sha256:f" };
+const FINGERPRINT = { image: "version:e2e", browser: "chromium 1", fonts: "sha256:f" };
 
 /** The CLI's form for one shot; a flaky one carries its record and runs 2 and 3, run 2 differing. */
 function shotForm(shot: Shot): FormData {

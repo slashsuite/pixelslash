@@ -31,7 +31,6 @@
   },
   "devDependencies": {
     "@playwright/test": "catalog:playwright",
-    "@slashsuite/pixelslash": "workspace:*",
     "@slashsuite/pixelslash-engine": "workspace:*",
     "@types/bun": "catalog:",
     "@types/pngjs": "catalog:",

@@ -64,8 +64,6 @@ export { NoRecoveryError, STALE_PROCESSING_MS } from "./claim";
  * diffed here instead.
  */
 
-export { DIFF_BUDGET_MS, DiffCeilingError } from "./budget";
-
 export type ProcessDeps = {
   db: Db;
   blobs: BlobStore;

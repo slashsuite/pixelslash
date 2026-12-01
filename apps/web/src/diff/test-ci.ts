@@ -36,7 +36,7 @@ export const noDiff = () => {
   throw new Error("the server diffed a ci build");
 };
 
-export type CiSent = { baselineId: string; status: string; diffResult: DiffSummary };
+type CiSent = { baselineId: string; status: string; diffResult: DiffSummary };
 
 export type Run = {
   branch: string;

@@ -27,7 +27,7 @@ const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** A Figma frame URL: the file key, and the frame's `node-id` (`1-2` in the URL, `1:2` in the API). */
-export function parseFigmaUrl(raw: string): { fileKey: string; nodeId: string } | undefined {
+function parseFigmaUrl(raw: string): { fileKey: string; nodeId: string } | undefined {
   let u: URL;
   try {
     u = new URL(raw);

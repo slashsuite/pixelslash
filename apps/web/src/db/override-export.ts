@@ -83,7 +83,7 @@ export function exportOverrides(list: Override[], boxes: IgnoreBox[] = []): Conf
 }
 
 /** One override as the config snippet the review screen offers to copy. */
-export function overrideSnippet(o: Pick<Override, "name" | "variant" | "options">): string {
+function overrideSnippet(o: Pick<Override, "name" | "variant" | "options">): string {
   const route: Record<string, unknown> = { name: o.name };
   if (o.variant) route.variants = { [variantName(o.variant)]: { diff: o.options } };
   else route.diff = o.options;
@@ -91,7 +91,7 @@ export function overrideSnippet(o: Pick<Override, "name" | "variant" | "options"
 }
 
 /** One box as the config snippet its row offers to copy: the route with the rect under `ignore`. */
-export function boxSnippet(b: Pick<IgnoreBox, "name" | "variant" | "rect">): string {
+function boxSnippet(b: Pick<IgnoreBox, "name" | "variant" | "rect">): string {
   const route: Record<string, unknown> = { name: b.name };
   if (b.variant) route.variants = { [variantName(b.variant)]: { ignore: [b.rect] } };
   else route.ignore = [b.rect];

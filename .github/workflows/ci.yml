@@ -59,6 +59,8 @@ jobs:
       # read-only token (pull_request_target, workflow_run, a comment). Needs no install.
       - run: bun scripts/check-workflows.ts .github/workflows/*.yml
       - run: bun install --frozen-lockfile
+      # The npm advisories for every installed package.
+      - run: bun run audit
       # Run from packages/engine: the browser must match the `playwright` capture launches.
       - name: Install the Playwright browser
         uses: ./.github/actions/playwright
@@ -71,6 +73,13 @@ jobs:
       - name: Install the Rust toolchain
         working-directory: engines/wasm
         run: rustup toolchain install
+      # Advisories, licences, bans and sources for both crates (deny.toml at the root).
+      # cargo-deny-action runs in a container that cannot see the pinned toolchain, so install the binary.
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-deny
+      - run: cargo deny --manifest-path engines/wasm/Cargo.toml --locked check
+      - run: cargo deny --manifest-path engines/wasm/native/Cargo.toml --locked check
       - run: bun run typecheck
       - run: bun run lint
       - run: bun run format:check

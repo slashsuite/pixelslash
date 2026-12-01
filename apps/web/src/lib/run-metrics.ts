@@ -105,7 +105,7 @@ export function countRun(
 }
 
 /** A shot's time on the slowest list, by its name and variant. */
-export type SlowShot = { label: string; ms: number };
+type SlowShot = { label: string; ms: number };
 
 /** The build's compare times: their stats, the three slowest, and who recorded them. */
 export type CompareTimes = { stats: StepStats; slowest: SlowShot[]; source: Source };
