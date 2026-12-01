@@ -303,8 +303,8 @@ printf '%s' "$SMOKE_TOKEN" | gh secret set SMOKE_TOKEN    # repository-level: th
 
 Run it by hand from the Actions tab or with `gh workflow run monitor.yml`. A manual run may smoke another
 deployment, `-f base_url=<url>`; a URL that does not answer is how the failure path is tried, and the next
-green run closes the issue it opened. There is one issue, whatever URL was smoked: a manual run against
-another deployment moves it as a scheduled run would, so a green run there closes it too. There is no outside uptime check, status page or webhook for the
+green run closes the issue it opened. There is one issue, whatever URL was smoked: a failing manual run against
+another deployment opens it or comments on it, but only a green run against pixelslash.dev closes it. There is no outside uptime check, status page or webhook for the
 storage alert yet: the options are in `docs/commercial-readiness.md`, critical path item 5.
 
 ## The GitHub commit status (PS-23)

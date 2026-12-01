@@ -62,8 +62,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: bun scripts/monitor-issue.ts fail "$RUN_URL" "$BASE_URL"
+      # Only a green production run closes it: another deployment's green says nothing about production.
       - name: Close the production-down issue
-        if: steps.smoke.outcome == 'success'
+        if: steps.smoke.outcome == 'success' && env.BASE_URL == 'https://pixelslash.dev'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
