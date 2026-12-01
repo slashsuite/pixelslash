@@ -25,8 +25,32 @@ describe("route actions", () => {
     [[{ type: "input" }], "routes[0].actions[0] must be { click }, { hover }"],
     [[{ type: "input", text: 1 }], "routes[0].actions[0].text must be a string"],
     [[{ advance: 0 }], "routes[0].actions[0].advance must be a positive whole number of ms"],
+    [[{ advance: 60001 }], "routes[0].actions[0].advance must be at most 60000 ms"],
+    [
+      [{ advance: 30001 }, { advance: 30001 }],
+      "routes[0].actions advances add up to more than 60000 ms",
+    ],
   ])("%j is a config error", (actions, message) => {
     expect(() => withActions(actions)).toThrow(message);
+  });
+
+  test("an advance of 60000 ms, alone or as a list's total, passes", () => {
+    expect(withActions([{ advance: 60000 }]).routes[0]?.actions).toEqual([{ advance: 60000 }]);
+    expect(withActions([{ advance: 30000 }, { advance: 30000 }]).routes[0]?.actions).toHaveLength(
+      2,
+    );
+  });
+
+  test.each([
+    [[{ advance: 60001 }], "storybook.actions.a--b[0].advance must be at most 60000 ms"],
+    [
+      [{ advance: 30001 }, { advance: 30001 }],
+      "storybook.actions.a--b advances add up to more than 60000 ms",
+    ],
+  ])("storybook %j is a config error", (actions, message) => {
+    expect(() =>
+      parseConfig({ storybook: { url: "http://127.0.0.1:6006", actions: { "a--b": actions } } }),
+    ).toThrow(message);
   });
 
   test("an advance needs the paused clock; a click does not", () => {

@@ -11,6 +11,13 @@ export type Action =
   | { type: string; text: string }
   | { advance: number };
 
+/**
+ * The most one `advance`, or the advances of one action list together, may move the clock.
+ * `page.clock.runFor` does not watch the shot deadline, so a huge advance with a short timer would
+ * run millions of callbacks and hang the shot; this bounds that count.
+ */
+const MAX_ADVANCE_MS = 60000;
+
 const SHAPES = "{ click }, { hover }, { type, text } or { advance }";
 
 function isObj(v: unknown): v is Record<string, unknown> {
@@ -22,6 +29,13 @@ function selector(v: unknown, where: string, fail: Fail): string {
   return v;
 }
 
+function advance(ms: unknown, where: string, fail: Fail): number {
+  if (typeof ms !== "number" || !Number.isInteger(ms) || ms <= 0)
+    fail(where, "must be a positive whole number of ms");
+  if (ms > MAX_ADVANCE_MS) fail(where, `must be at most ${MAX_ADVANCE_MS} ms`);
+  return ms;
+}
+
 function action(v: unknown, where: string, fail: Fail): Action {
   if (!isObj(v)) fail(where, `must be ${SHAPES}`);
   const keys = Object.keys(v).toSorted().join(",");
@@ -31,12 +45,7 @@ function action(v: unknown, where: string, fail: Fail): Action {
     if (typeof v.text !== "string") fail(`${where}.text`, "must be a string");
     return { type: selector(v.type, `${where}.type`, fail), text: v.text };
   }
-  if (keys === "advance") {
-    const ms = v.advance;
-    if (typeof ms !== "number" || !Number.isInteger(ms) || ms <= 0)
-      fail(`${where}.advance`, "must be a positive whole number of ms");
-    return { advance: ms };
-  }
+  if (keys === "advance") return { advance: advance(v.advance, `${where}.advance`, fail) };
   return fail(where, `must be ${SHAPES}`);
 }
 
@@ -44,7 +53,10 @@ function action(v: unknown, where: string, fail: Fail): Action {
 export function parseActions(v: unknown, where: string, fail: Fail): Action[] | undefined {
   if (v === undefined) return undefined;
   if (!Array.isArray(v) || v.length === 0) fail(where, "must be a non-empty array of actions");
-  return v.map((a, i) => action(a, `${where}[${i}]`, fail));
+  const actions = v.map((a, i) => action(a, `${where}[${i}]`, fail));
+  const total = actions.reduce((sum, a) => sum + ("advance" in a ? a.advance : 0), 0);
+  if (total > MAX_ADVANCE_MS) fail(where, `advances add up to more than ${MAX_ADVANCE_MS} ms`);
+  return actions;
 }
 
 /**
