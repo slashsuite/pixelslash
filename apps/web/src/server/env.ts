@@ -164,12 +164,15 @@ function githubToken(): GithubApp | null {
   return statusToken;
 }
 
+/** The configured public URL (`PIXELSLASH_PUBLIC_URL`), or undefined when empty. */
+export const publicUrl = (): string | undefined => env.PIXELSLASH_PUBLIC_URL || undefined;
+
 /** What a build's check is synced with: the App, else the token, and the public URL its link points at. */
 export const checkRunDeps = (db: Db): CheckRunDeps => ({
   db,
   app: githubApp(),
   token: githubToken(),
-  publicUrl: env.PIXELSLASH_PUBLIC_URL || undefined,
+  publicUrl: publicUrl(),
 });
 
 /** Whether the deployment can post a build's verdict to GitHub (App or token), for the settings' note. */

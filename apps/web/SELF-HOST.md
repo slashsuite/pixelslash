@@ -227,7 +227,7 @@ are needed.
 | `GITHUB_APP_ID` | var | no | The commit status: the App's id. With the key, below. |
 | `GITHUB_APP_PRIVATE_KEY` | secret | no | The commit status: the App's PEM. Both App values must be set or nothing calls GitHub. |
 | `GITHUB_STATUS_TOKEN` | secret | no | Without the App: a fine-grained token (commit statuses and pull requests: write) posts the build verdict as a `PixelSlash` commit status. Ignored when the App is set. See `README.md`. |
-| `PIXELSLASH_PUBLIC_URL` | var | no | Your server's URL, no trailing slash. The commit status's "Details" link. In Docker, also the URL the app sees itself at: behind a proxy that ends TLS, set it to the `https://` URL and the GitHub callback and the session cookie's `Secure` flag follow it. A forwarded-protocol header never decides that. |
+| `PIXELSLASH_PUBLIC_URL` | var | no | Your server's URL, no trailing slash. The commit status's "Details" link, and the server the upload and token-check commands the app shows name. In Docker, also the URL the app sees itself at: behind a proxy that ends TLS, set it to the `https://` URL and the GitHub callback and the session cookie's `Secure` flag follow it. A forwarded-protocol header never decides that. |
 | `PIXELSLASH_ALLOWED_GITHUB_LOGINS` | var | no | Comma-separated GitHub logins that may sign in, case-insensitive. Empty, anyone may. Set, every other login is refused and Google sign-in is off. |
 | `PIXELSLASH_ADMIN_LOGINS` | var | no | Comma-separated GitHub logins who can open `/_admin`, a read-only page of what the deployment is doing and how long it takes. Empty, or a login not listed, gets a 404. Not linked from anywhere. |
 | `SENTRY_DSN` | secret | no | Error reporting; off while empty. |

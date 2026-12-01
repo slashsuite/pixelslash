@@ -75,7 +75,8 @@
     // Where the App's calls go (PS-281). Empty uses GITHUB_API_BASE, so sign-in's stand-in and the App share
     // one base unless this names another (the LAN self-host sets api.github.com in its `.dev.vars`).
     "GITHUB_APP_API_BASE": "",
-    // The server's public URL (no trailing slash), which a check run's "Details" link points at.
+    // The server's public URL (no trailing slash), which a check run's "Details" link points at and the upload
+    // and token-check hints show (empty, they show the request's origin).
     "PIXELSLASH_PUBLIC_URL": "",
     // `1` lets a project's model be on a private network (PS-250): loopback, RFC 1918, link-local,
     // CGNAT, `.local`/`.internal`. Off, such a base URL is refused at save and at call time. Only for a
