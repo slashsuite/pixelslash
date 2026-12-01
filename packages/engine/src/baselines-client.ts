@@ -88,7 +88,6 @@ export async function fetchBaselines(
   entries: SnapshotEntry[],
 ): Promise<BaselinesReply> {
   const chunks: Chunk[] = [];
-  // One request per KEYS_PER_REQUEST keys, one after another, from offset `i`.
   const fetchFrom = async (i: number): Promise<void> => {
     if (i >= entries.length) return;
     // With the environment each shot was captured in, so the pick is the one finalise makes (a

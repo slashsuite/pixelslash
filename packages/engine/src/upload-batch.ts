@@ -73,7 +73,6 @@ export function heldBatch(
     // The shots the server stored count at once, so a resend that fails leaves progress true.
     const resend = missing ? shots.filter((s) => missing.has(s.hash)) : shots;
     for (let i = 0; i < shots.length - resend.length; i++) sent();
-    // RESEND_AT_ONCE at a time, one group after another, from offset `i`.
     const resendFrom = async (i: number): Promise<void> => {
       if (i >= resend.length) return;
       await Promise.all(

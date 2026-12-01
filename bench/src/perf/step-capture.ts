@@ -39,7 +39,6 @@ export async function timeCapture(): Promise<number[]> {
   });
   try {
     const samples: number[] = [];
-    // Samples 0 to WARMUP + ITERATIONS - 1, one after another; the warm-up ones are not kept.
     const sample = async (i: number): Promise<number[]> => {
       if (i >= WARMUP + ITERATIONS) return samples;
       const started = performance.now();

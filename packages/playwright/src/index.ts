@@ -209,14 +209,26 @@ async function locked<T>(dir: string, work: () => Promise<T>): Promise<T> {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 
+/** A variant's fields `identity` reads: the browser, the theme and the viewport's size. */
+function isOwnVariant(v: unknown): boolean {
+  if (!isObject(v) || !isObject(v["viewport"])) return false;
+  return (
+    typeof v["viewport"]["width"] === "number" &&
+    typeof v["viewport"]["height"] === "number" &&
+    typeof v["browser"] === "string" &&
+    typeof v["theme"] === "string"
+  );
+}
+
 /** An entry as this helper writes one: the fields `identity` and the file name are read from. */
 function isOwnEntry(v: unknown): v is SnapshotEntry {
-  if (!isObject(v) || typeof v["name"] !== "string" || typeof v["file"] !== "string") return false;
-  const variant = v["variant"];
-  if (!isObject(variant) || !isObject(variant["viewport"])) return false;
   return (
-    typeof variant["viewport"]["width"] === "number" &&
-    typeof variant["viewport"]["height"] === "number"
+    isObject(v) &&
+    typeof v["name"] === "string" &&
+    typeof v["file"] === "string" &&
+    ["string", "undefined"].includes(typeof v["platform"]) &&
+    ["string", "undefined"].includes(typeof v["device"]) &&
+    isOwnVariant(v["variant"])
   );
 }
 

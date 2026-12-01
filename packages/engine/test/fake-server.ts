@@ -86,7 +86,9 @@ export function batchedOf(call: Call | undefined): Meta[] {
   const body = call?.body;
   const sent: unknown =
     typeof body === "object" && body !== null && "snapshots" in body ? body.snapshots : [];
-  return Array.isArray(sent) ? sent.filter(isMeta) : [];
+  if (!Array.isArray(sent)) return [];
+  if (!sent.every(isMeta)) throw new Error("a batch entry is not a shot's meta");
+  return sent;
 }
 
 export function fakeServer(

@@ -32,7 +32,6 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 }
 
 const result: ProbeResult = {};
-// The steps one after another, in the order given.
 const probeFrom = async (at: number): Promise<void> => {
   const step = steps[at];
   if (step === undefined) return;

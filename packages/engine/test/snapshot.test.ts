@@ -6,7 +6,6 @@ import { fileURLToPath } from "node:url";
 import { PNG } from "pngjs";
 import { parseConfig, type Action } from "../src/config.ts";
 import { paintRects } from "../src/paint-rects.ts";
-import { readManifest } from "../src/manifest.ts";
 import { captureSnapshots, toImageRects } from "../src/snapshot.ts";
 import { inOrder } from "../src/in-order.ts";
 
@@ -100,25 +99,29 @@ describe("captureSnapshots", () => {
     });
     const written: unknown = await Bun.file(join(a, "manifest.json")).json();
     expect(await Bun.file(join(b, "manifest.json")).json()).toEqual(written);
-    const manifest = await readManifest(a);
-    expect(manifest.version).toBe(1);
-    const [entry] = manifest.snapshots;
-    expect(entry).toMatchObject({
-      name: "index",
-      path: "/",
-      tags: ["fixture"],
-      diff: { threshold: 0.1 },
-      file: "index/desktop.png",
-      variant: {
-        name: "desktop",
-        browser: "chromium",
-        theme: "light",
-        viewport: { width: 800, height: 400 },
-      },
+    const browser: unknown = expect.stringMatching(/^chromium \d+\./);
+    const fonts: unknown = expect.stringMatching(/^sha256:/);
+    expect(written).toMatchObject({
+      version: 1,
+      snapshots: [
+        {
+          name: "index",
+          path: "/",
+          tags: ["fixture"],
+          diff: { threshold: 0.1 },
+          file: "index/desktop.png",
+          variant: {
+            name: "desktop",
+            browser: "chromium",
+            theme: "light",
+            viewport: { width: 800, height: 400 },
+          },
+          fingerprint: { image: "version:test", browser, fonts },
+        },
+        {},
+        {},
+      ],
     });
-    expect(entry?.fingerprint.image).toBe("version:test");
-    expect(entry?.fingerprint.browser).toMatch(/^chromium \d+\./);
-    expect(entry?.fingerprint.fonts).toMatch(/^sha256:/);
     // Selector (.ad) and rectangle masks blank their regions and nothing else.
     const img = PNG.sync.read(Buffer.from(await Bun.file(join(a, "masks/desktop.png")).bytes()));
     const magenta = [255, 0, 255, 255];

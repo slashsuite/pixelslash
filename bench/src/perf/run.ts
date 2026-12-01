@@ -173,7 +173,6 @@ async function measure(
   if (args.only.includes("server-build")) await buildFrom(0);
   const samples = { base: new Map<StepId, number[]>(), head: new Map<StepId, number[]>() };
   const slowDiffMs = process.env["PIXELSLASH_PERF_SLOW_DIFF_MS"];
-  // Rounds 1 to args.runs; in each, every tree in turn.
   const probeFrom = async (round: number, at: number): Promise<void> => {
     if (round > args.runs) return;
     const t = trees[at];

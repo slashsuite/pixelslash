@@ -141,7 +141,6 @@ async function pairsFor(
   work: string,
 ): Promise<PairOutcome[]> {
   const pairs: PairOutcome[] = [];
-  // Pairs 1 to PAIRS, one after another.
   const shoot = async (pair: number): Promise<PairOutcome[]> => {
     if (pair > PAIRS) return pairs;
     pairs.push(await outcome({ arm, page, pair }, origin, work));

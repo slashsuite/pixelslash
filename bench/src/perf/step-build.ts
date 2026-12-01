@@ -220,7 +220,6 @@ async function uploadBuild(
     throw new Error(`open build: HTTP ${opened.status} ${await opened.text()}`);
   const { id } = await jsonObject(opened);
   if (typeof id !== "string") throw new Error("open build: the reply has no id");
-  // Shots 0 to BUILD_SHOTS - 1, one after another.
   const putFrom = async (i: number): Promise<void> => {
     if (i >= BUILD_SHOTS) return;
     const put = await fetch(`${api}/${id}/snapshots`, {
@@ -262,7 +261,6 @@ export async function timeServerBuild(
       { dir: fixtures, file: mainFile },
     );
     const samples: number[] = [];
-    // Samples 0 to WARMUP + ITERATIONS - 1, one after another; the warm-up ones are not kept.
     const sample = async (i: number): Promise<number[]> => {
       if (i >= WARMUP + ITERATIONS) return samples;
       const build = {
