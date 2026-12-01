@@ -124,7 +124,7 @@ export async function getBuild(db: Db, projectId: string, buildId: string): Prom
  * What a CLI in a `ci` project sent with a shot (ob 1727): per baseline it measured against, the
  * result and its diff mask. Stored unchecked as `CiUpload`; finalise checks the server's pick.
  */
-export type CiShot = {
+type CiShot = {
   engineVersion: string;
   /** The shot's size, from its PNG header; null on a shot sent by hash, which takes the held image's. */
   image: { width: number; height: number } | null;

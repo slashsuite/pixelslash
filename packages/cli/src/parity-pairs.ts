@@ -24,7 +24,7 @@ export type Side = {
   viewport: string;
 };
 
-export type Loaded = { side: Side; scale: number | null; metrics: Metrics };
+type Loaded = { side: Side; scale: number | null; metrics: Metrics };
 
 export type PairResult = {
   name: string;

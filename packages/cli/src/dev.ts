@@ -35,7 +35,7 @@ const FLAGS = [
   "figma-token-path",
 ] as const;
 
-export type DevFlags = Partial<Record<(typeof FLAGS)[number], string>>;
+type DevFlags = Partial<Record<(typeof FLAGS)[number], string>>;
 
 export type DevArgs = {
   flags: DevFlags;

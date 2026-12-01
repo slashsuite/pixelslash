@@ -6,12 +6,7 @@ import { type BuildCounts, countBuilds, emptyCounts } from "./build-counts";
 import { refuseOnSubproject } from "./effective";
 import { getProject, requireParent } from "./project-read";
 
-export {
-  type PageProject,
-  SubprojectDepthError,
-  getProject,
-  getProjectWithOrg,
-} from "./project-read";
+export { SubprojectDepthError, getProject, getProjectWithOrg } from "./project-read";
 import { nestProjects } from "./project-tree";
 import { type DiffLocation, builds, members, orgs, projects, users } from "./schema";
 import { invites } from "./schema-invites";

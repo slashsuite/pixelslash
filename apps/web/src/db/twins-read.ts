@@ -11,7 +11,7 @@ import { builds, snapshots } from "./schema";
 /** Builds that hold diffed shots: the ones a twin may be read from. */
 const DIFFED = ["changes", "passed", "failed"] as const;
 
-export type Shot = Omit<Twin, "source">;
+type Shot = Omit<Twin, "source">;
 
 export type Held = Shot & { name: string; theme: string };
 

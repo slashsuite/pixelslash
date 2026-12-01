@@ -10,7 +10,7 @@ import type { Shoot, SnapshotEntry } from "./snapshot.ts";
  * Where a flaky shot's later runs are saved in the shot dir. `@` is outside the route and
  * story name alphabet, so no shot's own dir can be called this.
  */
-export const FLAKE_DIR = "@flake";
+const FLAKE_DIR = "@flake";
 
 /** A shot whose captures disagreed: the record sent with it, and its runs saved beside the dir. */
 export type FlakyShot = { entry: SnapshotEntry; record: FlakeRecord; files: string[] };

@@ -32,7 +32,7 @@ export type OrphanOptions = {
   limit?: number;
 };
 
-export type OrphanBlob = { orgId: string; key: string; size: number };
+type OrphanBlob = { orgId: string; key: string; size: number };
 
 export type OrphanPlan = { orphans: OrphanBlob[] };
 

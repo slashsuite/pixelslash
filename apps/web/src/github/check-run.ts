@@ -43,7 +43,7 @@ export type CheckRunDeps = {
 };
 
 /** What the build's state is on GitHub, before it is put as a commit status. */
-export type CheckRunBody = {
+type CheckRunBody = {
   name: string;
   details_url?: string;
   status: "in_progress" | "completed";

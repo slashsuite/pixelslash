@@ -26,7 +26,7 @@ export const ANDROID = { ...PIXEL, name: "Button/primary", theme: "dark" };
 
 export type Deps = Parameters<typeof call>[0];
 
-export type ApiTwin = Record<string, unknown>;
+type ApiTwin = Record<string, unknown>;
 export type ApiTwinEntry = {
   name: string;
   platform: string;

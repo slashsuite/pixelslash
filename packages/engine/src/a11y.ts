@@ -12,7 +12,7 @@ import {
 } from "./a11y-entry.ts";
 
 /** The longest a scan may take; a page whose scan does not finish fails the capture, it is not called clean. */
-export const SCAN_TIMEOUT_MS = 20_000;
+const SCAN_TIMEOUT_MS = 20_000;
 
 /** The WCAG 2.0 to 2.2 A and AA rules. axe's `best-practice` rules are opinions, not conformance, and are left off. */
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];

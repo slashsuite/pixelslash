@@ -52,7 +52,7 @@ const side = (s: { snapshotId: string; platform: string; label: string }) => ({
   label: s.label,
 });
 
-export function parityJson(view: ParityView) {
+function parityJson(view: ParityView) {
   const { metrics } = view;
   return {
     name: view.name,

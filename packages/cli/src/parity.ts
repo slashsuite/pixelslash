@@ -22,7 +22,7 @@ import { connect, resolveProject, type Remote, type RemoteDeps } from "./remote.
 import type { Io } from "./run.ts";
 
 /** The manifest `parity` reads when `--manifest` is not given and the file is in the cwd. */
-export const DEFAULT_MANIFEST = "pixelslash.parity.json";
+const DEFAULT_MANIFEST = "pixelslash.parity.json";
 
 export const PARITY_USAGE = `pixelslash parity --build ID [--manifest PATH] [--server URL] [--token-path PATH] [--project ID|NAME] [--config FILE] [--json]
 pixelslash parity --release android|ios [--project ID|NAME] [--manifest PATH] [--server URL] [--token-path PATH] [--config FILE] [--json]
@@ -104,7 +104,7 @@ export async function parityReport(
 }
 
 /** The text `parity` prints: a line per drifting pair, what was not measured, stale declarations, a count. */
-export function parityText(report: ParityReport): string {
+function parityText(report: ParityReport): string {
   if (report.pairs === 0) return "parity: no twins\n";
   const lines = driftLines(report.results);
   const several = (r: PairResult) => report.results.filter((o) => key(o) === key(r)).length > 1;

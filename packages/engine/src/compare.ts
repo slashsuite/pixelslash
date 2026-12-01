@@ -57,7 +57,7 @@ export type CompareOptions = {
   ignore: IgnoreRect[];
 };
 
-export type SkippedRoute = { route: string; reason: string };
+type SkippedRoute = { route: string; reason: string };
 
 export type CompareResult = {
   already: Violation[];

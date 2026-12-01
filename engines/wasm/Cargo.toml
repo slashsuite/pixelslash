@@ -9,7 +9,16 @@ description = "The server diff's hot loops (unfilter, pixel loop, region blobs) 
 # No dependencies: plain `extern "C"` exports, no wasm-bindgen, no allocator crate.
 [dependencies]
 
+# clippy runs with -D warnings (moon's wasm:lint), so a warn here fails the gate.
+[lints.rust]
+missing_debug_implementations = "warn"
+unused_qualifications = "warn"
+
 [lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+undocumented_unsafe_blocks = "warn"
 allow_attributes_without_reason = "deny"
 
 [lib]

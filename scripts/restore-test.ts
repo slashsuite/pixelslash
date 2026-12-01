@@ -123,8 +123,8 @@ async function listKeys(account: string, token: string): Promise<string[]> {
   return keys;
 }
 
-// apps/web's own wrangler, the version the workflow and the deploy run.
-const WRANGLER = fileURLToPath(new URL("../apps/web/node_modules/.bin/wrangler", import.meta.url));
+// The catalog's wrangler: the version apps/web's workflow and deploy run.
+const WRANGLER = fileURLToPath(new URL("../node_modules/.bin/wrangler", import.meta.url));
 
 async function wrangler(cwd: string, token: string, args: string[]): Promise<string> {
   const proc = Bun.spawn([WRANGLER, ...args], {

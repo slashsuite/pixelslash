@@ -1,10 +1,10 @@
 {
   "sources": {
-    "engines/wasm/Cargo.toml": "2ab7d6008d16e8d30006933a641ee7fd5aedf55e20bd61069b7b31ae99d95819",
+    "engines/wasm/Cargo.toml": "fb0c1d2b2766f87e03f0070a99243c1ee0c7244dcb02d7f48be2a2f0cdf9d193",
     "engines/wasm/Cargo.lock": "234f65a5ef8baa097120ce590e46d01929700e91af883ae08519d92636e010a1",
     "engines/wasm/rust-toolchain.toml": "45e884e6c49a59849e1424b0bb80f41627849a664c3fe6560f2dc3f77b579a63",
-    "engines/wasm/src/lib.rs": "4fcf6dafda137fb303a2c2476915f183e62a403c05737ea758d27f85553e2fef"
+    "engines/wasm/src/lib.rs": "5ca7e282c0292ad3dba6dbf025a60deb6a4b7832655c4633728b45632d72b8ba"
   },
-  "wasm": "88bf4097d8aa41d0770eae3feaba1798511f63b57267e94bc9ab4579feb722d9",
-  "bytes": 46406
+  "wasm": "a8d63a192467e3a79ad0df4a767dd465e9b8abca59b49e7e4742dd5477f9b552",
+  "bytes": 46615
 }

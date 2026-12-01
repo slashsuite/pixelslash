@@ -1,7 +1,7 @@
 // Typecheck-only (PS-237): the declarations the package ships (`types/index.d.ts`) restate the public
 // surface, because the bundle inlines the engine. This file fails `tsc` when they drift from the source:
 // what the source takes and returns must fit what the shipped types promise.
-import type * as shipped from "../types/index.ts";
+import type * as shipped from "../types/index.d.ts";
 import type * as source from "../src/index.ts";
 
 type Fits<A, B> = [A] extends [B] ? true : false;

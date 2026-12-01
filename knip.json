@@ -1,0 +1,54 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignoreBinaries": ["openssl"],
+  "ignoreWorkspaces": ["docker/self-host"],
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/*.ts", "scripts/site-images/*.ts", "scripts/test/**/*.test.ts"],
+      "project": ["scripts/**/*.ts"]
+    },
+    "packages/cli": {
+      "project": ["src/**/*.ts", "test/**/*.ts", "built/**/*.ts"]
+    },
+    "packages/playwright": {
+      "entry": ["src/index.ts", "test/types.ts"],
+      "project": ["src/**/*.ts", "test/**/*.ts"]
+    },
+    "packages/engine": {
+      "project": ["src/**/*.ts", "test/**/*.ts"]
+    },
+    "apps/web": {
+      "entry": [
+        "vitest.local-build.config.ts",
+        "vitest.smoke.config.ts",
+        "playwright.site-report.config.ts",
+        "local-build/*.local-build.test.ts",
+        "smoke/*.smoke.ts",
+        "smoke/account.ts",
+        "e2e/*.setup.ts",
+        "e2e/*.shoot.ts",
+        "e2e/dogfood-*.config.ts",
+        "perf/*.ts",
+        "perf/diff-wasm/run.ts",
+        "perf/diff-wasm/worker.ts",
+        "perf/diff-wasm/vite.config.ts",
+        "local-build/server.ts",
+        "deploy/ssh/render-worker.ts",
+        "src/preview/fresh-connection.repro.mjs"
+      ],
+      "project": [
+        "src/**/*.{ts,tsx,css}",
+        "e2e/**/*.ts",
+        "local-build/**/*.ts",
+        "smoke/**/*.ts",
+        "deploy/**/*.ts",
+        "perf/**/*.ts",
+        "*.ts"
+      ]
+    },
+    "bench": {
+      "entry": ["src/*.ts", "src/perf/*.ts", "src/impl/*.ts"],
+      "project": ["src/**/*.ts", "test/**/*.ts"]
+    }
+  }
+}

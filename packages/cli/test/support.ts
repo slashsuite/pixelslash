@@ -110,7 +110,7 @@ export function componentOf(cmd: string[]): string {
   return basename(images[1] ?? "").replace(/\.png$/i, "");
 }
 
-export function pageOf(cmd: string[]): "live" | "local" | "other" {
+function pageOf(cmd: string[]): "live" | "local" | "other" {
   const page = imagesAfterFlag(cmd)[0] ?? "";
   if (page.includes("live")) return "live";
   if (page.includes("local")) return "local";
@@ -178,7 +178,7 @@ export function pngWidth(buf: Uint8Array): number {
   return new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getUint32(16);
 }
 
-export function mlxStdout(answer: string): string {
+function mlxStdout(answer: string): string {
   return [
     "Prompt: IMAGE 1 is a page screenshot.",
     "Files: ['page.png', 'component.png']",

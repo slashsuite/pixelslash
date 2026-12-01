@@ -19,7 +19,7 @@ import type { SnapshotManifest } from "./snapshot.ts";
  */
 
 /** Where a finding is: the shot (route + variant), the element, and its box in image px. */
-export type Place = {
+type Place = {
   name: string;
   variant: string;
   path: string;
@@ -39,7 +39,7 @@ export type GapGroup = {
   places: Place[];
 };
 
-export type SpecialPlace = Omit<Place, "tag"> & { reason: string };
+type SpecialPlace = Omit<Place, "tag"> & { reason: string };
 
 /** `omitted`: findings past a shot's cap, summed over the shots; they are in no group. */
 export type GapsList = {

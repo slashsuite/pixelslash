@@ -50,7 +50,7 @@ async function renderer(): Promise<ChildProcess> {
   const port = inject("renderPort");
   workerLog = join(tempDir("ps-render-log-"), "render.log");
   const out = openSync(workerLog, "w");
-  const child = spawn("bun", ["deploy/ssh/render-worker.ts"], {
+  const child = spawn("bun", [join(WEB, "deploy/ssh/render-worker.ts")], {
     cwd: WEB,
     env: {
       ...process.env,
