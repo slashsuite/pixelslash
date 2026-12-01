@@ -5,6 +5,8 @@ import { capture, cleanup, solidPng, tmp } from "./support.ts";
 import { metaApi, pngDir } from "./import-support.ts";
 import { gitRepo } from "./upload-support.ts";
 import { readManifest } from "@slashsuite/pixelslash-engine";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
+import { at, isRecord, jsonArray, jsonObject } from "./json-support.ts";
 
 afterAll(cleanup);
 
@@ -61,7 +63,7 @@ describe("pixelslash import --platform (PS-293)", () => {
     expect(cap.stdout).toBe(`pixelslash: 2 snapshots\nmanifest: ${join(out, "manifest.json")}\n`);
     expect(cap.stderr).toContain("home.png: 120x240 px at scale 3 is viewport 40x80");
 
-    const { snapshots } = await Bun.file(join(out, "manifest.json")).json();
+    const snapshots = jsonArray(at(await Bun.file(join(out, "manifest.json")).json(), "snapshots"));
     expect(snapshots[0]).toMatchObject({
       name: "home",
       platform: "android",
@@ -95,7 +97,7 @@ describe("pixelslash import --platform (PS-293)", () => {
       await gitRepo(),
     ];
     const sent: Record<string, unknown>[][] = [];
-    for (const dir of [native, web]) {
+    await inOrder([native, web], async (dir) => {
       const api = metaApi();
       const cap = capture();
       const code = await run(["upload", dir, "--server", "https://ps.example"], cap.io, {
@@ -105,7 +107,8 @@ describe("pixelslash import --platform (PS-293)", () => {
       });
       expect(code).toBe(0);
       sent.push(api.metas);
-    }
+      return true;
+    });
     expect(sent[0]?.map((m) => [m.platform, m.browser, m.viewport])).toEqual(
       expect.arrayContaining([["ios", "iPhone 15", "40x80"]]),
     );
@@ -149,8 +152,11 @@ describe("pixelslash import --platform (PS-293)", () => {
     expect(cap.stderr).toContain(
       "1080x2400 px, but viewport 411x914 at scale 2.625 is 1079x2399; filed as given",
     );
-    const { snapshots } = await Bun.file(join(out, "manifest.json")).json();
-    expect(snapshots[0].variant.viewport).toEqual({ width: 411, height: 914 });
+    const manifest: unknown = await Bun.file(join(out, "manifest.json")).json();
+    expect(at(manifest, "snapshots", 0, "variant", "viewport")).toEqual({
+      width: 411,
+      height: 914,
+    });
   });
 
   test("a web import with no native flag writes no platform, device or scale", async () => {
@@ -187,36 +193,40 @@ describe("pixelslash import --platform (PS-293)", () => {
         /--device and --scale are for --platform android\|ios/,
       ],
     ];
-    for (const [argv, message] of tries) {
+    await inOrder(tries, async ([argv, message]) => {
       const cap = capture();
       expect(await run(["import", from, "--out", out, ...argv], cap.io, {})).toBe(2);
       expect(cap.stderr).toMatch(message);
       expect(cap.stdout).toBe("");
-    }
+      return true;
+    });
     expect(await Bun.file(join(out, "manifest.json")).exists()).toBe(false);
   });
 
   test("a manifest from before PS-293 reads as web, and a half-native entry is refused", async () => {
     const out = await importNative(await pngDir(), "--viewport", "800x600");
     const path = join(out, "manifest.json");
-    const manifest = await Bun.file(path).json();
+    const manifest = jsonObject(await Bun.file(path).text());
+    const entry = at(manifest, "snapshots", 0);
+    const first = isRecord(entry) ? entry : {};
     expect((await readManifest(out)).snapshots[0]?.platform).toBeUndefined();
-    for (const bad of [
-      { platform: "android", scale: 3 },
-      { platform: "android", device: PIXEL_8 },
-      { platform: "linux", device: PIXEL_8, scale: 3 },
-      { device: PIXEL_8 },
-    ]) {
-      await Bun.write(
-        path,
-        JSON.stringify({ ...manifest, snapshots: [{ ...manifest.snapshots[0], ...bad }] }),
-      );
-      await expect(readManifest(out)).rejects.toThrow(/manifest:/);
-    }
+    await inOrder(
+      [
+        { platform: "android", scale: 3 },
+        { platform: "android", device: PIXEL_8 },
+        { platform: "linux", device: PIXEL_8, scale: 3 },
+        { device: PIXEL_8 },
+      ],
+      async (bad) => {
+        await Bun.write(path, JSON.stringify({ ...manifest, snapshots: [{ ...first, ...bad }] }));
+        await expect(readManifest(out)).rejects.toThrow(/manifest:/);
+        return true;
+      },
+    );
     // "web" spelled out is the same as no field.
     await Bun.write(
       path,
-      JSON.stringify({ ...manifest, snapshots: [{ ...manifest.snapshots[0], platform: "web" }] }),
+      JSON.stringify({ ...manifest, snapshots: [{ ...first, platform: "web" }] }),
     );
     expect((await readManifest(out)).snapshots[0]?.platform).toBeUndefined();
   });

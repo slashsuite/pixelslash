@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { run } from "../src/run.ts";
 import { capture, cleanup, faintPair, solidPng, tmp } from "./support.ts";
 import { gitRepo, snapshotDir as uploadDir } from "./upload-support.ts";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 
 // The engine's `diffPngs`, made to throw on chosen calls: a crash in the diff, injected.
 const boom = vi.hoisted(() => ({ calls: 0, on: (_n: number): boolean => false }));
@@ -30,8 +31,8 @@ afterAll(() => vi.unstubAllEnvs());
 /** A shot dir as `pixelslash capture` writes it: one solid 40x40 shot per name. */
 async function snapshotDir(shots: Record<string, number>): Promise<string> {
   const dir = await tmp();
-  const snapshots = [];
-  for (const [name, grey] of Object.entries(shots)) {
+  const snapshots: Record<string, unknown>[] = [];
+  await inOrder(Object.entries(shots), async ([name, grey]) => {
     await Bun.write(join(dir, `${name}.png`), solidPng(40, 40, [grey, grey, grey, 255]));
     snapshots.push({
       name,
@@ -48,7 +49,8 @@ async function snapshotDir(shots: Record<string, number>): Promise<string> {
       file: `${name}.png`,
       fingerprint: { image: "version:t", browser: "chromium 1", fonts: "sha256:a" },
     });
-  }
+    return true;
+  });
   await Bun.write(join(dir, "manifest.json"), JSON.stringify({ version: 1, snapshots }));
   return dir;
 }

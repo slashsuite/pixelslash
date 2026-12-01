@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { libraryProject, PAGES } from "../../engine/test/composition-fixtures.ts";
 import { run } from "../src/run.ts";
 import { FIXTURES, capture, cleanup, exitReport, freePort, tmp } from "./support.ts";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
+import { at, jsonArray } from "./json-support.ts";
 
 afterAll(cleanup);
 
@@ -92,23 +94,28 @@ describe("pixelslash capture", () => {
   });
 
   test("--help prints the usage alone on stdout, exit 0", async () => {
-    for (const argv of [
-      ["capture", "--help"],
-      ["capture", "-h"],
-      ["capture", "--config", "x.json", "--help"],
-    ]) {
-      const cap = capture();
-      expect(await run(argv, cap.io, pinned)).toBe(0);
-      expect(cap.stdout).toMatch(/^pixelslash capture \[--config FILE\]/);
-      expect(cap.stderr).toBe("");
-    }
+    await inOrder(
+      [
+        ["capture", "--help"],
+        ["capture", "-h"],
+        ["capture", "--config", "x.json", "--help"],
+      ],
+      async (argv) => {
+        const cap = capture();
+        expect(await run(argv, cap.io, pinned)).toBe(0);
+        expect(cap.stdout).toMatch(/^pixelslash capture \[--config FILE\]/);
+        expect(cap.stderr).toBe("");
+        return true;
+      },
+    );
     // Every command, and the bare pair mode, answers it the same way.
-    for (const argv of [["builds", "--help"], ["compare", "--help"], ["--help"]]) {
+    await inOrder([["builds", "--help"], ["compare", "--help"], ["--help"]], async (argv) => {
       const cap = capture();
       expect(await run(argv, cap.io, pinned)).toBe(0);
       expect(cap.stdout).toMatch(/^pixelslash /);
       expect(cap.stderr).toBe("");
-    }
+      return true;
+    });
   });
 
   test("a bad flag or a bad config is a usage error, exit 2", async () => {
@@ -180,8 +187,8 @@ describe("pixelslash capture, media (PS-230)", () => {
       expect(json.stderr.split("\n").filter((l) => l.startsWith("warning:"))).toEqual([
         "warning: <video> at 580,36 112x118 on clip (small): media renders unreliably; add an exclusion zone (route.ignore) for this shot",
       ]);
-      const shots: { name: string; media: unknown }[] = JSON.parse(json.stdout).shots;
-      expect(shots.map((s) => [s.name, s.media])).toEqual([
+      const shots = jsonArray(at(JSON.parse(json.stdout), "shots"));
+      expect(shots.map((s) => [at(s, "name"), at(s, "media")])).toEqual([
         ["clip", [{ tag: "video", x: 580, y: 36, width: 112, height: 118 }]],
         ["plain", []],
       ]);
@@ -194,11 +201,12 @@ describe("pixelslash capture, media (PS-230)", () => {
 describe("pixelslash capture, composition-only (ob 1850)", () => {
   test("prints the gap list's counts and link, puts the findings in --json, and still exits 0", async () => {
     const project = await libraryProject();
+    const pages = new Map(Object.entries(PAGES));
     const server = Bun.serve({
       port: 0,
       hostname: "127.0.0.1",
       fetch: (req) =>
-        new Response(Reflect.get(PAGES, new URL(req.url).pathname.slice(1)) ?? "", {
+        new Response(pages.get(new URL(req.url).pathname.slice(1)) ?? "", {
           headers: { "content-type": "text/html" },
         }),
     });
@@ -222,9 +230,9 @@ describe("pixelslash capture, composition-only (ob 1850)", () => {
       const json = capture();
       const argv = ["capture", "--config", config, "--out", out, "--json"];
       expect(await run(argv, json.io, pinned)).toBe(0);
-      const parsed = JSON.parse(json.stdout);
-      expect(parsed.gaps).toBe(join(out, "gaps.html"));
-      expect(parsed.shots[0].composition.gaps[0].classes).toEqual(["mt-7"]);
+      const parsed: unknown = JSON.parse(json.stdout);
+      expect(at(parsed, "gaps")).toBe(join(out, "gaps.html"));
+      expect(at(parsed, "shots", 0, "composition", "gaps", 0, "classes")).toEqual(["mt-7"]);
     } finally {
       await server.stop(true);
       await rm(project, { recursive: true, force: true });

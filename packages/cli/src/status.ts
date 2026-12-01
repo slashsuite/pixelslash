@@ -95,8 +95,7 @@ async function findBuild(remote: Remote, project: string | undefined, pick: Pick
   const p = await resolveProject(remote, project);
   const path = `/api/v1/projects/${encodeURIComponent(p.id)}/builds`;
   const what = pick.commit ? `at commit ${pick.commit.slice(0, 12)}` : `on ${pick.branch}`;
-  let cursor: string | undefined;
-  for (let page = 1; ; page++) {
+  const fromPage = async (page: number, cursor: string | undefined): Promise<string> => {
     const { body } = await remote.client.get(path, {
       branch: pick.branch,
       limit: String(PAGE_SIZE),
@@ -112,8 +111,9 @@ async function findBuild(remote: Remote, project: string | undefined, pick: Pick
       throw new RemoteError(
         `no build in ${p.name} ${what} among its newest ${PAGE_SIZE * MAX_PAGES} builds; name an older one with --build`,
       );
-    cursor = next;
-  }
+    return fromPage(page + 1, next);
+  };
+  return fromPage(1, undefined);
 }
 
 type StatusFlags = Partial<Record<"build" | "commit" | "branch" | "dir" | "project", string>>;
@@ -245,18 +245,16 @@ async function poll(watch: Watch, io: Io, deps: StatusDeps): Promise<Read> {
   const { remote, id, wait } = watch;
   const { sleep, now } = clock(deps);
   const deadline = now() + (wait?.timeoutMs ?? 0);
-  let last = "";
-  let errored: string | undefined;
-  for (;;) {
+  const round = async (last: string, errored: string | undefined): Promise<Read> => {
     const current = await read(remote, id);
     const left = deadline - now();
     if (!wait || ended(current.build, errored) || left <= 0) return current;
-    errored = erroredWith(current.build);
     const line = summary(current.build);
     if (line !== last && !watch.json) io.stderr.write(`waiting on build ${id}: ${line}\n`);
-    last = line;
     await sleep(Math.min(wait.intervalMs, left));
-  }
+    return round(line, erroredWith(current.build));
+  };
+  return round("", undefined);
 }
 
 /** Follow the build as `watch` says, print where it ended, and return its exit code. */

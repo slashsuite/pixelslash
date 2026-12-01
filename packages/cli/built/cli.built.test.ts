@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PNG } from "pngjs";
+import { at, jsonArray } from "../test/json-support.ts";
 
 /**
  * Integration on the built artifact (PS-15): the BUILT CLI, `packages/cli/dist/index.js` (`moon run cli:build`), as a child
@@ -67,10 +68,8 @@ function shot(path: string, square: boolean) {
   return Bun.write(path, PNG.sync.write(png));
 }
 
-async function manifest(out: string) {
-  const parsed: { changed: boolean; changedPixels: number; regions: unknown[] } = await Bun.file(
-    join(out, "manifest.json"),
-  ).json();
+async function manifest(out: string): Promise<unknown> {
+  const parsed: unknown = await Bun.file(join(out, "manifest.json")).json();
   return parsed;
 }
 
@@ -138,8 +137,8 @@ describe("the built CLI", () => {
     expect(run.code).toBe(0);
     expect(run.stdout).toMatch(/pixelslash: [1-9]\d* changed pixels/);
     const found = await manifest(out);
-    expect(found.changed).toBe(true);
-    expect(found.regions.length).toBeGreaterThan(0);
+    expect(found).toMatchObject({ changed: true });
+    expect(jsonArray(at(found, "regions")).length).toBeGreaterThan(0);
     for (const name of ["live.png", "local.png", "diff.png", "report.html"])
       expect(existsSync(join(out, name))).toBe(true);
   }, 60_000);

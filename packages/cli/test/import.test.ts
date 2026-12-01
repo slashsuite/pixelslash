@@ -4,6 +4,8 @@ import { run } from "../src/run.ts";
 import { capture, cleanup, solidPng, tmp } from "./support.ts";
 import { metaApi, pngDir } from "./import-support.ts";
 import { gitRepo } from "./upload-support.ts";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
+import { at, jsonArray } from "./json-support.ts";
 
 afterAll(cleanup);
 
@@ -20,14 +22,14 @@ describe("pixelslash import", () => {
     expect(code).toBe(0);
     expect(cap.stdout).toBe(`pixelslash: 2 snapshots\nmanifest: ${join(out, "manifest.json")}\n`);
 
-    const manifest = await Bun.file(join(out, "manifest.json")).json();
-    expect(manifest.snapshots.map((s: { name: string; file: string }) => [s.name, s.file])).toEqual(
+    const manifest: unknown = await Bun.file(join(out, "manifest.json")).json();
+    expect(jsonArray(at(manifest, "snapshots")).map((s) => [at(s, "name"), at(s, "file")])).toEqual(
       [
         ["billing/invoice", "billing/invoice.PNG"],
         ["home", "home.png"],
       ],
     );
-    expect(manifest.snapshots[1]).toMatchObject({
+    expect(at(manifest, "snapshots", 1)).toMatchObject({
       variant: { browser: "chromium", viewport: { width: 800, height: 600 }, theme: "light" },
       fingerprint: { image: "external", browser: "external", fonts: "unknown" },
       diff: {},
@@ -70,7 +72,7 @@ describe("pixelslash import", () => {
     const [from, out] = [await pngDir(), join(await tmp(), "snaps")];
     const argv = ["import", from, "--out", out, "--theme", "dark", "--renderer", "cypress 13"];
     expect(await run(argv, capture().io, {})).toBe(0);
-    const { snapshots } = await Bun.file(join(out, "manifest.json")).json();
+    const snapshots = jsonArray(at(await Bun.file(join(out, "manifest.json")).json(), "snapshots"));
     expect(snapshots[0]).toMatchObject({
       variant: { viewport: { width: 1280, height: 720 }, theme: "dark" },
       fingerprint: { image: "external", browser: "cypress 13" },
@@ -92,12 +94,13 @@ describe("pixelslash import", () => {
       [["import", fake, "--out", out], /manifest: a\.png is not a PNG/],
       [["import", from, "--out", join(from, "snaps")], /overlaps the PNG dir/],
     ];
-    for (const [argv, message] of tries) {
+    await inOrder(tries, async ([argv, message]) => {
       const cap = capture();
       expect(await run(argv, cap.io, {})).toBe(2);
       expect(cap.stderr).toMatch(message);
       expect(cap.stdout).toBe("");
-    }
+      return true;
+    });
     expect(await Bun.file(join(from, "snaps/manifest.json")).exists()).toBe(false);
     expect(await Bun.file(join(out, "manifest.json")).exists()).toBe(false);
   });

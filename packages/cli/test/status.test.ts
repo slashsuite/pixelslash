@@ -4,6 +4,7 @@ import { run } from "../src/run.ts";
 import { capture, cleanup, tmp } from "./support.ts";
 import { SERVER, USER_TOKEN, build, fakeApi } from "./remote-support.ts";
 import { gitRepo, snapshotDir } from "./upload-support.ts";
+import { at as valueAt } from "./json-support.ts";
 
 afterAll(cleanup);
 
@@ -331,7 +332,10 @@ describe("pixelslash status: stale twins (PS-297)", () => {
 
   test("a fresh twin prints nothing extra, and --json is the reply as sent", async () => {
     expect((await read(withTwins(false))).out).not.toContain("stale");
-    const json = JSON.parse((await read(withTwins(true), "--json")).out);
-    expect(json.build.twins.linked[0].twins[0]).toMatchObject({ stale: true, stale_cause: CAUSE });
+    const json: unknown = JSON.parse((await read(withTwins(true), "--json")).out);
+    expect(valueAt(json, "build", "twins", "linked", 0, "twins", 0)).toMatchObject({
+      stale: true,
+      stale_cause: CAUSE,
+    });
   });
 });

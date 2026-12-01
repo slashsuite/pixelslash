@@ -12,6 +12,9 @@ import {
   servePaths,
   tmp,
 } from "./support.ts";
+import { at } from "./json-support.ts";
+
+const aNumber: unknown = expect.any(Number);
 
 afterAll(cleanup);
 
@@ -96,15 +99,15 @@ describe("step timings (ob 1791)", () => {
   });
 
   const PARTS = {
-    navigateMs: expect.any(Number),
-    settleMs: expect.any(Number),
-    screenshotMs: expect.any(Number),
+    navigateMs: aNumber,
+    settleMs: aNumber,
+    screenshotMs: aNumber,
     settle: {
-      fontsMs: expect.any(Number),
-      imagesMs: expect.any(Number),
-      networkIdleMs: expect.any(Number),
-      framesMs: expect.any(Number),
-      idleMs: expect.any(Number),
+      fontsMs: aNumber,
+      imagesMs: aNumber,
+      networkIdleMs: aNumber,
+      framesMs: aNumber,
+      idleMs: aNumber,
     },
   };
 
@@ -115,7 +118,7 @@ describe("step timings (ob 1791)", () => {
     const argv = ["--live", pages.url("live.html"), "--local", pages.url("local.html")];
     expect(await run([...argv, "--out", dir], cap.io, {})).toBe(0);
     const { timings } = await readManifest(join(dir, "manifest.json"));
-    expect(timings).toMatchObject({ browserLaunchMs: expect.any(Number), ...PARTS });
+    expect(timings).toMatchObject({ browserLaunchMs: aNumber, ...PARTS });
     expect(timings?.shots[0]).toMatchObject(PARTS);
     // The settle is the network-idle wait at least. The two pages are shot at once, so their parts
     // add up to no more than twice the pair's capture.
@@ -148,8 +151,8 @@ describe("step timings (ob 1791)", () => {
     const argv = ["capture", "--config", config, "--out", join(dir, "out"), "--json"];
     const pinned = { env: { PIXELSLASH_IMAGE_VERSION: "test" }, listFonts: async () => [] };
     expect(await run(argv, cap.io, pinned)).toBe(0);
-    const { timings } = JSON.parse(cap.stdout);
-    expect(timings).toMatchObject({ browserLaunchMs: expect.any(Number), ...PARTS });
-    expect(timings.shots[0]).toMatchObject(PARTS);
+    const timings = at(JSON.parse(cap.stdout), "timings");
+    expect(timings).toMatchObject({ browserLaunchMs: aNumber, ...PARTS });
+    expect(at(timings, "shots", 0)).toMatchObject(PARTS);
   }, 60_000);
 });

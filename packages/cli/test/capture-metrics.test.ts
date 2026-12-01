@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { readManifest } from "@slashsuite/pixelslash-engine";
 import { run } from "../src/run.ts";
 import { capture, cleanup, tmp } from "./support.ts";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
+import { at } from "./json-support.ts";
 
 afterAll(cleanup);
 
@@ -48,17 +50,18 @@ describe("pixelslash capture with `metrics` (PS-294)", { timeout: 60_000 }, () =
     const { code, out, manifest } = await captured(true);
     expect(code).toBe(0);
     expect(manifest.snapshots[0]?.metrics).toBe("page/small.metrics.json");
-    const file = JSON.parse(await Bun.file(join(out, "page/small.metrics.json")).text());
-    expect(file.root).toBe("button");
-    expect(file.parts.button.box).toEqual({ x: 0, y: 0, w: 80, h: 30 });
+    const file: unknown = JSON.parse(await Bun.file(join(out, "page/small.metrics.json")).text());
+    expect(at(file, "root")).toBe("button");
+    expect(at(file, "parts", "button", "box")).toEqual({ x: 0, y: 0, w: 80, h: 30 });
   });
 
   test("off, or unset: no file and no `metrics` in the manifest", async () => {
-    for (const metrics of [false, undefined]) {
+    await inOrder([false, undefined], async (metrics) => {
       const { code, out, manifest } = await captured(metrics);
       expect(code).toBe(0);
       expect(manifest.snapshots[0]).not.toHaveProperty("metrics");
       expect(await Bun.file(join(out, "page/small.metrics.json")).exists()).toBe(false);
-    }
+      return true;
+    });
   });
 });

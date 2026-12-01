@@ -4,6 +4,7 @@ import { readManifest } from "@slashsuite/pixelslash-engine";
 import { run } from "../src/run.ts";
 import { capture, cleanup, tmp } from "./support.ts";
 import { pngDir } from "./import-support.ts";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 
 afterAll(cleanup);
 
@@ -63,17 +64,21 @@ describe("pixelslash import with <name>.metrics.json (PS-294)", () => {
   });
 
   test("a malformed file is exit 2 and names the file", async () => {
-    for (const bad of [
-      '{"version":"1.0"',
-      JSON.stringify({ ...BUTTON, version: "2.0" }),
-      JSON.stringify({ ...BUTTON, root: "nope" }),
-    ]) {
-      const dir = await pngDir();
-      await Bun.write(join(dir, "home.metrics.json"), bad);
-      const { cap, code } = await importDir(dir);
-      expect(code).toBe(2);
-      expect(cap.stderr).toContain("home.metrics.json");
-    }
+    await inOrder(
+      [
+        '{"version":"1.0"',
+        JSON.stringify({ ...BUTTON, version: "2.0" }),
+        JSON.stringify({ ...BUTTON, root: "nope" }),
+      ],
+      async (bad) => {
+        const dir = await pngDir();
+        await Bun.write(join(dir, "home.metrics.json"), bad);
+        const { cap, code } = await importDir(dir);
+        expect(code).toBe(2);
+        expect(cap.stderr).toContain("home.metrics.json");
+        return true;
+      },
+    );
   });
 
   test("a metrics file with no PNG beside it is exit 2", async () => {

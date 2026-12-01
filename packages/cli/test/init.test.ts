@@ -5,6 +5,7 @@ import { loadConfig } from "@slashsuite/pixelslash-engine";
 import { run } from "../src/run.ts";
 import { SERVER, USER_TOKEN, fakeApi, home, login, project } from "./remote-support.ts";
 import { capture, cleanup, exitReport, tmp } from "./support.ts";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 
 afterAll(cleanup);
 
@@ -210,18 +211,22 @@ describe("pixelslash init", () => {
 
   test("bad answers are usage errors and write nothing", async () => {
     const cwd = await tmp();
-    for (const argv of [
-      ["--url", "localhost:3000"],
-      ["--routes", "about"],
-      ["--viewports", "big"],
-      ["--themes", "sepia"],
-      ["--url", "http://a", "--storybook", "http://b"],
-      ["--viewports", "1280x720,1280x720"],
-      ["--routes", "/a,/a/"],
-    ]) {
-      const { code } = await init([...argv, "--yes"], { cwd });
-      expect({ argv, code }).toEqual({ argv, code: 2 });
-    }
+    await inOrder(
+      [
+        ["--url", "localhost:3000"],
+        ["--routes", "about"],
+        ["--viewports", "big"],
+        ["--themes", "sepia"],
+        ["--url", "http://a", "--storybook", "http://b"],
+        ["--viewports", "1280x720,1280x720"],
+        ["--routes", "/a,/a/"],
+      ],
+      async (argv) => {
+        const { code } = await init([...argv, "--yes"], { cwd });
+        expect({ argv, code }).toEqual({ argv, code: 2 });
+        return true;
+      },
+    );
     expect(await Bun.file(join(cwd, "pixelslash.config.ts")).exists()).toBe(false);
   });
 

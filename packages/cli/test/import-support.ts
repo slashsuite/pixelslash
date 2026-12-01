@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { solidPng, tmp } from "./support.ts";
+import { jsonObject } from "./json-support.ts";
 
 /** A dir of PNGs as a capture tool leaves them: loose, nested, with a stray file. */
 export async function pngDir(): Promise<string> {
@@ -15,7 +16,7 @@ export function metaApi() {
   const metas: Record<string, unknown>[] = [];
   const fetch = async (_url: string, init?: RequestInit) => {
     const meta = init?.method === "PUT" && init.body instanceof FormData && init.body.get("meta");
-    if (typeof meta === "string") metas.push(JSON.parse(meta));
+    if (typeof meta === "string") metas.push(jsonObject(meta));
     return Response.json({ id: "build-1", status: "passed" });
   };
   return { metas, fetch };

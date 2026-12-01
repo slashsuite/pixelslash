@@ -10,6 +10,7 @@ import { DRIFT_EXIT } from "../src/parity-pairs.ts";
 import { REMOTE_EXIT } from "../src/api.ts";
 import { SERVER, USER_TOKEN, build, fakeApi } from "./remote-support.ts";
 import { android, deps as parityDeps, parityApi, web } from "./parity-support.ts";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 
 afterAll(cleanup);
 
@@ -29,13 +30,15 @@ async function piped(cmd: string[], env: Record<string, string> = {}) {
 
 describe("exitAfterFlush", () => {
   test("a child that writes over 1 MB to a pipe and exits through the helper is read whole", async () => {
-    for (let i = 0; i < 3; i++) {
+    await inOrder([1, 2, 3], async () => {
       const out = await piped([process.execPath, CHILD]);
       expect(out.code).toBe(3);
       expect(out.stdout.length).toBeGreaterThan(1_000_000);
-      expect(JSON.parse(out.stdout).rows).toHaveLength(20000);
+      const parsed: unknown = JSON.parse(out.stdout);
+      expect(parsed).toHaveProperty("rows.length", 20000);
       expect(out.stderr.trim()).toHaveLength(300_000);
-    }
+      return true;
+    });
   });
 
   test("the real entry point pipes `status --json` whole", async () => {
@@ -55,15 +58,17 @@ describe("exitAfterFlush", () => {
     });
     try {
       const url = `http://127.0.0.1:${server.port}`;
-      for (let i = 0; i < 3; i++) {
+      await inOrder([1, 2, 3], async () => {
         const out = await piped(
           [process.execPath, ENTRY, "status", "--build", "b2", "--json", "--server", url],
           { PIXELSLASH_TOKEN: USER_TOKEN },
         );
         expect(out.stdout.length).toBeGreaterThan(500_000);
-        expect(JSON.parse(out.stdout).build.snapshots).toHaveLength(6000);
+        const parsed: unknown = JSON.parse(out.stdout);
+        expect(parsed).toHaveProperty("build.snapshots.length", 6000);
         expect(out.code).toBe(WAITING_EXIT);
-      }
+        return true;
+      });
     } finally {
       await server.stop(true);
     }

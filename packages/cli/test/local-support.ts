@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { servePaths, solidPng } from "./support.ts";
 import { gitRepo } from "./upload-support.ts";
+import { jsonObject } from "./json-support.ts";
 
 /** The stubbed API and fixture project the local fix-loop tests (ob 1735) run against. */
 
@@ -21,7 +22,7 @@ const flake = (id: string, name: string) => ({
 
 /** The server picks a red 400x300 baseline for every key it is asked about. */
 function baselines(body: string) {
-  const keys: unknown = JSON.parse(body || "{}").keys;
+  const keys = jsonObject(body || "{}")["keys"];
   if (!Array.isArray(keys)) throw new Error("no keys sent");
   const baseline = {
     id: "s0",
@@ -32,7 +33,7 @@ function baselines(body: string) {
   return Response.json({
     api_version: 1,
     diff_location: "server",
-    baselines: keys.map((key) => ({ key, baseline, carry: null, accepted: null })),
+    baselines: keys.map((key: unknown) => ({ key, baseline, carry: null, accepted: null })),
     removed: [],
   });
 }

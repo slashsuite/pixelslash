@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { solidPng, tmp } from "./support.ts";
+import { jsonObject } from "./json-support.ts";
 
 /** A git repo in a temp dir with `main` and a `feat` branch checked out, two commits apiece. */
 export async function gitRepo(): Promise<string> {
@@ -80,7 +81,7 @@ export function changedBaselines() {
     const path = new URL(url).pathname;
     if (path === "/api/v1/builds") return Response.json({ id: "b1", diffLocation: "server" });
     if (path.endsWith("/baselines")) {
-      const keys: unknown = JSON.parse(typeof init?.body === "string" ? init.body : "{}").keys;
+      const keys = jsonObject(typeof init?.body === "string" ? init.body : "{}")["keys"];
       if (!Array.isArray(keys)) throw new Error("no keys sent");
       const baseline = {
         id: "s0",
@@ -91,7 +92,7 @@ export function changedBaselines() {
       return Response.json({
         api_version: 1,
         diff_location: "server",
-        baselines: keys.map((key) => ({ key, baseline, carry: null, accepted: null })),
+        baselines: keys.map((key: unknown) => ({ key, baseline, carry: null, accepted: null })),
       });
     }
     if (path.startsWith("/images/")) return new Response(solidPng(4, 4, [200, 0, 0, 255]));

@@ -19,6 +19,7 @@ import {
 import { LOCAL, MCP_FLAGS, arg, picture, pretty } from "./mcp-dev.ts";
 import type { Io } from "./run.ts";
 import type { Watch } from "./watch.ts";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 
 /**
  * The local fix loop over MCP (ob 1735): check, capture, reproduce a flaky shot, suggest an ignore,
@@ -95,7 +96,10 @@ async function captureTool(ctx: Ctx, args: Args, watch: Watch): Promise<CallTool
     await captureLocal({ config: ctx.flags.config, out, only }, deps, watch),
   );
   const content: CallToolResult["content"] = [{ type: "text", text: pretty(body) }];
-  for (const s of body.shots) content.push(...(await picture(`${s.name} (${s.variant}):`, s.file)));
+  await inOrder(body.shots, async (s) => {
+    content.push(...(await picture(`${s.name} (${s.variant}):`, s.file)));
+    return true;
+  });
   return { content };
 }
 

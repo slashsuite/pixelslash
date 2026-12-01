@@ -14,6 +14,7 @@ import {
   readManifest,
   faintPair,
 } from "./support.ts";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 
 afterAll(cleanup);
 
@@ -280,7 +281,7 @@ describe("url pair without a design system", () => {
       { url: "http://main.example/pricing", width: 800 },
       { url: "http://branch.example/pricing", width: 800 },
     ]);
-    for (const slug of ["index", "pricing"]) {
+    await inOrder(["index", "pricing"], async (slug) => {
       const routeOut = join(out, slug);
       expect(existsSync(join(routeOut, "live.png"))).toBe(true);
       expect(existsSync(join(routeOut, "local.png"))).toBe(true);
@@ -293,7 +294,8 @@ describe("url pair without a design system", () => {
       expect(report).toContain("main.png");
       expect(report).toContain("branch.png");
       expect(report).toContain("diff.png");
-    }
+      return true;
+    });
     const index = await Bun.file(join(out, "index.html")).text();
     expect(index).toContain('href="index/report.html"');
     expect(index).toContain('href="pricing/report.html"');

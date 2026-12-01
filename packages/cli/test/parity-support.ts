@@ -2,6 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SERVER, USER_TOKEN, fakeApi } from "./remote-support.ts";
 import { tmp } from "./support.ts";
+import { isRecord, jsonObject } from "./json-support.ts";
 
 type Part = Record<string, unknown>;
 
@@ -81,11 +82,12 @@ const snapshotReply = (s: Shot) => ({
 export function parityApi(shots: Shot[], extraLinked: Shot[][] = []) {
   const api = fakeApi();
   const groups = [shots, ...extraLinked].filter((g) => g.length > 0);
-  const before = JSON.parse(JSON.stringify(api.replies["/api/v1/builds/b2"]));
+  const before = jsonObject(JSON.stringify(api.replies["/api/v1/builds/b2"]));
+  const build = before["build"];
   const twins = twinsSection(groups);
   api.replies["/api/v1/builds/b2"] = {
     ...before,
-    build: { ...before.build, ...(twins && { twins }) },
+    build: { ...(isRecord(build) ? build : {}), ...(twins && { twins }) },
   };
   const files = new Map<string, unknown>();
   for (const s of groups.flat()) {

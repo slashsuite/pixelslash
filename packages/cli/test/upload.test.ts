@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { run } from "../src/run.ts";
 import { capture, cleanup, exitReport, servePaths, tmp } from "./support.ts";
 import { fakeUploadApi, gitRepo, snapshotDir } from "./upload-support.ts";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 
 afterAll(cleanup);
 
@@ -91,11 +92,12 @@ describe("pixelslash upload", () => {
         /--flake-retries must be a non-negative integer/,
       ],
     ];
-    for (const [argv, env, message] of tries) {
+    await inOrder(tries, async ([argv, env, message]) => {
       const cap = capture();
       expect(await run(argv, cap.io, deps(env))).toBe(2);
       expect(cap.stderr).toMatch(message);
-    }
+      return true;
+    });
     expect(api.calls).toHaveLength(0);
   });
 
@@ -128,7 +130,7 @@ describe("pixelslash upload", () => {
       [["--brief", "missing.md"], /--brief: no such file: missing.md/],
       [["--brief", "long.md"], /brief is 4001 characters; the limit is 4000/],
     ];
-    for (const [flags, message] of tries) {
+    await inOrder(tries, async ([flags, message]) => {
       const cap = capture();
       const code = await run(["upload", dir, "--server", SERVER, ...flags], cap.io, {
         fetch: api.fetch,
@@ -137,7 +139,8 @@ describe("pixelslash upload", () => {
       });
       expect(code).toBe(2);
       expect(cap.stderr).toMatch(message);
-    }
+      return true;
+    });
     expect(api.calls).toHaveLength(0);
   });
 

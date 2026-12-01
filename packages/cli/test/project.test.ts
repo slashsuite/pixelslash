@@ -3,6 +3,7 @@ import { isObj, str } from "../src/api.ts";
 import { run } from "../src/run.ts";
 import { capture, cleanup } from "./support.ts";
 import { SERVER, fakeApi, home, login, project } from "./remote-support.ts";
+import { at } from "./json-support.ts";
 
 afterAll(cleanup);
 
@@ -108,7 +109,7 @@ describe("pixelslash project list", () => {
     expect(plain.code).toBe(0);
     expect(plain.cap.stdout).toBe("web (Acme) p1\n");
     const json = await projectCmd(["list", "--json"]);
-    expect(JSON.parse(json.cap.stdout).projects).toHaveLength(1);
+    expect(at(JSON.parse(json.cap.stdout), "projects")).toHaveLength(1);
   });
 });
 

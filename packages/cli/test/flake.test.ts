@@ -3,6 +3,9 @@ import { afterAll, describe, expect, test } from "vitest";
 import { UNSTABLE_EXIT } from "../src/flake.ts";
 import { run } from "../src/run.ts";
 import { capture, cleanup, servePaths, tmp } from "./support.ts";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
+
+const aNumber: unknown = expect.any(Number);
 
 afterAll(cleanup);
 
@@ -155,7 +158,7 @@ describe("pixelslash flake", () => {
         "/",
         {
           path: "/random",
-          variants: { small: { ignore: [{ x: expect.any(Number), width: expect.any(Number) }] } },
+          variants: { small: { ignore: [{ x: aNumber, width: aNumber }] } },
         },
       ],
     });
@@ -170,9 +173,10 @@ describe("pixelslash flake", () => {
       flakeArgs("f1", "--resolve", "--note", "x".repeat(201)),
       flakeArgs("f1", "--bogus", "1"),
     ];
-    for (const argv of cases) {
+    await inOrder(cases, async (argv) => {
       const cap = capture();
       expect(await run(argv, cap.io, { fetch: api.fetch, cwd, env })).toBe(2);
-    }
+      return true;
+    });
   }, 60_000);
 });
