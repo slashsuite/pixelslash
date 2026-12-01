@@ -95,7 +95,7 @@ In order. Each item is a draft ticket for the maintainer to open or drop; none i
    - *An outside uptime check.* The scheduled smoke runs on GitHub, so it is silent when GitHub Actions is
      down, and GitHub may start a scheduled run late. An outside check closes that gap.
      - UptimeRobot: a free plan with 50 monitors checked every 5 minutes; alerts by email only on that
-       plan. Needs an account and one HTTP monitor on `https://pixelslash.dev/`.
+       plan; its terms now allow commercial use. Needs an account and one HTTP monitor on `https://pixelslash.dev/`.
      - Better Stack: a free tier with 10 monitors, email and Slack alerts, described as for personal
        projects. Needs an account.
      - Upptime: open source, runs on GitHub Actions in a repository of its own and publishes to GitHub

@@ -9,9 +9,7 @@
  * from the env), so a stub `gh` that records its argv proves it locally.
  */
 
-export const LABEL = "production-down";
-
-type Gh = (args: string[]) => Promise<string>;
+const LABEL = "production-down";
 
 async function gh(args: string[]): Promise<string> {
   const proc = Bun.spawn(["gh", ...args], { stdout: "pipe", stderr: "pipe" });
@@ -25,38 +23,30 @@ async function gh(args: string[]): Promise<string> {
 }
 
 /** The oldest open `production-down` issue's number, or undefined. */
-async function openIssue(run: Gh): Promise<number | undefined> {
-  const out = await run(["issue", "list", "--label", LABEL, "--state", "open", "--json", "number"]);
+async function openIssue(): Promise<number | undefined> {
+  const out = await gh(["issue", "list", "--label", LABEL, "--state", "open", "--json", "number"]);
   const issues: unknown = JSON.parse(out || "[]");
   if (!Array.isArray(issues)) throw new Error(`gh issue list did not answer a list: ${out}`);
-  const numbers: number[] = issues.map((i: unknown) =>
-    typeof i === "object" && i !== null && "number" in i && typeof i.number === "number"
-      ? i.number
-      : Number.NaN,
-  );
-  if (numbers.some(Number.isNaN))
-    throw new Error(`gh issue list answered an issue with no number: ${out}`);
-  return numbers.toSorted((a, b) => a - b)[0];
+  return issues.map((i: { number: number }) => i.number).toSorted((a, b) => a - b)[0];
 }
 
-export async function monitorIssue(
+async function monitorIssue(
   outcome: "fail" | "pass",
   runUrl: string,
   baseUrl: string,
-  run: Gh = gh,
 ): Promise<string> {
-  const open = await openIssue(run);
+  const open = await openIssue();
   if (outcome === "pass") {
     if (open === undefined) return "green, no open issue";
-    await run(["issue", "close", String(open), "--comment", `Green again: ${runUrl}`]);
+    await gh(["issue", "close", String(open), "--comment", `Green again: ${runUrl}`]);
     return `closed #${open}`;
   }
   if (open !== undefined) {
-    await run(["issue", "comment", String(open), "--body", `Still failing: ${runUrl}`]);
+    await gh(["issue", "comment", String(open), "--body", `Still failing: ${runUrl}`]);
     return `commented on #${open}`;
   }
   // --force makes it idempotent: an existing label is kept (its colour and text set again), not an error.
-  await run([
+  await gh([
     "label",
     "create",
     LABEL,
@@ -66,7 +56,7 @@ export async function monitorIssue(
     "--description",
     "The scheduled production smoke is failing",
   ]);
-  await run([
+  await gh([
     "issue",
     "create",
     "--title",
