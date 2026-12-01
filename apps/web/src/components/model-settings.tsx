@@ -206,9 +206,9 @@ function ModelFields({
       </Field>
       <Caption>
         OpenCode Go works for a personal self-host (
-        <Code>https://opencode.ai/inference/go/openai/v1</Code>, a Go model that takes images). A
-        deployed service should use OpenCode Zen or the provider's own API, because Go is licensed
-        for coding-agent traffic.
+        <Code breakWords>https://opencode.ai/inference/go/openai/v1</Code>, a Go model that takes
+        images). A deployed service should use OpenCode Zen or the provider's own API, because Go is
+        licensed for coding-agent traffic.
       </Caption>
       <Field
         label="API key"
