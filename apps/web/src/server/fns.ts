@@ -1,6 +1,6 @@
 import { notFound } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
-import { getCookie, getRequestUrl } from "@tanstack/react-start/server";
+import { getCookie } from "@tanstack/react-start/server";
 import { baselineBuildOf } from "#/db/baseline-build";
 import { snapshotDiffOptions } from "#/db/builds";
 import { listFlags, snapshotFlags } from "#/db/flags";
@@ -44,6 +44,7 @@ import {
 } from "./env";
 import { signFlakeOrNull } from "./flake-images";
 import { imageUrls } from "./image-urls";
+import { serverUrl } from "./server-url";
 import { snapshotMetrics } from "./snapshot-metrics";
 import { field, or404 } from "./input";
 import { requireViewer, viewer } from "./session";
@@ -75,7 +76,8 @@ export const getViewer = createServerFn().handler(getViewerSummary);
 
 /**
  * The organizations page's data. `now` is read once here so the server's render and the browser's
- * agree on every "2 h ago"; `serverUrl` is the origin the empty state tells the user to upload to.
+ * agree on every "2 h ago"; `serverUrl` is the server's URL (the public URL when set) that the
+ * empty state tells the user to upload to.
  */
 export const getOrgs = createServerFn().handler(async () => {
   const user = await requireViewer();
@@ -83,7 +85,7 @@ export const getOrgs = createServerFn().handler(async () => {
   const orgs = await listOrgs(db, user.id);
   const orgTokens = await listOrgTokens(db, user.id);
   const orgModels = await listOrgModelViews(db, user.id);
-  return { orgs, orgTokens, orgModels, now: new Date(), serverUrl: getRequestUrl().origin };
+  return { orgs, orgTokens, orgModels, now: new Date(), serverUrl: serverUrl() };
 });
 
 export const newOrg = createServerFn({ method: "POST" })
@@ -131,7 +133,7 @@ export const getProjectSettings = createServerFn()
     const overrides = await settingsOverrides(db, user.id, project.id);
     const model = await projectModelSource(db, user.id, project.id);
     const checks = githubChecksConfigured();
-    return { org, project, tokens, overrides, model, checks, serverUrl: getRequestUrl().origin };
+    return { org, project, tokens, overrides, model, checks, serverUrl: serverUrl() };
   });
 
 export const saveDefaultBranch = createServerFn({ method: "POST" })
@@ -178,7 +180,7 @@ export const getProjectPage = createServerFn()
     const builds = await listBuilds(db, project.id);
     const flags = await listFlags(db, user.id, project.id);
     const stale = await projectStale(db, project.id);
-    // `now` and `serverUrl` for the same reasons as `getOrgs`: one "2 h ago", the URL to upload to.
+    // `now` and `serverUrl` for the same reasons as `getOrgs`: one "2 h ago", the server's URL (the public URL when set).
     return {
       org,
       project,
@@ -186,7 +188,7 @@ export const getProjectPage = createServerFn()
       flags,
       stale,
       now: new Date(),
-      serverUrl: getRequestUrl().origin,
+      serverUrl: serverUrl(),
     };
   });
 

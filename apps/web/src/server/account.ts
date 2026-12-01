@@ -1,9 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getRequestUrl } from "@tanstack/react-start/server";
 import { issueUserToken, listUserTokens, revokeUserToken } from "#/db/tokens";
 import { TOKEN_EXPIRY_DAYS } from "#/lib/token-expiry";
 import { database } from "./env";
 import { field, or404 } from "./input";
+import { serverUrl } from "./server-url";
 import { requireViewer } from "./session";
 
 /* The signed-in user's own settings: personal API tokens (ob 1728). */
@@ -19,7 +19,7 @@ function expiryDays(input: unknown): number | null {
 export const getAccountSettings = createServerFn().handler(async () => {
   const user = await requireViewer();
   const tokens = await listUserTokens(database(), user.id);
-  return { tokens, now: new Date(), serverUrl: getRequestUrl().origin };
+  return { tokens, now: new Date(), serverUrl: serverUrl() };
 });
 
 export const issuePersonalToken = createServerFn({ method: "POST" })
