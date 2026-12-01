@@ -46,7 +46,7 @@ export const parentProjects = alias(projects, "parent_project");
 export const parentJoin = eq(parentProjects.id, projects.parentProjectId);
 
 /** A column of `projects` as the project acts on it: its parent's for a subproject. */
-export function inherited<T>(column: AnySQLiteColumn, parentColumn: AnySQLiteColumn): SQL<T> {
+function inherited<T>(column: AnySQLiteColumn, parentColumn: AnySQLiteColumn): SQL<T> {
   return sql<T>`case when ${projects.parentProjectId} is null then ${column} else ${parentColumn} end`;
 }
 

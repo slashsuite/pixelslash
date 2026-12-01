@@ -28,7 +28,7 @@ import type { User } from "#/db/users";
  * ```ts
  * vi.mock("#/server/env", () => import("#/test/render").then((m) => m.serverEnv));
  * vi.mock("#/server/session", () => import("#/test/render").then((m) => m.serverSession));
- * vi.mock("#/server/twin-fns", async (actual) => {
+ * vi.mock<Record<string, unknown>>(import("#/server/twin-fns"), async (actual) => {
  *   const fns = await actual<typeof import("#/server/twin-fns")>();
  *   const { bindServerFn } = await import("#/test/render");
  *   return { ...fns, saveTwinProject: bindServerFn(fns.twinProjectInput, fns.saveTwin) };

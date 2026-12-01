@@ -3,7 +3,7 @@
  * (ob 1833): a paragraph over dozens of changes says little, and the call is slow and dear.
  * Region labels are not limited by it. Client-safe: the build page reads it too.
  */
-export const SUMMARY_CHANGE_LIMIT = 10;
+const SUMMARY_CHANGE_LIMIT = 10;
 
 export const tooManyChanges = (changed: number) => changed >= SUMMARY_CHANGE_LIMIT;
 

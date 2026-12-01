@@ -6,7 +6,7 @@ import { DRIFT_EXIT, comparePairs, driftLines, pairsOf, type PairResult } from "
 import type { Remote } from "./remote.ts";
 
 /** A stale twin as the server reports it (`GET /api/v1/projects/:id/stale`). */
-export type StaleEntry = {
+type StaleEntry = {
   name: string;
   theme: string;
   platform: string;
@@ -41,7 +41,7 @@ export type ReleaseReport = {
 };
 
 /** One reason the release check fails: `kind` says which fields it carries. */
-export type ReleaseFinding =
+type ReleaseFinding =
   | {
       kind: "stale";
       name: string;

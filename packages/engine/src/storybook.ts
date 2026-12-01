@@ -12,7 +12,7 @@ type Story = { id: string; title: string; name: string; tags: string[] };
  * parameters are not in `index.json`, but its tags are, and capture reads nothing else before it
  * opens a page.
  */
-export const ONCE_TAG = "pixelslash-once";
+const ONCE_TAG = "pixelslash-once";
 
 /**
  * The index tags that set one story's flaky policy (ob 1737): `pixelslash-flaky-skip` or

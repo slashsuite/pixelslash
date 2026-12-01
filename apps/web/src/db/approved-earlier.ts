@@ -71,7 +71,7 @@ function readLinks(db: Db, build: Build, ids: string[]) {
   );
 }
 
-export type Link = Awaited<ReturnType<typeof readLinks>>[number];
+type Link = Awaited<ReturnType<typeof readLinks>>[number];
 
 /** The shot that measured the change against the default branch, and someone accepted it. */
 const approves = (link: Link) =>

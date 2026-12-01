@@ -42,7 +42,7 @@ export function physicalSize(
 }
 
 /** Where a shot is reached: the same page the build's list links to. */
-export type ParityShotRef = {
+type ParityShotRef = {
   snapshotId: string;
   buildId: string;
   projectId: string;

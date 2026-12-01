@@ -6,7 +6,7 @@
  */
 
 export const PIXEL_CHANGED = 1;
-export const PIXEL_ANTIALIASED = 2;
+const PIXEL_ANTIALIASED = 2;
 
 /** Per-pixel result of the diff over the overlapping rectangle. */
 export type DiffField = {

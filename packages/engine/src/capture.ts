@@ -17,7 +17,7 @@ export {
 } from "./settle.ts";
 
 /** The browser `capture` launches by default: what `pixelslash install-browser` installs. */
-export const CAPTURE_BROWSER = "chromium-headless-shell";
+const CAPTURE_BROWSER = "chromium-headless-shell";
 
 /** What `playwright install` calls each browser a variant can name. */
 export const INSTALL_NAMES: Record<BrowserName, string> = {

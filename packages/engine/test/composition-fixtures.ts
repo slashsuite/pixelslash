@@ -6,7 +6,7 @@ import { join } from "node:path";
  * A stand-in design-system library: `node_modules/@acme/ui` with built JS the way a component
  * library ships it (class strings joined by a `cx`, a template literal with a hole, one inline style).
  */
-export const LIBRARY_JS = `// A \`Button\`: "inline-flex" and friends; this comment's strings are not classes.
+const LIBRARY_JS = `// A \`Button\`: "inline-flex" and friends; this comment's strings are not classes.
 /* The card's shadow is "shadow-lg" in v2. */
 import { cx } from "./cx.js";
 const SHAPE = "inline-flex items-center rounded px-3";

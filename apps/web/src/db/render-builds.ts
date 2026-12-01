@@ -30,7 +30,7 @@ export async function errorRenderBuild(db: Db, buildId: string, message: string)
 }
 
 /** What a superseded build's `error` says: the newer head, so the reader knows where to look. */
-export const supersededReason = (commitSha: string, prNumber: number) =>
+const supersededReason = (commitSha: string, prNumber: number) =>
   `superseded: commit ${commitSha.slice(0, 7)} of pull request #${prNumber} is a newer head, so this build was not rendered`;
 
 /**

@@ -26,7 +26,7 @@ export async function gitRepo(): Promise<string> {
   return dir;
 }
 
-export type UploadCall = {
+type UploadCall = {
   method: string;
   path: string;
   auth: string | null;

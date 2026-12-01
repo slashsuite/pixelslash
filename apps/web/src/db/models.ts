@@ -187,7 +187,7 @@ export class ModelSettingsError extends Error {
 }
 
 /** An http(s) base URL with no trailing slash; anything else is refused before it is stored. */
-export function modelBaseUrl(raw: string): string {
+function modelBaseUrl(raw: string): string {
   let url: URL;
   try {
     url = new URL(raw.trim());

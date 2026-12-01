@@ -15,7 +15,7 @@ Default build: the one \`upload\` recorded in DIR (default pixelslash-snapshots)
 Exit 0 accepted or nothing changed, ${REJECTED_EXIT} rejected, ${WAITING_EXIT} still waiting, ${REMOTE_EXIT} the server did not answer, the build errored or its status is unknown to this pixelslash, 2 usage.`;
 
 /** What `upload` leaves in the shot dir, so `status` finds the build it made. */
-export const BUILD_FILE = "build.json";
+const BUILD_FILE = "build.json";
 
 export type StatusDeps = RemoteDeps & {
   sleep?: (ms: number) => Promise<void>;
@@ -25,7 +25,7 @@ export type StatusDeps = RemoteDeps & {
 const UNITS: Record<string, number> = { ms: 1, s: 1000, m: 60_000, h: 3_600_000 };
 
 /** `30m`, `15s`, `1h`, `500ms`; a bare number is seconds. */
-export function parseDuration(flag: string, raw: string): number {
+function parseDuration(flag: string, raw: string): number {
   const m = /^(\d+)(ms|s|m|h)?$/.exec(raw);
   const ms = m ? Number(m[1]) * (UNITS[m[2] ?? "s"] ?? 1000) : Number.NaN;
   if (!Number.isSafeInteger(ms) || ms <= 0)
@@ -133,7 +133,7 @@ async function buildId(remote: Remote, flags: StatusFlags, cwd: string): Promise
 type Outcome = "processing" | "waiting" | "accepted" | "rejected" | "errored" | "unknown";
 
 /** Where the build stands. A flaky shot under `skip` is not in `to_review`, so it never waits. */
-export function outcomeOf(b: Record<string, unknown>): Outcome {
+function outcomeOf(b: Record<string, unknown>): Outcome {
   switch (str(b.status)) {
     case "passed":
       return "accepted";
@@ -176,7 +176,7 @@ function summary(b: Record<string, unknown>): string {
  * The stale twins a build's `twins` section marks (PS-297), one sentence each, the same words the
  * review app and `GET /projects/:id/stale` use. A key stale on a platform is named once.
  */
-export function staleLines(b: Record<string, unknown>, server: string): string[] {
+function staleLines(b: Record<string, unknown>, server: string): string[] {
   const twins = isObj(b.twins) ? b.twins : {};
   const seen = new Set<string>();
   const lines: string[] = [];

@@ -31,7 +31,7 @@ export type ExplainDeps = {
 };
 
 /** Regions explained per shot; a shot with more is explained in part and never auto-passed. */
-export const MAX_REGIONS_PER_SHOT = 8;
+const MAX_REGIONS_PER_SHOT = 8;
 
 /**
  * Model calls a shot has open at once. A Worker invocation holds six connections and queues the

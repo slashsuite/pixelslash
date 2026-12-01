@@ -13,7 +13,7 @@ type PoolClass = { prototype: { dispatch: Dispatch } };
  * where the dispatch is. Only requests that say `reset: false` are touched: that is miniflare's
  * mark on the runtime's, and any other request through the same undici keeps its own.
  */
-export function closeSocketAfterEachRequest(Pool: PoolClass): void {
+function closeSocketAfterEachRequest(Pool: PoolClass): void {
   const dispatch = Pool.prototype.dispatch;
   Pool.prototype.dispatch = function (this: unknown, options, handler) {
     return dispatch.call(

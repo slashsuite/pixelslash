@@ -24,7 +24,7 @@ export type ShotSpec = {
   noise?: Block;
 };
 
-export const WHITE: [number, number, number] = [255, 255, 255];
+const WHITE: [number, number, number] = [255, 255, 255];
 export const RED: [number, number, number] = [220, 30, 30];
 
 function paint(png: PNG, block: Block) {

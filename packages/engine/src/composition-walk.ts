@@ -38,7 +38,7 @@ export type WalkInput = {
 /** A box in CSS px from the top of the document. */
 export type CssBox = { x: number; y: number; width: number; height: number };
 
-export type Styled = {
+type Styled = {
   kind: "element" | "class" | "style";
   classes: string[];
   style: string | null;

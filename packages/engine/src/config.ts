@@ -22,16 +22,16 @@ import { loadRawConfig } from "./config-file.ts";
 import { isHttpUrl, routeSlug } from "./routes.ts";
 
 export { IMAGE_BROWSERS, isBrowserName, type BrowserName };
-export type Theme = "light" | "dark";
+type Theme = "light" | "dark";
 
-export type { Ignore, Mask, MaskRect } from "./config-areas.ts";
+export type { Ignore, MaskRect } from "./config-areas.ts";
 export { type StorybookConfig } from "./config-storybook.ts";
 export { DEFAULT_FLAKE_RETRIES, FLAKY_POLICIES, type FlakyPolicy } from "./config-flake.ts";
-export { parseFlaky, resolveFlaky } from "./config-flake.ts";
+export { resolveFlaky } from "./config-flake.ts";
 export type { Stabilise } from "./config-stabilise.ts";
 export type { Action } from "./config-actions.ts";
 export type { Feature, FeatureRef } from "./config-feature.ts";
-export type { CompositionConfig, CustomDeclared } from "./config-composition.ts";
+export type { CompositionConfig } from "./config-composition.ts";
 
 export type Variant = {
   name: string;
@@ -68,10 +68,7 @@ export type StartCommand = { command: string; readyUrl: string; timeoutMs: numbe
  * Where `upload` sends builds, the merge-base branch, the project a personal token means, and the
  * subproject of it the build goes to.
  */
-export type UploadConfig = Record<
-  "server" | "baseBranch" | "project" | "subproject",
-  string | undefined
->;
+type UploadConfig = Record<"server" | "baseBranch" | "project" | "subproject", string | undefined>;
 
 export type CaptureConfig = {
   baseUrl: string;

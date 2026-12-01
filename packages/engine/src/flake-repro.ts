@@ -23,7 +23,7 @@ export const CAUSE_WORDS: Record<FlakeCause, string> = {
   noise: "noise",
 };
 
-export type ReproRun = {
+type ReproRun = {
   run: number;
   /** The engine's verdict under the shot's own diff options and ignore areas. */
   differed: boolean;

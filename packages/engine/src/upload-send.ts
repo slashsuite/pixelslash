@@ -9,7 +9,7 @@ import { type ShotExtras, readShot, snapshotForm } from "./upload-form.ts";
  * Send one shot. A PNG the server holds goes by hash; if it no longer finds it (409
  * `image_unknown`), the shot is sent again with its file.
  */
-export async function putShot(
+async function putShot(
   client: Client,
   buildId: string,
   shot: {

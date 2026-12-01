@@ -213,7 +213,7 @@ export function pngSize(bytes: ArrayBuffer): { width: number; height: number } {
 }
 
 /** One baseline a CI run measured the shot against, as sent; finalise checks the result itself. */
-export type CiResultInput = { baselineId: string; status: unknown; diffResult: unknown };
+type CiResultInput = { baselineId: string; status: unknown; diffResult: unknown };
 export type CiInput = { engineVersion: string; results: CiResultInput[] };
 
 /** The shot and, when the pick carries, the accepted one it carries from (ob 1712). */

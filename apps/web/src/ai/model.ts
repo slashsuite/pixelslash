@@ -50,7 +50,7 @@ export const MODEL_TIMEOUT_MS = 20_000;
  * probed; 4000 is headroom over that, not a typo. No provider-specific reasoning flag is
  * portable, so the ceiling is the fix.
  */
-export const MODEL_MAX_TOKENS = 4000;
+const MODEL_MAX_TOKENS = 4000;
 
 /** Every model call names this client, as the CLI's requests do. */
 const USER_AGENT = `pixelslash/${ENGINE_VERSION}`;
@@ -64,7 +64,7 @@ const OPENCODE_HOST = "opencode.ai";
 /** An explanation is a sentence, not an essay: a longer one is cut. */
 const MAX_EXPLANATION = 280;
 
-export const REGION_PROMPT = [
+const REGION_PROMPT = [
   "You are reviewing one region of a visual regression test.",
   "IMAGE 1 is the region as it was (the accepted baseline). IMAGE 2 is the same region now.",
   "IMAGE 3 is the pixel diff of the region: the changed pixels are highlighted.",

@@ -1,7 +1,7 @@
 import type { Fail } from "./diff-options.ts";
 
 /** The most shots one capture may take at once. */
-export const MAX_CONCURRENCY = 32;
+const MAX_CONCURRENCY = 32;
 
 /** The config's `concurrency`: unset, or a whole number from 1 to `MAX_CONCURRENCY`. */
 export function parseConcurrency(v: unknown, fail: Fail): number | undefined {

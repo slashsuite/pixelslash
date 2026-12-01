@@ -64,10 +64,10 @@ function Cell({
   );
 }
 
-export const NO_BUILDS = "No finished builds in the last 30 days";
+const NO_BUILDS = "No finished builds in the last 30 days";
 
 /** Why a project has no timings: nothing finished, or what finished took more than one run. */
-export function emptyReason(project: Pick<ProjectTimings, "rerunBuilds">): string {
+function emptyReason(project: Pick<ProjectTimings, "rerunBuilds">): string {
   return project.rerunBuilds === 0
     ? NO_BUILDS
     : `${plural(project.rerunBuilds, "build")} finished in the last 30 days, each over more than one run, so none is timed here`;
