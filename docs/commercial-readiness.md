@@ -53,7 +53,7 @@ Checked and not a dependency:
 | Self-serve sign-up | Present | GitHub and Google sign-in (`apps/web/src/routes/index.tsx:23-27`, `apps/web/src/auth/sign-in-github.ts:68-77`), new org and project (`apps/web/src/server/fns.ts:90,98`), upload tokens per project, org and person (`fns.ts:157`, `org-token-fns.ts:8`, `apps/web/src/server/account.ts:25`), and an onboarding page for an empty org (`apps/web/src/components/org-empty.tsx:4-34`). |
 | Legal pages (terms, privacy, data processing) | Missing | No route serves one, and `apps/site` holds only assets. The nearest text is `docs/help/faq.md:5-17`. The old `/pricing` and `/security` paths redirect to slashslash.build (`apps/web/README.md:542-545`). |
 | Support | Partial | `SECURITY.md:5-12` and `docs/help/` cover the CLI. The app has no help or contact link (`apps/web/src/components/shell.tsx:90`). |
-| Status and uptime | Partial | A smoke suite checks a deploy when someone runs it (`apps/web/smoke/web.smoke.ts:31-58`); nothing runs it on a schedule. No status page, no uptime monitor, no public health endpoint. The operator health page `/_admin` exists but no admin is set in production (`apps/web/wrangler.jsonc:181`). A storage alert fires at 70% of the database cap, to a webhook the repo cannot show is set (row 7 above). |
+| Status and uptime | Partial | A smoke suite checks a deploy when someone runs it (`apps/web/smoke/web.smoke.ts:31-58`), and `.github/workflows/monitor.yml` runs it every 30 minutes (critical path item 5). No status page, no uptime monitor, no public health endpoint. The operator health page `/_admin` exists but no admin is set in production (`apps/web/wrangler.jsonc:181`). A storage alert fires at 70% of the database cap, to a webhook the repo cannot show is set (row 7 above). |
 | Backups | Present | D1 Time Travel (30 days) and a daily export to the private R2 bucket `pixelslash-backups`, kept 30 days (`.github/workflows/backup.yml`); a restore test that imports the newest dump into a scratch database and checks every table's row count (`scripts/restore-test.ts`); the runbook is `apps/web/README.md`, "Backups and restore". The shot PNGs in R2 have no backup. Retention deletes are permanent (`apps/web/README.md:234`). |
 | Abuse limits | Partial | Per-token API and sign-in rate limits on Cloudflare (`API_RATE_LIMIT`, `SIGNIN_RATE_LIMIT` in `apps/web/wrangler.jsonc`); a self-host has none (`SECURITY.md:90-92`). Size caps on a PNG, a metrics file, a Storybook bundle and a brief (`apps/web/src/api/snapshot-form.ts:22,36,67-68`, `apps/web/src/api/render.ts:36`, `apps/web/src/api/validate-brief.ts:9-10`). Model endpoints on private addresses are refused (`apps/web/src/ai/model-host.ts`). No cap on shots per build, builds per day or storage per org. |
 | Account and org deletion, data export | Missing | No delete path for an org or an account. The only export is the diff overrides and ignore boxes (`apps/web/src/db/override-export.ts:56`). |
@@ -84,6 +84,33 @@ In order. Each item is a draft ticket for the maintainer to open or drop; none i
    and a tested restore (`apps/web/README.md`, "Backups and restore"). (Section 2, Backups.)
 5. **Monitoring.** A scheduled smoke against pixelslash.dev, an uptime check, a status page, and a
    destination for the storage alert. (Section 2, Status; row 7.)
+
+   **Built:** the scheduled smoke. `.github/workflows/monitor.yml` runs `web:smoke` against
+   pixelslash.dev every 30 minutes, opens a `production-down` issue when it fails and closes it on the
+   next green run (`apps/web/README.md`, "Monitoring").
+
+   **Not built, the maintainer's call.** No account has been made for any of these. The free tiers below
+   were read from each vendor's pages on 2026-12-01; check them again before choosing.
+
+   - *An outside uptime check.* The scheduled smoke runs on GitHub, so it is silent when GitHub Actions is
+     down, and GitHub may start a scheduled run late. An outside check closes that gap.
+     - UptimeRobot: a free plan with 50 monitors checked every 5 minutes; alerts by email only on that
+       plan. Needs an account and one HTTP monitor on `https://pixelslash.dev/`.
+     - Better Stack: a free tier with 10 monitors, email and Slack alerts, described as for personal
+       projects. Needs an account.
+     - Upptime: open source, runs on GitHub Actions in a repository of its own and publishes to GitHub
+       Pages. No new vendor, but the same blind spot as our own monitor (it is GitHub too).
+   - *A public status page.*
+     - UptimeRobot and Better Stack each include one status page on their free tiers, fed by their own
+       monitors; Better Stack's can sit on a subdomain of ours (`status.pixelslash.dev`, a DNS record).
+     - Upptime's GitHub Pages site is a status page as well, with its history kept in git.
+   - *Where the storage alert goes.* `PIXELSLASH_ALERT_WEBHOOK_URL` takes any URL that accepts a JSON
+     POST of `{text, bytes, capBytes, share}`; set it with `wrangler secret put`, no code change.
+     - A Slack incoming webhook reads `text` as is. Needs a Slack workspace and an app in it.
+     - A Discord channel webhook with `/slack` on its end (Discord's Slack-compatible form) reads the
+       same body. Needs a Discord server.
+     - An ntfy topic (ntfy.sh, or a self-hosted ntfy) pushes to a phone with no account, but shows the
+       JSON as it is, and anyone who knows a public topic's name can read it.
 6. **Legal pages.** Terms, privacy policy and a data processing addendum, linked from the app and
    the site. They must match invariant 4 in `AGENTS.md` (what leaves the customer's machine).
 7. **Plans and limits in the app.** A plan on each org; usage counted per org and per month;

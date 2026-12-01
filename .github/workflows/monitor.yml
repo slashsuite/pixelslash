@@ -1,0 +1,70 @@
+name: Monitor
+
+# The production smoke on a schedule: every 30 minutes (and by hand) it runs web:smoke, the same step the
+# deploy workflow ends with, against pixelslash.dev. It only reads. A failing smoke opens one issue
+# labelled `production-down` (or comments the run on the one already open), and the next green run
+# closes it, through scripts/monitor-issue.ts. GitHub notifies the repo's watchers of each.
+#
+# SMOKE_TOKEN is a repository secret here, not the `production` environment's, so a run needs no
+# approval. Its setup is in apps/web/README.md, "Monitoring". A manual run may name another
+# base_url: a bad one is how the failure path is tried. Actions are pinned to a commit; the tag is in
+# the comment.
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: The deployment to smoke
+        required: true
+        default: https://pixelslash.dev
+
+permissions:
+  contents: read
+
+# Runs one at a time, so two failures never open two issues.
+concurrency:
+  group: monitor
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    env:
+      BASE_URL: ${{ inputs.base_url || 'https://pixelslash.dev' }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # moon diffs the head against MOON_BASE before any task runs, so the full history.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - run: bun install --frozen-lockfile
+      - name: Smoke
+        id: smoke
+        env:
+          MOON_BASE: origin/main
+          SMOKE_BASE_URL: ${{ env.BASE_URL }}
+          SMOKE_TOKEN: ${{ secrets.SMOKE_TOKEN }}
+        run: bunx moon run web:smoke
+      # Only the smoke's own outcome moves the issue: a failed install says nothing about production.
+      - name: Open or comment on the production-down issue
+        if: always() && steps.smoke.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bun scripts/monitor-issue.ts fail "$RUN_URL" "$BASE_URL"
+      - name: Close the production-down issue
+        if: steps.smoke.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bun scripts/monitor-issue.ts pass "$RUN_URL" "$BASE_URL"

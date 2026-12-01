@@ -234,6 +234,29 @@ image before it writes the shot, and the names are read again just before each d
 - Deletion is permanent; read a dry-run listing before turning it on. Enabling it on a server with real
   data is the operator's decision.
 
+## Monitoring
+
+`.github/workflows/monitor.yml` runs the deployment's smoke (`web:smoke`, the same step the deploy workflow
+ends with) against pixelslash.dev every 30 minutes, on GitHub's schedule (a scheduled run can start late, or
+be skipped when GitHub is busy). It only reads. A run that fails opens an issue labelled `production-down`
+(the label is created the first time), and each later failing run comments its link on that open issue; the
+next green run closes it, with a comment linking the run. So a failure shows as an open `production-down`
+issue, and GitHub notifies the repo's watchers of each step. The issue logic is `scripts/monitor-issue.ts`,
+and it uses only the run's own token, with `issues: write`. A run whose install fails before the smoke
+leaves the issue alone; the run is red, but nothing is said about production.
+
+The monitor reads `SMOKE_TOKEN` (the smoke account's token, below) as a repository secret, not the
+`production` environment's, so no run waits for an approval. It is set once:
+
+```bash
+printf '%s' "$SMOKE_TOKEN" | gh secret set SMOKE_TOKEN    # repository-level: the monitor's
+```
+
+Run it by hand from the Actions tab or with `gh workflow run monitor.yml`. A manual run may smoke another
+deployment, `-f base_url=<url>`; a URL that does not answer is how the failure path is tried, and the next
+green run closes the issue it opened. There is no outside uptime check, status page or webhook for the
+storage alert yet: the options are in `docs/commercial-readiness.md`, critical path item 5.
+
 ### The database size alert
 
 D1 stops taking writes at 10 GB. The hourly cron reads the database's size and, past 70% of that
