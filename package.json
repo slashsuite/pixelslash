@@ -47,6 +47,9 @@
     "vitest": "catalog:",
     "wrangler": "catalog:"
   },
+  "overrides": {
+    "ws": "8.23.0"
+  },
   "catalog": {
     "@cloudflare/vite-plugin": "^1.69.1",
     "@types/bun": "1.4.4",
