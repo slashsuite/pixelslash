@@ -62,13 +62,17 @@ async function undo(): Promise<void> {
     await Promise.all([...running].map((proc) => proc.exited));
     clearTimeout(killer);
   }
-  while (cleanups.length > 0) {
+  // Last registered first, until none is left; one that throws does not stop the rest.
+  const unwind = async (): Promise<void> => {
+    if (cleanups.length === 0) return;
     try {
       await cleanups.pop()?.();
     } catch (e) {
       warn(`cleanup: ${e instanceof Error ? e.message : String(e)}`);
     }
-  }
+    return unwind();
+  };
+  await unwind();
 }
 
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
@@ -159,30 +163,35 @@ async function measure(
   writeFixtures(fixtures);
   // One stub port for the whole run: the build of the app is made for it and so is each preview.
   const stubPort = await freePort();
-  if (args.only.includes("server-build")) {
-    for (const t of trees) {
-      warn(`${t.name}: building the web app`);
-      await buildWeb(t.root, stubPort);
-    }
-  }
+  const buildFrom = async (at: number): Promise<void> => {
+    const t = trees[at];
+    if (t === undefined) return;
+    warn(`${t.name}: building the web app`);
+    await buildWeb(t.root, stubPort);
+    return buildFrom(at + 1);
+  };
+  if (args.only.includes("server-build")) await buildFrom(0);
   const samples = { base: new Map<StepId, number[]>(), head: new Map<StepId, number[]>() };
   const slowDiffMs = process.env["PIXELSLASH_PERF_SLOW_DIFF_MS"];
-  for (let round = 1; round <= args.runs; round += 1) {
-    for (const t of trees) {
-      warn(`round ${round}/${args.runs}: ${t.name}`);
-      const tmp = join(scratch, `tmp-${t.name}`);
-      mkdirSync(tmp, { recursive: true });
-      const got = await probe(t.root, {
-        fixtures,
-        stubPort,
-        tmp,
-        steps: args.only,
-        ...(t.name === "head" && slowDiffMs ? { slowDiffMs } : {}),
-      });
-      for (const s of args.only)
-        samples[t.name].set(s, [...(samples[t.name].get(s) ?? []), ...(got[s] ?? [])]);
-    }
-  }
+  const probeFrom = async (round: number, at: number): Promise<void> => {
+    if (round > args.runs) return;
+    const t = trees[at];
+    if (t === undefined) return probeFrom(round + 1, 0);
+    warn(`round ${round}/${args.runs}: ${t.name}`);
+    const tmp = join(scratch, `tmp-${t.name}`);
+    mkdirSync(tmp, { recursive: true });
+    const got = await probe(t.root, {
+      fixtures,
+      stubPort,
+      tmp,
+      steps: args.only,
+      ...(t.name === "head" && slowDiffMs ? { slowDiffMs } : {}),
+    });
+    for (const s of args.only)
+      samples[t.name].set(s, [...(samples[t.name].get(s) ?? []), ...(got[s] ?? [])]);
+    return probeFrom(round, at + 1);
+  };
+  await probeFrom(1, 0);
   return samples;
 }
 

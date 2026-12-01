@@ -19,7 +19,10 @@ function client(removedByRequest: (unknown[] | undefined)[], verb?: "check"): Cl
   let n = 0;
   return {
     fetch: async (_url, init) => {
-      const keys: unknown[] = JSON.parse(typeof init?.body === "string" ? init.body : "{}").keys;
+      const sent: unknown = JSON.parse(typeof init?.body === "string" ? init.body : "{}");
+      const keys: unknown =
+        typeof sent === "object" && sent !== null ? Reflect.get(sent, "keys") : [];
+      if (!Array.isArray(keys)) throw new Error("no keys sent");
       const removed = removedByRequest[n++];
       return Response.json({
         diff_location: "server",

@@ -20,10 +20,13 @@ async function run(cmd: string[], cwd: string): Promise<string> {
 
 await run(["bun", "scripts/build-cli.ts"], root);
 await run(["bun", "scripts/build-playwright.ts"], root);
-for (const pkg of ["packages/cli", "packages/playwright"]) {
+async function pack(pkg: string): Promise<void> {
   // `npm pack` prints the tarball's file name as the last line of stdout.
   const out = await run(["npm", "pack", join(root, pkg), "--pack-destination", dest], root);
   const filename = out.trim().split("\n").at(-1);
   if (!filename) throw new Error(`npm pack ${pkg} printed no file name`);
   console.log(join(dest, filename));
 }
+
+await pack("packages/cli");
+await pack("packages/playwright");

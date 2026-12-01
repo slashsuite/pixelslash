@@ -27,10 +27,12 @@ describe("the feature review page", () => {
     const live = serveDevPage(store, "index", ctl);
     try {
       const state: unknown = await (await fetch(`${live.url}/api/state`)).json();
+      const modified: unknown = expect.any(Number);
+      const sizes: unknown = expect.stringContaining("reference 24×20 · now 16×16");
       expect(state).toMatchObject({
         // The mtime goes in the ref's URL, so a refetch reloads the image.
-        feature: { spec: { text: "The block is blue." }, refs: [{ modified: expect.any(Number) }] },
-        pairs: [{ sizes: expect.stringContaining("reference 24×20 · now 16×16") }],
+        feature: { spec: { text: "The block is blue." }, refs: [{ modified }] },
+        pairs: [{ sizes }],
       });
       const body = JSON.stringify(state);
       expect(body).not.toMatch(/score|match|percent|similar/i);

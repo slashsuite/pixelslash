@@ -7,6 +7,7 @@ import { measureRepro, mediaOfShots, suggestFixes, type Repro } from "../src/fla
 import { mediaWarning } from "../src/media.ts";
 import { toImageRects, unexcluded } from "../src/page-areas.ts";
 import { captureSnapshots, openCaptureSession, type SnapshotDeps } from "../src/snapshot.ts";
+import { inOrder } from "../src/in-order.ts";
 
 /**
  * Media on a page (PS-230): capture measures each `<video>` and `<audio>` after the settle, warns
@@ -63,7 +64,10 @@ function config(routes: unknown[], variants: unknown[] = [{ name: "desktop" }]) 
   return parseConfig({
     baseUrl: `http://127.0.0.1:${server.port}`,
     routes,
-    variants: variants.map((v) => ({ viewport: { width: 800, height: 400 }, ...Object(v) })),
+    variants: variants.map((v) => ({
+      viewport: { width: 800, height: 400 },
+      ...(typeof v === "object" && v !== null ? v : {}),
+    })),
   });
 }
 
@@ -120,7 +124,10 @@ describe("capture warns about media", () => {
       const [route] = session.routes;
       const [variant] = cfg.variants;
       if (!route || !variant) throw new Error("no route or variant");
-      for (let i = 0; i < 3; i++) await session.shoot(route, variant);
+      await inOrder([0, 1, 2], async () => {
+        await session.shoot(route, variant);
+        return true;
+      });
     } finally {
       await session.close();
     }
@@ -172,8 +179,11 @@ describe("a flaky shot that holds media", () => {
       const [route] = session.routes;
       const [variant] = cfg.variants;
       if (!route || !variant) throw new Error("no route or variant");
-      const shots = [];
-      for (let i = 0; i < 4; i++) shots.push(await session.shoot(route, variant));
+      const shots: Awaited<ReturnType<typeof session.shoot>>[] = [];
+      await inOrder([0, 1, 2, 3], async () => {
+        shots.push(await session.shoot(route, variant));
+        return true;
+      });
       const repro = await measureRepro(shots, resolveDiff(cfg, route, variant));
       expect(repro.stable).toBe(false);
       const media = mediaOfShots(shots);

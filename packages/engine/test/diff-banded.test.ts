@@ -4,12 +4,10 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { diffPngsBanded } from "../src/diff.ts";
 import { wasmDiffBanded } from "../src/diff-wasm.ts";
+import { golden } from "./golden.ts";
 
-// The corpus and its golden answers are `diff-wasm.test.ts`'s: the banded diff must give the same.
+// The corpus and its golden answers (`golden.ts`) are `diff-wasm.test.ts`'s: the banded diff must give the same.
 const corpusRoot = join(import.meta.dirname, "../../../bench");
-const golden: Record<string, { diff: string; measure: string }> = JSON.parse(
-  readFileSync(join(import.meta.dirname, "fixtures/pngjs-golden.json"), "utf8"),
-);
 const hashOf = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 16);
 const overlaySha = (overlay: Buffer | null) =>

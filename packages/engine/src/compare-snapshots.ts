@@ -11,6 +11,7 @@ import type { SnapshotEntry } from "./snapshot.ts";
 import { identity, readManifest } from "./manifest.ts";
 import { keyRendererLabel, rendererLabel } from "./native.ts";
 import { buildTimings, elapsed, type ShotTiming, type Timings } from "./timings.ts";
+import { inOrder } from "./in-order.ts";
 
 export type SnapshotCompareOptions = {
   mainDir: string;
@@ -260,16 +261,16 @@ async function compareIn(
   const diffed = await mapInOrder(pairs, poolCores(), ({ e, before, dir }) =>
     before ? diffMatch(paths, before, e, dir) : Promise.resolve(undefined),
   );
-  for (const [i, { e, dir }] of pairs.entries()) {
+  await inOrder(pairs, async ({ e, dir }, i) => {
     const match = diffed[i];
     if (!match) {
       result.added.push(withA11y(await newRow(paths, e, dir), undefined, e));
-      continue;
+      return true;
     }
     const { row, changed, diffMs } = match;
     if (row.error !== undefined) {
       result.failed.push(row);
-      continue;
+      return true;
     }
     shots.push({ name: identity(e), diffMs });
     if (row.mismatch.length > 0) {
@@ -279,7 +280,8 @@ async function compareIn(
       );
     }
     (changed ? result.changed : result.unchanged).push(row);
-  }
+    return true;
+  });
   for (const e of main.snapshots)
     if (!branchIds.has(identity(e))) result.removed.push(rowOf(e, varied));
   result.timings = buildTimings(started, shots);

@@ -9,6 +9,7 @@ import { DEFAULT_CONCURRENCY_CAP, captureInto, defaultConcurrency } from "../src
 import { openCaptureSession, type CaptureSession } from "../src/snapshot.ts";
 import { runIteration } from "../src/dev-run.ts";
 import { cleanupDev, png, tmpDir, tmpStore } from "./dev-fixtures.ts";
+import { inOrder } from "../src/in-order.ts";
 
 afterAll(cleanupDev);
 
@@ -139,16 +140,18 @@ describe("captureInto says why a default count is low (PS-474)", () => {
   });
 
   test("an idle machine, a small one and a configured count print nothing", async () => {
-    for (const [concurrency, machine] of [
+    const quiet = [
       [undefined, { cores: 12, load: 0 }],
       [undefined, { cores: 2, load: 0 }],
       [3, { cores: 12, load: 30 }],
-    ] as const) {
+    ] as const;
+    await inOrder(quiet, async ([concurrency, machine]) => {
       const { fake } = session(() => 1, undefined, concurrency);
       const { out, warn } = lines();
       await captureInto(fake, await tmpDir(), undefined, { machine, warn });
       expect(out).toEqual([]);
-    }
+      return true;
+    });
   });
 });
 
@@ -271,16 +274,13 @@ async function hashes(dir: string): Promise<Record<string, string>> {
     .filter((e) => e.isFile() && e.name.endsWith(".png"))
     .map((e) => join(e.parentPath, e.name).slice(dir.length + 1))
     .toSorted();
-  return Object.fromEntries(
-    await Promise.all(
-      files.map(async (f) => [
-        f,
-        createHash("sha256")
-          .update(await Bun.file(join(dir, f)).bytes())
-          .digest("hex"),
-      ]),
-    ),
-  );
+  const sha = async (f: string): Promise<[string, string]> => [
+    f,
+    createHash("sha256")
+      .update(await Bun.file(join(dir, f)).bytes())
+      .digest("hex"),
+  ];
+  return Object.fromEntries(await Promise.all(files.map(sha)));
 }
 
 describe("captureInto keeps the pixels at any concurrency (real Chromium)", () => {

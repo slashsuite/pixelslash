@@ -179,15 +179,14 @@ export function indexStories(bytes: Uint8Array): number {
 type Reader = { read(): Promise<{ done: boolean; value?: Uint8Array | undefined }> };
 
 async function fill(reader: Reader, buf: { bytes: Uint8Array }, want: number): Promise<boolean> {
-  while (buf.bytes.length < want) {
-    const { done, value } = await reader.read();
-    if (done || !value) return false;
-    const next = new Uint8Array(buf.bytes.length + value.length);
-    next.set(buf.bytes);
-    next.set(value, buf.bytes.length);
-    buf.bytes = next;
-  }
-  return true;
+  if (buf.bytes.length >= want) return true;
+  const { done, value } = await reader.read();
+  if (done || !value) return false;
+  const next = new Uint8Array(buf.bytes.length + value.length);
+  next.set(buf.bytes);
+  next.set(value, buf.bytes.length);
+  buf.bytes = next;
+  return fill(reader, buf, want);
 }
 
 /** The first entry's bytes, read from the decompressed stream; it must be `index.json`. */

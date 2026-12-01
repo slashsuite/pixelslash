@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { caseKey, type CorpusCase } from "../corpus.ts";
 import type { ToolResult } from "../types.ts";
 import { DEFAULT_TIMEOUT_MS, describeFailure, invokeImpl, type ImplFailure } from "./invoke.ts";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 
 type CaseFailure = { key: string; failure: ImplFailure };
 
@@ -18,14 +19,14 @@ export async function runImplCorpus(
 ): Promise<{ results: Map<string, ToolResult>; failures: CaseFailure[] }> {
   const results = new Map<string, ToolResult>();
   const failures: CaseFailure[] = [];
-  for (const c of cases) {
+  await inOrder(cases, async (c) => {
     const key = caseKey(c);
     const run = await invokeImpl(command, join(c.dir, "base.png"), join(c.dir, "head.png"), {
       timeoutMs,
     });
     if (!run.ok) {
       failures.push({ key, failure: run.failure });
-      continue;
+      return true;
     }
     const { verdict, regions, decode_ms, diff_ms } = run.output;
     results.set(key, {
@@ -37,7 +38,8 @@ export async function runImplCorpus(
       // The size-mismatch note in the tables explains PixelSlash's overlap rule, not an outside engine's.
       sizeMismatch: false,
     });
-  }
+    return true;
+  });
   return { results, failures };
 }
 

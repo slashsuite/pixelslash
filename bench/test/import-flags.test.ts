@@ -105,14 +105,16 @@ describe("bench:import-flags (ob 1734)", () => {
       ["flag-missed-home-page-missed-r", "real", { x: 16, y: 16, w: 16, h: 16 }],
       ["flag-missed-home-page-missed-w", "real", { x: 0, y: 0, w: W, h: H }],
     ]);
-    const meta: { flag: Record<string, unknown> } = JSON.parse(
+    const meta: unknown = JSON.parse(
       readFileSync(join(to, "flag-missed-home-page-missed-w", "label.json"), "utf8"),
     );
-    expect(meta.flag).toMatchObject({
-      id: "missed-whole-0002",
-      note: "note missed-whole-0002",
-      box_from: "whole-image",
-      build: { id: "b1", branch: "feature" },
+    expect(meta).toMatchObject({
+      flag: {
+        id: "missed-whole-0002",
+        note: "note missed-whole-0002",
+        box_from: "whole-image",
+        build: { id: "b1", branch: "feature" },
+      },
     });
 
     const results = runPixelslash(cases);

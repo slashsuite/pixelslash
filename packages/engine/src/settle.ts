@@ -198,14 +198,16 @@ export function settleCapture(
     let networkIdleMs = 0;
     let framesMs = 0;
     let idleMs = 0;
-    let seen: number;
-    do {
-      seen = inflight.started();
+    // One round, then another while a request is in flight or one started during the round.
+    const round = async (): Promise<void> => {
+      const seen = inflight.started();
       networkIdleMs += await timedMs(() => inflight.idle());
       framesMs += await timedMs(() => page.evaluate(twoFrames));
       const left = Math.max(1, deadline - Date.now());
       idleMs += await timedMs(() => page.evaluate(idleCallback, left));
-    } while (inflight.count() > 0 || inflight.started() !== seen);
+      if (inflight.count() > 0 || inflight.started() !== seen) return round();
+    };
+    await round();
     return { fontsMs, imagesMs, networkIdleMs, framesMs, idleMs };
   })();
   return withTimeout(steps, timeoutMs, `capture settle exceeded ${timeoutMs}ms`);

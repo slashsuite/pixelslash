@@ -80,7 +80,7 @@ function server() {
       return Response.json({
         api_version: 1,
         diff_location: "server",
-        baselines: keys.map((key) => ({ key, baseline, carry: null, accepted: null })),
+        baselines: keys.map((key: unknown) => ({ key, baseline, carry: null, accepted: null })),
       });
     }
     if (c.method === "GET" && c.url.includes("/images/")) return new Response(png());
@@ -125,9 +125,10 @@ describe("uploadSnapshots with a judge (ob 1745)", () => {
   test("the judge and the diff are timed per shot, and a shot the judge did not read has no judge time (ob 1791)", async () => {
     const { timings, finalized } = await uploadWith(async () => "The square turned red");
     const by = Object.fromEntries(timings.shots.map((s) => [s.name, s]));
+    const aNumber: unknown = expect.any(Number);
     expect(by["home / chromium / 1280x720 / light"]).toMatchObject({
-      diffMs: expect.any(Number),
-      judgeMs: expect.any(Number),
+      diffMs: aNumber,
+      judgeMs: aNumber,
     });
     expect(by["about / chromium / 1280x720 / light"]).not.toHaveProperty("judgeMs");
     expect(by["about / chromium / 1280x720 / light"]).toHaveProperty("diffMs");

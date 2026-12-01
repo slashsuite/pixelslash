@@ -6,6 +6,7 @@ import { parseConfig } from "../src/config.ts";
 import { captureInto } from "../src/capture-into.ts";
 import { identity } from "../src/manifest.ts";
 import { openCaptureSession, recapture } from "../src/snapshot.ts";
+import { inOrder } from "../src/in-order.ts";
 
 /**
  * Reused preview pages on a real browser (PS-445). The preview here is Storybook's iframe reduced
@@ -14,10 +15,11 @@ import { openCaptureSession, recapture } from "../src/snapshot.ts";
  * a switch must undo; one throws only when switched to in place.
  */
 
-const entry = (id: string) => [
-  id,
-  { type: "story", id, title: "UI/X", name: id, importPath: "./x.stories.tsx", tags: [] },
-];
+const entry = (id: string) =>
+  [
+    id,
+    { type: "story", id, title: "UI/X", name: id, importPath: "./x.stories.tsx", tags: [] },
+  ] as const;
 const IDS = ["ui-x--one", "ui-x--paints", "ui-x--two", "ui-x--reuse-throws", "ui-x--three"];
 const INDEX = { v: 5, entries: Object.fromEntries(IDS.map(entry)) };
 
@@ -87,8 +89,10 @@ async function out(): Promise<string> {
 /** Every shot's PNG by name, from a capture into `dir`. */
 async function pngs(dir: string, files: { name: string; file: string }[]) {
   const all = new Map<string, Buffer>();
-  for (const { name, file } of files)
+  await inOrder(files, async ({ name, file }) => {
     all.set(name, Buffer.from(await Bun.file(join(dir, file)).bytes()));
+    return true;
+  });
   return all;
 }
 

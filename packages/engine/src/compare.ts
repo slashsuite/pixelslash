@@ -27,6 +27,7 @@ import { joinOrigin, routeOutNames, routeSlug } from "./routes.ts";
 import { writeRunFiles, writeRunTimings, type RunManifest } from "./run.ts";
 import { withTimings } from "./report-timings.ts";
 import { buildTimings, elapsed, timed, type ShotTiming, type Timings } from "./timings.ts";
+import { inOrder } from "./in-order.ts";
 
 export type Deps = {
   spawn?: SpawnProc;
@@ -99,14 +100,15 @@ async function routesIn(opts: CompareOptions, deps: Deps): Promise<CompareResult
   const fresh: Violation[] = [];
   const skippedRoutes: SkippedRoute[] = [];
   try {
-    for (const { path, name } of routeOutNames(routes)) {
+    await inOrder(routeOutNames(routes), async ({ path, name }) => {
       const one = await compare(routeOptions(opts, path, name), deps, browser, path);
       rows.push(routeRow(path, name, one));
       shots.push(...(one.timings?.shots ?? []));
       already.push(...one.already);
       fresh.push(...one.fresh);
       noteSkip(skippedRoutes, path, one);
-    }
+      return true;
+    });
   } finally {
     await browser?.close();
   }
@@ -290,9 +292,10 @@ export async function compare(
   const timings = buildTimings(started, [shot], launched);
   const dsOut = join(opts.out, "ds");
   await mkdir(dsOut, { recursive: true });
-  for (const name of components) {
-    await copyFile(join(opts.ds, name), join(dsOut, name));
-  }
+  await inOrder(components, async (name) => {
+    await copyFile(join(ds, name), join(dsOut, name));
+    return true;
+  });
   await Bun.write(
     reportPath,
     withTimings(

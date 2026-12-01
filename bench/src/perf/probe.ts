@@ -32,10 +32,14 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 }
 
 const result: ProbeResult = {};
-for (const step of steps) {
+const probeFrom = async (at: number): Promise<void> => {
+  const step = steps[at];
+  if (step === undefined) return;
   warn(`  probe: ${step}`);
   if (step === "capture") result[step] = await timeCapture();
   else if (step === "server-build") result[step] = await timeServerBuild(fixtures, tree, stubPort);
   else result[step] = timeDiff(fixtures, step);
-}
+  return probeFrom(at + 1);
+};
+await probeFrom(0);
 say(JSON.stringify(result));

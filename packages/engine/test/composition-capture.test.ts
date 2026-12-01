@@ -11,7 +11,7 @@ const server = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
   fetch(req) {
-    const page = Reflect.get(PAGES, new URL(req.url).pathname.slice(1));
+    const page: unknown = Reflect.get(PAGES, new URL(req.url).pathname.slice(1));
     if (typeof page !== "string") return new Response("not found", { status: 404 });
     return new Response(page, { headers: { "content-type": "text/html" } });
   },
@@ -59,9 +59,9 @@ describe("a composition-only capture", { timeout: 60_000 }, () => {
       "the brand mark is drawn by hand",
     ]);
     expect(result.gapsPath).toBe(join(out, "gaps.html"));
-    const list = await Bun.file(join(out, "gaps.json")).json();
-    expect(list.gaps).toHaveLength(1);
-    expect(list.special).toHaveLength(1);
+    const list: unknown = await Bun.file(join(out, "gaps.json")).json();
+    expect(list).toHaveProperty("gaps.length", 1);
+    expect(list).toHaveProperty("special.length", 1);
     const html = await Bun.file(join(out, "gaps.html")).text();
     expect(html).toContain("Acme UI gaps (1)");
     expect(html).toContain("Special cases (1)");

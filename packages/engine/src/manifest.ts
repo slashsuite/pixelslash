@@ -18,6 +18,7 @@ import { UsageError } from "./errors.ts";
 import { identity, pngPath } from "./snapshot-paths.ts";
 import type { SnapshotEntry, SnapshotManifest } from "./snapshot.ts";
 import { isObj } from "./upload-client.ts";
+import { inOrder } from "./in-order.ts";
 
 export { identity, pngPath };
 
@@ -183,9 +184,10 @@ export async function readManifest(dir: string): Promise<SnapshotManifest> {
     );
   }
   const manifest = parseManifest(raw);
-  for (const e of manifest.snapshots) {
+  await inOrder(manifest.snapshots, async (e) => {
     await checkPng(dir, e);
     if (e.metrics !== undefined) await readMetricsFile(dir, e.metrics);
-  }
+    return true;
+  });
   return manifest;
 }

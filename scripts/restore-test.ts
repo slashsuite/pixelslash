@@ -107,8 +107,8 @@ function listPage(body: unknown): { keys: string[]; cursor: string } {
 
 async function listKeys(account: string, token: string): Promise<string[]> {
   const keys: string[] = [];
-  let cursor = "";
-  do {
+  // One page, then the next while the listing names a cursor.
+  const pageFrom = async (cursor: string): Promise<void> => {
     const url = new URL(
       `https://api.cloudflare.com/client/v4/accounts/${account}/r2/buckets/${BUCKET}/objects`,
     );
@@ -118,8 +118,9 @@ async function listKeys(account: string, token: string): Promise<string[]> {
     if (!res.ok) throw new Error(`listing ${BUCKET} failed: HTTP ${res.status}`);
     const page = listPage(await res.json());
     keys.push(...page.keys);
-    cursor = page.cursor;
-  } while (cursor);
+    if (page.cursor) await pageFrom(page.cursor);
+  };
+  await pageFrom("");
   return keys;
 }
 

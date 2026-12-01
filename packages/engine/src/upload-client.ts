@@ -169,7 +169,10 @@ async function sendWithRetries(
   call: Call,
 ): Promise<{ body: unknown; server?: ServerParts | undefined }> {
   const verb = client.verb ?? "upload";
-  for (let n = 1; ; n++) {
+  // Try `n` (from 1): a transient failure waits its delay and tries again, up to TRIES.
+  const tryFrom = async (
+    n: number,
+  ): Promise<{ body: unknown; server?: ServerParts | undefined }> => {
     const result = await attempt(client, call);
     if (result.ok) return { body: result.body, server: result.server };
     const tries = n === 1 ? "" : ` (after ${n} tries)`;
@@ -180,7 +183,9 @@ async function sendWithRetries(
       });
     client.warn(`${verb}: ${call.step}: ${result.message}; trying again (${n + 1}/${TRIES})`);
     await client.sleep(RETRY_DELAYS_MS[n - 1] ?? 0);
-  }
+    return tryFrom(n + 1);
+  };
+  return tryFrom(1);
 }
 
 /** A PNG the API serves: a baseline image (ob 1727). */

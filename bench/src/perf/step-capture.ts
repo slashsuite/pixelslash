@@ -39,7 +39,8 @@ export async function timeCapture(): Promise<number[]> {
   });
   try {
     const samples: number[] = [];
-    for (let i = 0; i < WARMUP + ITERATIONS; i += 1) {
+    const sample = async (i: number): Promise<number[]> => {
+      if (i >= WARMUP + ITERATIONS) return samples;
       const started = performance.now();
       const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
       try {
@@ -52,8 +53,9 @@ export async function timeCapture(): Promise<number[]> {
         await page.close();
       }
       if (i >= WARMUP) samples.push(performance.now() - started);
-    }
-    return samples;
+      return sample(i + 1);
+    };
+    return await sample(0);
   } finally {
     await browser.close();
     await server.stop(true);

@@ -29,7 +29,8 @@
     "./similarity-png": "./src/similarity-png.ts",
     "./sentry-scrub": "./src/sentry-scrub.ts",
     "./brief": "./src/brief.ts",
-    "./bundle-tar": "./src/bundle-tar.ts"
+    "./bundle-tar": "./src/bundle-tar.ts",
+    "./in-order": "./src/in-order.ts"
   },
   "dependencies": {
     "axe-core": "catalog:",

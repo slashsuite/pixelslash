@@ -71,11 +71,15 @@ export async function removeWorktree(root: string, path: string): Promise<void> 
 /** A run killed without a chance to clean up (SIGKILL) leaves `base-<pid>`; the next run removes it. */
 export async function sweepStale(root: string): Promise<void> {
   if (!existsSync(CACHE_ROOT)) return;
-  for (const entry of readdirSync(CACHE_ROOT)) {
+  const entries = readdirSync(CACHE_ROOT);
+  const sweepFrom = async (at: number): Promise<void> => {
+    const entry = entries[at];
+    if (entry === undefined) return;
     const pid = Number(/^(?:base|run)-(\d+)$/.exec(entry)?.[1]);
-    if (!Number.isInteger(pid) || alive(pid)) continue;
-    await removeWorktree(root, join(CACHE_ROOT, entry));
-  }
+    if (Number.isInteger(pid) && !alive(pid)) await removeWorktree(root, join(CACHE_ROOT, entry));
+    return sweepFrom(at + 1);
+  };
+  await sweepFrom(0);
 }
 
 /**

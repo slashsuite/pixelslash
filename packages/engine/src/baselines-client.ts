@@ -88,7 +88,8 @@ export async function fetchBaselines(
   entries: SnapshotEntry[],
 ): Promise<BaselinesReply> {
   const chunks: Chunk[] = [];
-  for (let i = 0; i < entries.length; i += KEYS_PER_REQUEST) {
+  const fetchFrom = async (i: number): Promise<void> => {
+    if (i >= entries.length) return;
     // With the environment each shot was captured in, so the pick is the one finalise makes (a
     // baseline from another environment gives way to main's from this one).
     const keys = entries
@@ -102,7 +103,9 @@ export async function fetchBaselines(
       body,
     });
     chunks.push(readChunk(client, reply));
-  }
+    return fetchFrom(i + KEYS_PER_REQUEST);
+  };
+  await fetchFrom(0);
   const named = chunks.flatMap((c) => (c.removed ? [c.removed] : []));
   return {
     diffLocation: chunks.some((c) => c.ci) ? "ci" : "server",

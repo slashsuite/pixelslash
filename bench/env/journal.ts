@@ -31,10 +31,21 @@ export async function show(host: Host, unit: string): Promise<string> {
   return value === "[not set]" ? "" : value;
 }
 
+/** Each host unit's AllowedCPUs, read one at a time in `HOST_UNITS` order. */
+export async function showUnits(host: Host): Promise<Record<string, string>> {
+  const allowed: Record<string, string> = {};
+  const next = async (units: readonly string[]): Promise<Record<string, string>> => {
+    const [unit, ...rest] = units;
+    if (unit === undefined) return allowed;
+    allowed[unit] = await show(host, unit);
+    return next(rest);
+  };
+  return next(HOST_UNITS);
+}
+
 export async function snapshot(host: Host, reserved: number[]): Promise<Journal> {
   const started = host.now();
-  const allowed: Record<string, string> = {};
-  for (const unit of HOST_UNITS) allowed[unit] = await show(host, unit);
+  const allowed = await showUnits(host);
   const governors: Record<string, string> = {};
   for (const cpu of reserved)
     governors[String(cpu)] = (host.read(cpuFile(cpu, "cpufreq/scaling_governor")) ?? "").trim();

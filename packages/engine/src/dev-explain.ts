@@ -3,6 +3,7 @@ import { type DevFeature, type FeaturePair, featurePairs } from "./dev-refs.ts";
 import type { DevDifferences, DevIteration, Difference } from "./dev-store.ts";
 import { saveIteration } from "./dev-store.ts";
 import { type JudgeKind, type SpawnProc, askVision, bunSpawn, resolveJudge } from "./judge.ts";
+import { inOrder } from "./in-order.ts";
 
 /**
  * `pixelslash dev --judge` on a feature (ob 1741): the local vision model is shown the shot, the
@@ -72,8 +73,9 @@ async function explain(
   if (!kind) return { status: "skipped", reason: "no judge", items: [] };
   const input = { spawn: deps.spawn ?? bunSpawn, kind };
   const items: Difference[] = [];
-  for (const pair of featurePairs(it, feature)) {
-    for (const d of await explainPair(pair, feature.spec?.text ?? null, input))
+  await inOrder(featurePairs(it, feature), async (pair) => {
+    const differences = await explainPair(pair, feature.spec?.text ?? null, input);
+    for (const d of differences)
       items.push({
         n: items.length + 1,
         name: pair.name,
@@ -81,7 +83,8 @@ async function explain(
         ref: pair.ref?.source ?? null,
         ...d,
       });
-  }
+    return true;
+  });
   return { status: "done", items };
 }
 

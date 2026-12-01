@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 import { PNG } from "pngjs";
 import { parseConfig, type Action } from "../src/config.ts";
 import { paintRects } from "../src/paint-rects.ts";
-import { captureSnapshots, toImageRects, type SnapshotManifest } from "../src/snapshot.ts";
+import { captureSnapshots, toImageRects } from "../src/snapshot.ts";
+import { inOrder } from "../src/in-order.ts";
 
 const SITE = fileURLToPath(new URL("../../../fixtures/capture/site", import.meta.url));
 const dirs: string[] = [];
@@ -90,31 +91,37 @@ describe("captureSnapshots", () => {
       "motion/desktop.png",
       "masks/desktop.png",
     ]);
-    for (const { file } of first.manifest.snapshots) {
+    await inOrder(first.manifest.snapshots, async ({ file }) => {
       const left = await Bun.file(join(a, file)).bytes();
       const right = await Bun.file(join(b, file)).bytes();
       expect({ file, same: Buffer.compare(left, right) === 0 }).toEqual({ file, same: true });
-    }
-    const manifest: SnapshotManifest = await Bun.file(join(a, "manifest.json")).json();
-    expect(await Bun.file(join(b, "manifest.json")).json()).toEqual(manifest);
-    expect(manifest.version).toBe(1);
-    const [entry] = manifest.snapshots;
-    expect(entry).toMatchObject({
-      name: "index",
-      path: "/",
-      tags: ["fixture"],
-      diff: { threshold: 0.1 },
-      file: "index/desktop.png",
-      variant: {
-        name: "desktop",
-        browser: "chromium",
-        theme: "light",
-        viewport: { width: 800, height: 400 },
-      },
+      return true;
     });
-    expect(entry?.fingerprint.image).toBe("version:test");
-    expect(entry?.fingerprint.browser).toMatch(/^chromium \d+\./);
-    expect(entry?.fingerprint.fonts).toMatch(/^sha256:/);
+    const written: unknown = await Bun.file(join(a, "manifest.json")).json();
+    expect(await Bun.file(join(b, "manifest.json")).json()).toEqual(written);
+    const browser: unknown = expect.stringMatching(/^chromium \d+\./);
+    const fonts: unknown = expect.stringMatching(/^sha256:/);
+    expect(written).toMatchObject({
+      version: 1,
+      snapshots: [
+        {
+          name: "index",
+          path: "/",
+          tags: ["fixture"],
+          diff: { threshold: 0.1 },
+          file: "index/desktop.png",
+          variant: {
+            name: "desktop",
+            browser: "chromium",
+            theme: "light",
+            viewport: { width: 800, height: 400 },
+          },
+          fingerprint: { image: "version:test", browser, fonts },
+        },
+        {},
+        {},
+      ],
+    });
     // Selector (.ad) and rectangle masks blank their regions and nothing else.
     const img = PNG.sync.read(Buffer.from(await Bun.file(join(a, "masks/desktop.png")).bytes()));
     const magenta = [255, 0, 255, 255];

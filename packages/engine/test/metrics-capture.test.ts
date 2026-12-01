@@ -71,8 +71,9 @@ describe("layout metrics at capture", { timeout: 60_000 }, () => {
     });
     expect(m.version).toBe("1.0");
     expect(m.root).toBe("button");
+    const aNumber: unknown = expect.any(Number);
     expect(m.parts["button"]).toMatchObject({
-      box: { x: 0, y: 0, w: expect.any(Number), h: 40 },
+      box: { x: 0, y: 0, w: aNumber, h: 40 },
       padding: { top: 8, right: 16, bottom: 8, left: 16 },
       gap: 8,
       color: { bg: "#2563eb" },

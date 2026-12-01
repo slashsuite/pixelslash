@@ -11,6 +11,7 @@ import { argosHost, argosKey, runArgos } from "./argos.ts";
 import { runPixelslash } from "./pixelslash.ts";
 import { caseKey, type CorpusCase } from "./corpus.ts";
 import type { ToolResult } from "./types.ts";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 
 const FIXTURES = "/argos/apps/backend/src/screenshot-diff/diff/image/__fixtures__";
 
@@ -96,10 +97,11 @@ export async function runCalibration(): Promise<CalibrationRow[]> {
         `"docker run --rm --network none --entrypoint tar argos-bench -C ${FIXTURES} -cf - ." | tar -C '${raw}' -xf -`,
     );
     const rows: CalibrationRow[] = [];
-    for (const threshold of new Set(ARGOS_CASES.map((c) => c.threshold))) {
+    await inOrder([...new Set(ARGOS_CASES.map((c) => c.threshold))], async (threshold) => {
       const group = ARGOS_CASES.filter((c) => c.threshold === threshold);
       rows.push(...(await runGroup(group, raw, work)));
-    }
+      return true;
+    });
     return rows;
   } finally {
     rmSync(work, { recursive: true, force: true });

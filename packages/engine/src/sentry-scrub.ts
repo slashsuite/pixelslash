@@ -64,12 +64,14 @@ function bareUrl(url: unknown): unknown {
 function scrubRequest(request: unknown): unknown {
   if (request === null || typeof request !== "object") return request;
   const kept: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(request)) {
+  const fields: [string, unknown][] = Object.entries(request);
+  for (const [key, value] of fields) {
     if (key === "url") kept["url"] = bareUrl(value);
     else if (key === "method") kept["method"] = value;
     else if (key === "headers" && value !== null && typeof value === "object") {
+      const headers: [string, unknown][] = Object.entries(value);
       kept["headers"] = Object.fromEntries(
-        Object.entries(value).filter(([name]) => KEEP_HEADERS.has(name.toLowerCase())),
+        headers.filter(([name]) => KEEP_HEADERS.has(name.toLowerCase())),
       );
     }
     // `data` (the body), `cookies`, `query_string` and `env` are dropped, not scrubbed.

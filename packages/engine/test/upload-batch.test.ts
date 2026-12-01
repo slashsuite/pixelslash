@@ -6,6 +6,7 @@ import { uploadSnapshots } from "../src/upload.ts";
 import { MAX_BATCH, sendsOnlyMeta } from "../src/upload-batch.ts";
 import { type Call, askedOf, batchedOf, fakeServer, metaOf } from "./fake-server.ts";
 import { FP, PNG_HEAD, cleanup, entry, gitOpts, repo, snapshotDir } from "./upload-fixtures.ts";
+import { inOrder } from "../src/in-order.ts";
 
 afterAll(cleanup);
 
@@ -57,7 +58,7 @@ function picking(where: "ci" | "server", baseline: Buffer, sha256: string | null
       return Response.json({
         api_version: 1,
         diff_location: where,
-        baselines: keys.map((key) => ({
+        baselines: keys.map((key: unknown) => ({
           key,
           baseline: {
             id: "s0",
@@ -80,7 +81,7 @@ const batches = (calls: Call[]) => calls.filter((c) => c.url.endsWith("/snapshot
 const puts = (calls: Call[]) => calls.filter((c) => c.method === "PUT");
 const images = (calls: Call[]) => calls.filter((c) => c.url.includes("/images/"));
 const fileOf = (c: Call) => (c.body instanceof FormData ? c.body.get("file") : undefined);
-const finalised = (calls: Call[]) => {
+const finalised = (calls: Call[]): unknown => {
   const body = calls.find((c) => c.url.endsWith("/finalize"))?.body;
   return typeof body === "object" && body !== null ? Reflect.get(body, "snapshots") : undefined;
 };
@@ -133,7 +134,7 @@ describe("a baseline with the shot's own bytes", () => {
   }, 60_000);
 
   test("is still fetched when the pick carries no hash, or a hash that differs", async () => {
-    for (const sha of [undefined, null, "0".repeat(64)]) {
+    await inOrder([undefined, null, "0".repeat(64)], async (sha) => {
       const same = png();
       const { dir } = await dirOf(names(2), () => same);
       const server = fakeServer(picking("server", same, sha), { batch: true });
@@ -141,7 +142,8 @@ describe("a baseline with the shot's own bytes", () => {
       await upload();
       // Both shots share one image, so one fetch per shot; none is skipped.
       expect(images(server.calls)).toHaveLength(2);
-    }
+      return true;
+    });
   });
 
   test("a CI project still fetches the baseline and sends its result and mask", async () => {

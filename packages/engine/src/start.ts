@@ -59,7 +59,14 @@ export async function startApp(start: StartCommand): Promise<StopApp> {
     clearTimeout(timer);
   };
   const deadline = Date.now() + start.timeoutMs;
-  while (Date.now() < deadline) {
+  // Probe the URL every POLL_MS until it answers, the command dies or the deadline passes.
+  const poll = async (): Promise<StopApp> => {
+    if (Date.now() >= deadline) {
+      await stop();
+      throw new CaptureError(
+        `${start.readyUrl} not ready within ${start.timeoutMs}ms of the start command`,
+      );
+    }
     const ready = await answers(start.readyUrl);
     // Checked after the probe, not before: a command that died (a taken port)
     // leaves whatever else is on the URL answering, and that is not our app.
@@ -69,9 +76,7 @@ export async function startApp(start: StartCommand): Promise<StopApp> {
       );
     if (ready) return stop;
     await Bun.sleep(POLL_MS);
-  }
-  await stop();
-  throw new CaptureError(
-    `${start.readyUrl} not ready within ${start.timeoutMs}ms of the start command`,
-  );
+    return poll();
+  };
+  return poll();
 }

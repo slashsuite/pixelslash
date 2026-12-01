@@ -1,4 +1,5 @@
 import { UploadError, UsageError } from "./errors.ts";
+import { inOrder } from "./in-order.ts";
 
 /** What the server needs to know about where a build sits in history. */
 export type GitContext = {
@@ -73,11 +74,15 @@ async function branchName(opts: GitOptions): Promise<string> {
 /** The merge-base with the base branch, preferring the remote's copy; null when neither is here. */
 async function mergeBase(opts: GitOptions): Promise<string | null> {
   const { cwd, baseBranch } = opts;
-  for (const ref of [`origin/${baseBranch}`, baseBranch]) {
-    if (!(await git(cwd, ["rev-parse", "--verify", "-q", `${ref}^{commit}`]))) continue;
+  const found: { base?: string } = {};
+  await inOrder([`origin/${baseBranch}`, baseBranch], async (ref) => {
+    if (!(await git(cwd, ["rev-parse", "--verify", "-q", `${ref}^{commit}`]))) return true;
     const base = await git(cwd, ["merge-base", "HEAD", ref]);
-    if (base) return base;
-  }
+    if (!base) return true;
+    found.base = base;
+    return false;
+  });
+  if (found.base) return found.base;
   const doing = opts.command === "check" ? "checking" : "uploading";
   opts.warn(
     `warning: no merge-base with ${baseBranch} (not in this checkout, or a shallow clone); ${doing} without one`,

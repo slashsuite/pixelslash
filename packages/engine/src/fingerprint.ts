@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { inOrder } from "./in-order.ts";
 
 /**
  * What a shot was rendered by. Only shots with equal fingerprints are
@@ -63,11 +64,12 @@ export async function fontSetHash(listFonts: ListFonts = fcList): Promise<string
   const files = await listFonts();
   if (!files) return "unknown";
   const hasher = createHash("sha256");
-  for (const path of [...new Set(files)].toSorted()) {
+  await inOrder([...new Set(files)].toSorted(), async (path) => {
     const bytes = await readFile(path).catch(() => undefined);
-    if (!bytes) continue;
+    if (!bytes) return true;
     hasher.update(`${path}\0`);
     hasher.update(bytes);
-  }
+    return true;
+  });
   return `sha256:${hasher.digest("hex")}`;
 }

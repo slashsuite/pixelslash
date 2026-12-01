@@ -181,7 +181,12 @@ describe("beginEnv dedicated", () => {
     const gate = Promise.withResolvers<void>();
     const f = fake({ holdOn: gate.promise });
     const starting = beginEnv(DEDICATED, f).catch(() => null);
-    while (!f.log.includes("on begins")) await Bun.sleep(1);
+    const begun = async (): Promise<void> => {
+      if (f.log.includes("on begins")) return;
+      await Bun.sleep(1);
+      await begun();
+    };
+    await begun();
     const undoing = f.undo[0]?.();
     await Bun.sleep(5);
     expect(f.log).not.toContain("helper off");

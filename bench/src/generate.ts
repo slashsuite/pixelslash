@@ -22,6 +22,7 @@ import { MOVE_CASES } from "./moves-cases.ts";
 import type { Rect } from "./regions.ts";
 import type { Size } from "./lossy.ts";
 import { say, warn } from "./say.ts";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 
 type GenSet = {
   id: CorpusId | "moves";
@@ -266,14 +267,15 @@ async function main() {
   mkdirSync(corpusDir, { recursive: true });
   if (only.length === 0) pruneStale(set, corpusDir);
   try {
-    for (const def of defs) {
+    await inOrder(defs, async (def) => {
       const base = await render(browsers, set, def, def.base);
       const head = await render(browsers, set, def, def.head);
       const problem = check(def, base, head);
       if (problem) problems.push(problem);
       writeCase(corpusDir, def, base, head);
       say(`${def.label.padEnd(9)} ${def.name}`);
-    }
+      return true;
+    });
   } finally {
     await Promise.all([...browsers.values()].map((b) => b.close()));
   }

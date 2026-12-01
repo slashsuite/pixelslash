@@ -67,13 +67,16 @@ export async function checkCommit(
   { timeoutMs = 120_000, intervalMs = 5_000, log = () => {} }: CheckOptions = {},
 ): Promise<CheckResult> {
   const deadline = Date.now() + timeoutMs;
-  for (;;) {
+  // Every intervalMs until the page is at sha or another wait would pass the deadline.
+  const poll = async (): Promise<CheckResult> => {
     const next = await attempt(pageUrl, sha);
     if (next.kind === "done") return next.result;
     if (Date.now() + intervalMs > deadline) return { ok: false, seen: next.seen };
     log(`${pageUrl}: ${next.seen}, not ${sha}; trying again`);
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
-  }
+    return poll();
+  };
+  return poll();
 }
 
 if (import.meta.main) {

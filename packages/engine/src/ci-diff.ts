@@ -9,6 +9,7 @@ import {
 } from "./diff.ts";
 import type { MaskRect } from "./config-areas.ts";
 import type { SnapshotEntry } from "./snapshot.ts";
+import { inOrder } from "./in-order.ts";
 
 /**
  * The CLI's half of a project that diffs in CI (ob 1727). The server picks each shot's baseline
@@ -116,8 +117,10 @@ export function measureShotWith(by: Measure) {
     const named = [pick.baseline, pick.accepted].filter((p): p is PickedShot => p !== null);
     const distinct = named.filter((p, i) => named.findIndex((q) => q.id === p.id) === i);
     const results: CiResult[] = [];
-    for (const picked of distinct)
+    await inOrder(distinct, async (picked) => {
       results.push(await measure(shot, png, { picked, main: await fetchPng(picked) }, by));
+      return true;
+    });
     return results;
   };
 }

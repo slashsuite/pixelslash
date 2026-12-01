@@ -14,6 +14,7 @@ import type {
   SnapshotResult,
 } from "./snapshot.ts";
 import { elapsed, type ShotTiming } from "./timings.ts";
+import { inOrder } from "./in-order.ts";
 
 /**
  * The most shots `captureInto` takes at once when the config does not say (PS-195, PS-436). Most of
@@ -60,19 +61,20 @@ async function mapLimit<T, R>(
   const results: R[] = Array.from({ length: items.length });
   const queue = items.map((item, i) => ({ item, i }));
   const aside: { item: T; i: number }[] = [];
-  const worker = async () => {
-    for (let next = queue.shift(); next; next = queue.shift()) {
-      try {
-        results[next.i] = await fn(next.item);
-      } catch (e) {
-        if (e instanceof CaptureTimeout) {
-          aside.push(next);
-          continue;
-        }
+  // Takes the next item off the shared queue until it is empty.
+  const worker = async (): Promise<void> => {
+    const next = queue.shift();
+    if (!next) return;
+    try {
+      results[next.i] = await fn(next.item);
+    } catch (e) {
+      if (!(e instanceof CaptureTimeout)) {
         queue.length = 0;
         throw e;
       }
+      aside.push(next);
     }
+    return worker();
   };
   const done = await Promise.allSettled(
     Array.from({ length: Math.min(limit, items.length) }, worker),
@@ -82,14 +84,15 @@ async function mapLimit<T, R>(
   const solo = aside.toSorted((a, b) => a.i - b.i);
   if (solo.length > 0) announce(solo.map((a) => a.item));
   const again: CaptureError[] = [];
-  for (const { item, i } of solo) {
+  await inOrder(solo, async ({ item, i }) => {
     try {
       results[i] = await fn(item);
     } catch (e) {
       if (!(e instanceof CaptureError)) throw e;
       again.push(e);
     }
-  }
+    return true;
+  });
   const [only] = again;
   if (again.length === 1 && only)
     throw only instanceof CaptureTimeout

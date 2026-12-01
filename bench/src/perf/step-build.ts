@@ -59,7 +59,9 @@ function tail(path: string): string {
 
 async function waitUp(url: string, proc: Proc, log: string): Promise<void> {
   const deadline = Date.now() + 120_000;
-  while (Date.now() < deadline) {
+  // Every 150 ms until the URL answers, the process exits or the deadline passes.
+  const poll = async (): Promise<void> => {
+    if (Date.now() >= deadline) throw new Error(`${url} did not come up in 120 s\n${tail(log)}`);
     if (proc.exitCode !== null) throw new Error(`${url}: its process exited\n${tail(log)}`);
     try {
       if ((await fetch(url)).ok) return;
@@ -67,8 +69,9 @@ async function waitUp(url: string, proc: Proc, log: string): Promise<void> {
       // not listening yet
     }
     await Bun.sleep(150);
-  }
-  throw new Error(`${url} did not come up in 120 s\n${tail(log)}`);
+    return poll();
+  };
+  await poll();
 }
 
 async function stop(proc: Proc): Promise<void> {
@@ -217,7 +220,8 @@ async function uploadBuild(
     throw new Error(`open build: HTTP ${opened.status} ${await opened.text()}`);
   const { id } = await jsonObject(opened);
   if (typeof id !== "string") throw new Error("open build: the reply has no id");
-  for (let i = 0; i < BUILD_SHOTS; i += 1) {
+  const putFrom = async (i: number): Promise<void> => {
+    if (i >= BUILD_SHOTS) return;
     const put = await fetch(`${api}/${id}/snapshots`, {
       method: "PUT",
       headers,
@@ -225,7 +229,9 @@ async function uploadBuild(
     });
     if (put.status !== 200)
       throw new Error(`put shot ${i}: HTTP ${put.status} ${await put.text()}`);
-  }
+    return putFrom(i + 1);
+  };
+  await putFrom(0);
   const done = await fetch(`${api}/${id}/finalize`, {
     method: "POST",
     headers: { ...headers, "content-type": "application/json" },
@@ -255,7 +261,8 @@ export async function timeServerBuild(
       { dir: fixtures, file: mainFile },
     );
     const samples: number[] = [];
-    for (let i = 0; i < WARMUP + ITERATIONS; i += 1) {
+    const sample = async (i: number): Promise<number[]> => {
+      if (i >= WARMUP + ITERATIONS) return samples;
       const build = {
         branch: `work-${i}`,
         commitSha: String(i + 1).padStart(40, "b"),
@@ -265,8 +272,9 @@ export async function timeServerBuild(
       const started = performance.now();
       await uploadBuild(auth, build, { dir: fixtures, file: branchFile });
       if (i >= WARMUP) samples.push(performance.now() - started);
-    }
-    return samples;
+      return sample(i + 1);
+    };
+    return await sample(0);
   } finally {
     await servers.stop();
   }

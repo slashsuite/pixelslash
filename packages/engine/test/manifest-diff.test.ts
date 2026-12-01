@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readManifest } from "../src/manifest.ts";
+import { inOrder } from "../src/in-order.ts";
 
 const dirs: string[] = [];
 afterAll(() => Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true }))));
@@ -29,9 +30,10 @@ function entry(name: string, extra: object = {}) {
 async function manifestDir(snapshots: object[]): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "pixelslash-mdiff-"));
   dirs.push(dir);
-  for (const s of snapshots) {
+  await inOrder(snapshots, async (s) => {
     if ("file" in s && typeof s.file === "string") await Bun.write(join(dir, s.file), PNG_HEAD);
-  }
+    return true;
+  });
   await Bun.write(join(dir, "manifest.json"), JSON.stringify({ version: 1, snapshots }));
   return dir;
 }

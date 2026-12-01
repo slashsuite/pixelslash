@@ -15,6 +15,7 @@ import {
 } from "../src/diff-pool.ts";
 import { UsageError } from "../src/errors.ts";
 import { timingsTable } from "../src/report-timings.ts";
+import { inOrder } from "../src/in-order.ts";
 
 /** `PIXELSLASH_DIFF_CORES`: how many local comparisons run at once, in a pool of Bun workers. */
 
@@ -66,13 +67,14 @@ async function pairDirs(count: number): Promise<{ main: string; branch: string }
   const main = await tmp("pixelslash-pool-main-");
   const branch = await tmp("pixelslash-pool-branch-");
   const names = Array.from({ length: count }, (_, i) => `shot-${i}`);
-  for (const [i, name] of names.entries()) {
+  await inOrder(names, async (name, i) => {
     await Bun.write(join(main, `${name}.png`), png(-1));
     let side = png(i % 18);
     if (i % 5 === 0) side = png(-1);
     if (i % 7 === 3) side = png(-1).subarray(0, 40);
     await Bun.write(join(branch, `${name}.png`), side);
-  }
+    return true;
+  });
   await Bun.write(join(main, "gone.png"), png(-1));
   await Bun.write(join(branch, "new.png"), png(2));
   await writeManifest(main, [...names, "gone"]);
@@ -83,12 +85,13 @@ async function pairDirs(count: number): Promise<{ main: string; branch: string }
 /** Every file under `dir`, by path, with `index.html`'s timings table (wall-clock time) taken out. */
 async function filesOf(dir: string, result: SnapshotCompareResult): Promise<Map<string, string>> {
   const files = new Map<string, string>();
-  for (const rel of (await readdir(dir, { recursive: true })).toSorted()) {
+  await inOrder((await readdir(dir, { recursive: true })).toSorted(), async (rel) => {
     const file = Bun.file(join(dir, rel));
-    if (!(await file.exists())) continue;
+    if (!(await file.exists())) return true;
     const bytes = Buffer.from(await file.arrayBuffer()).toString("base64");
     files.set(rel, bytes);
-  }
+    return true;
+  });
   const index = await Bun.file(result.indexPath).text();
   files.set("index.html", index.replace(`${timingsTable(result.timings)}\n`, ""));
   return files;
@@ -122,7 +125,7 @@ function countingWorkers(fail?: (req: DiffRequest) => boolean, dieIdle = false) 
     seen.spawned++;
     let dead = false;
     const listeners: {
-      message?: (e: MessageEvent<DiffReply>) => void;
+      message?: (e: { data: DiffReply }) => void;
       error?: (e: ErrorEvent) => void;
     } = {};
     const w: WorkerLike = {
@@ -140,7 +143,7 @@ function countingWorkers(fail?: (req: DiffRequest) => boolean, dieIdle = false) 
             listeners.error?.(new ErrorEvent("error", { message: "worker died" }));
             return;
           }
-          listeners.message?.(new MessageEvent("message", { data: reply(req) }));
+          listeners.message?.({ data: reply(req) });
           // A worker that answers and then dies while idle.
           if (dieIdle) listeners.error?.(new ErrorEvent("error", { message: "died idle" }));
         }, 2);

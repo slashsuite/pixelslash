@@ -151,9 +151,13 @@ export function checkWorkflow(name: string, text: string): string[] {
 if (import.meta.main) {
   const files = Bun.argv.slice(2);
   const failures: string[] = [];
-  for (const f of files) {
+  const readFrom = async (at: number): Promise<void> => {
+    const f = files[at];
+    if (f === undefined) return;
     failures.push(...checkWorkflow(basename(f), await Bun.file(f).text()));
-  }
+    return readFrom(at + 1);
+  };
+  await readFrom(0);
   for (const line of failures) console.log(`FAIL ${line}`);
   console.log(`${files.length} workflow(s) read, ${failures.length} failure(s)`);
   process.exit(failures.length ? 1 : 0);

@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { parseImplOutput } from "../src/impl/contract.ts";
 import { runImplCorpus } from "../src/impl/corpus.ts";
 import { describeFailure, invokeImpl, splitCommand } from "../src/impl/invoke.ts";
@@ -187,7 +188,8 @@ describe("ts-diff --decode (ob 1932)", () => {
     const cases = [...loadCorpus("main"), ...loadCorpus("holdout")];
     expect(cases.length).toBeGreaterThan(100);
     const mismatches: string[] = [];
-    for (let i = 0; i < cases.length; i += 8) {
+    const batch = async (i: number): Promise<void> => {
+      if (i >= cases.length) return;
       await Promise.all(
         cases.slice(i, i + 8).map(async (c) => {
           const [b, h] = [join(c.dir, "base.png"), join(c.dir, "head.png")];
@@ -199,7 +201,9 @@ describe("ts-diff --decode (ob 1932)", () => {
           else if (stripped(seq) !== stripped(par)) mismatches.push(`${c.corpus}/${c.name}`);
         }),
       );
-    }
+      await batch(i + 8);
+    };
+    await batch(0);
     expect(mismatches).toEqual([]);
   }, 180_000);
 
@@ -228,17 +232,14 @@ describe("ts-diff --decode (ob 1932)", () => {
   // PS-211: the pngjs and napi-image engines and their overlay encoders are gone, so the switches
   // that picked them are usage errors, not silently ignored.
   test("--decoder and --overlay are usage errors, since the JS engine has neither", async () => {
-    for (const extra of [
-      ["--decoder", "pngjs"],
-      ["--overlay", "pngjs"],
-      ["--engine", "pngjs"],
-    ]) {
+    await inOrder(["--decoder", "--overlay", "--engine"], async (flag) => {
       const proc = Bun.spawn(
-        [...TS_DIFF.split(" "), ...extra, "diff", "a.png", "b.png", "--json"],
+        [...TS_DIFF.split(" "), flag, "pngjs", "diff", "a.png", "b.png", "--json"],
         { stdout: "pipe", stderr: "pipe" },
       );
       expect(await proc.exited).toBe(2);
-    }
+      return true;
+    });
   });
 
   test("a bad --decode is a usage error", async () => {

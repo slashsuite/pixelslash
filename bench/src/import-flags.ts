@@ -20,6 +20,7 @@ import { join, resolve } from "node:path";
 import { BENCH_DIR, isRecord } from "./corpus.ts";
 import type { Rect } from "./regions.ts";
 import { say, warn } from "./say.ts";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 
 const USAGE =
   "usage: bun run bench:import-flags [--server URL] [--project ID|NAME] [--to DIR] [<flag-id>...]";
@@ -109,20 +110,23 @@ async function projectIds(api: Api, wanted: string | undefined): Promise<string[
 /** Every flag of the projects, newest first, following `next_cursor`. */
 export async function listFlags(api: Api, project?: string): Promise<Flag[]> {
   const flags: Flag[] = [];
-  for (const id of await projectIds(api, project)) {
-    let cursor: string | null = null;
-    do {
-      const query: string = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
-      const body = await call(
-        api,
-        "GET",
-        `/api/v1/projects/${encodeURIComponent(id)}/detection-flags?limit=100${query}`,
-      );
-      const page = Array.isArray(body.detection_flags) ? body.detection_flags : [];
-      flags.push(...page.map(parseFlag));
-      cursor = textOrNull(body.next_cursor);
-    } while (cursor);
-  }
+  // One page of a project's flags, then the next while the reply names a cursor.
+  const pageFrom = async (id: string, cursor: string | null): Promise<void> => {
+    const query: string = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
+    const body = await call(
+      api,
+      "GET",
+      `/api/v1/projects/${encodeURIComponent(id)}/detection-flags?limit=100${query}`,
+    );
+    const page = Array.isArray(body.detection_flags) ? body.detection_flags : [];
+    flags.push(...page.map(parseFlag));
+    const next = textOrNull(body.next_cursor);
+    if (next) await pageFrom(id, next);
+  };
+  await inOrder(await projectIds(api, project), async (id) => {
+    await pageFrom(id, null);
+    return true;
+  });
   return flags;
 }
 
@@ -316,7 +320,7 @@ export async function run(argv: string[], env: NodeJS.ProcessEnv, fetch: FetchLi
     return 0;
   }
   let failed = 0;
-  for (const id of args.ids) {
+  await inOrder(args.ids, async (id) => {
     const flag = flags.find((f) => f.id === id);
     try {
       if (!flag) throw new Error(`flag ${id}: not found in the projects this token sees`);
@@ -325,7 +329,8 @@ export async function run(argv: string[], env: NodeJS.ProcessEnv, fetch: FetchLi
       failed++;
       warn(e instanceof Error ? e.message : String(e));
     }
-  }
+    return true;
+  });
   say(
     `${args.ids.length - failed} of ${args.ids.length} imported and marked exported; move a case into bench/corpus*/ to have bench:check guard it (bench/README.md)`,
   );

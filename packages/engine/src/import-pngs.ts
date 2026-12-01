@@ -7,6 +7,7 @@ import { readPngSize } from "./identical.ts";
 import { METRICS_SUFFIX } from "./metrics-entry.ts";
 import { checkMetrics } from "./metrics-file.ts";
 import { DEVICE_LABEL, expectedPixels, type NativePlatform } from "./native.ts";
+import { inOrder } from "./in-order.ts";
 
 export type ImportOptions = {
   /** A dir of PNGs, any depth. Each PNG's path under it, without `.png`, is the shot's name. */
@@ -165,8 +166,10 @@ async function checkMetricsFiles(dir: string, files: string[], metricsFiles: str
   for (const m of metricsFiles)
     if (!beside.has(m))
       throw new UsageError(`${m} has no ${m.slice(0, -METRICS_SUFFIX.length)}.png beside it`);
-  for (const m of metricsFiles)
+  await inOrder(metricsFiles, async (m) => {
     checkMetrics(m, new Uint8Array(await Bun.file(join(dir, m)).arrayBuffer()));
+    return true;
+  });
 }
 
 /** The entry with its `<name>.metrics.json` beside the PNG, when there is one. */
@@ -177,12 +180,13 @@ function withMetrics(entry: SnapshotEntry, metricsFiles: string[]): SnapshotEntr
 
 /** The PNGs, and each one's metrics file, copied into the shot dir. */
 async function copyShots(dir: string, out: string, snapshots: SnapshotEntry[]) {
-  for (const e of snapshots) {
-    for (const f of e.metrics ? [e.file, e.metrics] : [e.file]) {
+  await inOrder(snapshots, (e) =>
+    inOrder(e.metrics ? [e.file, e.metrics] : [e.file], async (f) => {
       await mkdir(dirname(join(out, f)), { recursive: true });
       await copyFile(join(dir, f), join(out, f));
-    }
-  }
+      return true;
+    }),
+  );
 }
 
 /**
@@ -201,21 +205,23 @@ export async function importPngs(options: ImportOptions): Promise<ImportResult> 
   const native = checkNative(options);
   const notes: string[] = [];
   const snapshots: SnapshotEntry[] = [];
-  for (const f of files) {
+  await inOrder(files, async (f) => {
     const viewport = native
       ? await nativeViewport(dir, f, native, notes)
       : (options.viewport ?? WEB_DEFAULT_VIEWPORT);
     const entry = entryFor(f, options, viewport);
     snapshots.push(withMetrics(entry, metricsFiles));
-  }
+    return true;
+  });
   const seen = new Set<string>();
-  for (const e of snapshots) {
+  await inOrder(snapshots, async (e) => {
     if (e.name === "") throw new UsageError(`${e.file} has no name before .png`);
     await checkPng(dir, e);
     const id = identity(e);
     if (seen.has(id)) throw new UsageError(`two PNGs are named ${e.name} (${e.file})`);
     seen.add(id);
-  }
+    return true;
+  });
   await copyShots(dir, out, snapshots);
   const manifest: SnapshotManifest = { version: 1, snapshots };
   const manifestPath = join(out, "manifest.json");

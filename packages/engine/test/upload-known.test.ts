@@ -50,8 +50,8 @@ describe("uploading the same directory twice", () => {
       "home",
       "pricing",
     ]);
-    for (const m of metas)
-      expect(m).toMatchObject({ sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    const sha256: unknown = expect.stringMatching(/^[0-9a-f]{64}$/);
+    for (const m of metas) expect(m).toMatchObject({ sha256 });
     // The same hash is asked once however many shots share the image.
     expect(
       askedOf(

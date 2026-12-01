@@ -13,6 +13,9 @@ tasks:
       runFromWorkspaceRoot: true
   lint:
     script: "oxlint --type-aware --deny-warnings packages/playwright && bun scripts/check-slop.ts packages/playwright"
+    # boxes.mjs and unmatched-child.mjs import the built bundle: the type-aware rules read its types.
+    deps:
+      - "~:build"
     options:
       runFromWorkspaceRoot: true
   test:

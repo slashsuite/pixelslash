@@ -5,6 +5,7 @@ import { type FlakeCheck, type FlakeRecord, checkFlake } from "./flake.ts";
 import { renderFlakeReport } from "./flake-report.ts";
 import { identity } from "./manifest.ts";
 import type { Shoot, SnapshotEntry } from "./snapshot.ts";
+import { inOrder } from "./in-order.ts";
 
 /**
  * Where a flaky shot's later runs are saved in the shot dir. `@` is outside the route and
@@ -40,17 +41,19 @@ export async function clearFlakeOutput(dir: string): Promise<void> {
 /** A flaky shot's re-captures as `@flake/<file>.run<N>.png` in the dir, for the local report. */
 async function saveRuns(dir: string, rechecked: Rechecked[]): Promise<FlakyShot[]> {
   const flaky: FlakyShot[] = [];
-  for (const { e, flake } of rechecked) {
-    if (!flake.flaky) continue;
+  await inOrder(rechecked, async ({ e, flake }) => {
+    if (!flake.flaky) return true;
     const files: string[] = [];
-    for (const r of flake.retries) {
+    await inOrder(flake.retries, async (r) => {
       const file = `${FLAKE_DIR}/${e.file.replace(/\.png$/i, "")}.run${r.run}.png`;
       await mkdir(dirname(join(dir, file)), { recursive: true });
       await Bun.write(join(dir, file), r.png);
       files.push(file);
-    }
+      return true;
+    });
     flaky.push({ entry: e, record: flake.record, files });
-  }
+    return true;
+  });
   return flaky;
 }
 

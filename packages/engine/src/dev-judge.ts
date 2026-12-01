@@ -1,6 +1,7 @@
 import type { DevIteration, DevJudge, JudgeNote } from "./dev-store.ts";
 import { saveIteration } from "./dev-store.ts";
 import { type SpawnProc, bunSpawn, judgePage, pngNames, resolveJudge } from "./judge.ts";
+import { inOrder } from "./in-order.ts";
 
 /**
  * `pixelslash dev --judge` (ob 1740): the design-system judge over an iteration's shots, after its
@@ -15,11 +16,12 @@ async function judgeShots(it: DevIteration, dsDir: string, deps: DevJudgeDeps): 
   const components = await pngNames(dsDir);
   const spawn = deps.spawn ?? bunSpawn;
   const notes: JudgeNote[] = [];
-  for (const shot of it.shots) {
-    if (!shot.files.shot) continue;
+  await inOrder(it.shots, async (shot) => {
+    if (!shot.files.shot) return true;
     const hits = await judgePage(shot.files.shot, { dsDir, components, spawn, kind });
     for (const v of hits) notes.push({ name: shot.name, shot: shot.shot, ...v });
-  }
+    return true;
+  });
   return { status: "done", notes };
 }
 

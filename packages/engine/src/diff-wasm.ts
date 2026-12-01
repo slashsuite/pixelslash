@@ -372,7 +372,8 @@ export async function wasmDiffBanded(
 ): Promise<PixelDiff & { overlay: Buffer }> {
   const own = idle.pop() ?? instantiate(diffModule());
   const steps = run(own, pair, { bandTileRows: BAND_TILE_ROWS, ...options });
-  for (;;) {
+  // One band per step, with a pause between them until the run is done.
+  const drive = async (): Promise<PixelDiff & { overlay: Buffer }> => {
     // An error leaves the instance out of the pool, so the next diff starts on a fresh one.
     const step = steps.next();
     if (step.done) {
@@ -381,5 +382,7 @@ export async function wasmDiffBanded(
       return step.value;
     }
     await pause();
-  }
+    return drive();
+  };
+  return drive();
 }

@@ -67,12 +67,28 @@ async function answer(call: Call, held: Set<string>, batch: boolean): Promise<Re
   return Response.json({ id: "x" });
 }
 
+type Meta = {
+  name: string;
+  sha256?: string;
+  ignore?: unknown;
+  ci?: { engineVersion: string; results: unknown[] };
+};
+
+/** A shot's meta as the uploader sends it: a name, and a hash when it has one. */
+const isMeta = (m: unknown): m is Meta =>
+  typeof m === "object" &&
+  m !== null &&
+  typeof Reflect.get(m, "name") === "string" &&
+  ["string", "undefined"].includes(typeof Reflect.get(m, "sha256"));
+
 /** The metas a batch call carried. */
-export function batchedOf(call: Call | undefined): { name: string; sha256?: string }[] {
+export function batchedOf(call: Call | undefined): Meta[] {
   const body = call?.body;
-  const sent =
+  const sent: unknown =
     typeof body === "object" && body !== null && "snapshots" in body ? body.snapshots : [];
-  return Array.isArray(sent) ? sent : [];
+  if (!Array.isArray(sent)) return [];
+  if (!sent.every(isMeta)) throw new Error("a batch entry is not a shot's meta");
+  return sent;
 }
 
 export function fakeServer(
@@ -97,13 +113,10 @@ export function fakeServer(
   return { calls, fetch };
 }
 
-export function metaOf(body: unknown): {
-  name: string;
-  sha256?: string;
-  ignore?: unknown;
-  ci?: { engineVersion: string; results: unknown[] };
-} {
+export function metaOf(body: unknown): Meta {
   const meta = body instanceof FormData ? body.get("meta") : null;
   if (typeof meta !== "string") throw new Error("request has no meta field");
-  return JSON.parse(meta);
+  const parsed: unknown = JSON.parse(meta);
+  if (!isMeta(parsed)) throw new Error("the meta field is not a shot's meta");
+  return parsed;
 }

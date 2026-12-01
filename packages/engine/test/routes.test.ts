@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compareRoutes, type ProcLike, type SpawnProc } from "../src/index.ts";
+import { inOrder } from "../src/in-order.ts";
 
 const FIXTURES = new URL("../../../fixtures/ds/", import.meta.url).pathname;
 const temps: string[] = [];
@@ -31,10 +32,11 @@ const answerOk: SpawnProc = () => proc("OK");
 async function twoRoutes() {
   const dir = await mkdtemp(join(tmpdir(), "ps-routes-"));
   temps.push(dir);
-  for (const name of ["index", "pricing"]) {
+  await inOrder(["index", "pricing"], async (name) => {
     await Bun.write(join(dir, "live", `${name}.png`), Bun.file(join(FIXTURES, "button.png")));
     await Bun.write(join(dir, "local", `${name}.png`), Bun.file(join(FIXTURES, "card.png")));
-  }
+    return true;
+  });
   return compareRoutes(
     {
       live: undefined,

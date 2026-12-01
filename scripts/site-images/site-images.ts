@@ -42,21 +42,35 @@ async function pngChange(committed: string, fresh: string): Promise<string | und
   }
 }
 
+/** `step` on each item, one after another. */
+async function inTurn<T>(items: Iterable<T>, step: (item: T) => Promise<void>): Promise<void> {
+  const it = items[Symbol.iterator]();
+  const next = async (): Promise<void> => {
+    const got = it.next();
+    if (got.done) return;
+    await step(got.value);
+    return next();
+  };
+  await next();
+}
+
 const fresh = await mkdtemp(join(tmpdir(), "ps-site-images-"));
 const changed: { file: string; why: string }[] = [];
 try {
   await generate("hero.ts", fresh);
   await generate("report.ts", fresh);
-  for (const file of PNGS) {
+  await inTurn(PNGS, async (file) => {
     const why = await pngChange(join(site, file), join(fresh, file));
     if (why) changed.push({ file, why });
-  }
-  for (const file of JSONS) {
+  });
+  await inTurn(JSONS, async (file) => {
     const now = await readFile(join(site, file), "utf8").catch(() => undefined);
     if (now !== (await readFile(join(fresh, file), "utf8")))
       changed.push({ file, why: now === undefined ? "new file" : "content changed" });
-  }
-  for (const { file } of changed) await cp(join(fresh, file), join(site, file));
+  });
+  await inTurn(changed, async ({ file }) => {
+    await cp(join(fresh, file), join(site, file));
+  });
 } finally {
   await rm(fresh, { recursive: true, force: true });
 }
