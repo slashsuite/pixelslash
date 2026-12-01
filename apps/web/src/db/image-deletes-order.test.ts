@@ -1,10 +1,10 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
-import { context, rows } from "#/diff/test-builds";
+import { context, onlyShot, rows } from "#/diff/test-builds";
 import { sha256Bytes } from "#/lib/crypto";
 import { ImageUnknownError } from "./builds";
 import { putHeldSnapshots } from "./held-snapshots";
-import { planOrphans } from "./orphans";
+import { applyOrphans, planOrphans } from "./orphans";
 import { builds } from "./schema";
 import {
   NOW,
@@ -24,8 +24,30 @@ import {
  * Each side writes before it reads: the sweep marks before it reads the rows again, and an upload
  * writes its row before it reads the marks. These put the sweep's mark and re-read between an
  * upload's check of the stored image and its row write, so an upload that read the marks before its
- * row would find none and lose its image.
+ * row would find none and lose its image. The first writes an upload's row between the sweep's mark
+ * and its re-read, so a sweep that read the rows before marking would delete an image a row names.
  */
+
+describe("the sweep reads the rows after its mark", () => {
+  test("a row an upload writes after the sweep's mark keeps its image", async () => {
+    const ctx = await context();
+    const png = pngOf(2);
+    const { build: old, row } = await stored(ctx, png);
+    await ctx.db.delete(builds).where(eq(builds.id, old.id));
+    const plan = await planOrphans(ctx.db, storeFor(ctx), { now: NOW });
+    expect(plan.orphans.map((o) => o.key)).toEqual([row.imageKey]);
+    const build = await opened(ctx, 5);
+    // The upload sees the mark and waits it out at once; its row is written before the re-read.
+    const result = await applyOrphans(ctx.db, storeFor(ctx), plan, {
+      afterMark: async () => {
+        await send(ctx, build, png, { hooks: { sleep: async () => {} } });
+      },
+    });
+    expect(result.blobsDeleted).toBe(0);
+    expect((await onlyShot(ctx, build)).imageKey).toBe(row.imageKey);
+    expect(images(ctx)).toContain(row.imageKey);
+  });
+});
 
 describe("an upload reads the marks after its row", () => {
   test("a shot sent with bytes the org holds waits for a sweep that marked just before its row", async () => {

@@ -115,6 +115,8 @@ export async function planOrphans(
 
 /** Seams for tests only: production passes none. */
 export type ApplyHooks = {
+  /** Runs after the keys are marked and before the rows are read again. */
+  afterMark?: (orgId: string, keys: string[]) => Promise<void>;
   /** Runs after the rows are read again and before the delete. */
   afterReread?: (orgId: string, keys: string[]) => Promise<void>;
 };
@@ -139,6 +141,7 @@ export async function applyOrphans(
       const keys = blobs.map((b) => b.key);
       await markDeleting(db, orgId, keys, new Date());
       try {
+        await hooks.afterMark?.(orgId, keys);
         const named = await stillNamed(db, orgId, keys);
         await hooks.afterReread?.(orgId, keys);
         const going = blobs.filter((b) => !named.has(b.key));
