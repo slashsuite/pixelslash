@@ -163,5 +163,5 @@ Each manifest records what rendered its shots:
 ## Next
 
 - A complete project, with a test that runs on plain Node: [`examples/playwright-node`](../../examples/playwright-node/README.md).
-- Everything `snapshot` takes: [Snapshots from your own Playwright tests](../cli.md#snapshots-from-your-own-playwright-tests).
+- Everything `snapshot` takes: [Capture from Playwright tests](../cli.md#snapshots-from-your-own-playwright-tests).
 - Run it on every pull request: [Run it in CI](../ci/github-actions.md).
