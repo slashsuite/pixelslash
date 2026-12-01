@@ -3,6 +3,8 @@ import {
   Button,
   Caption,
   Cluster,
+  Icon,
+  type IconName,
   Input,
   Pill,
   type PillTone,
@@ -27,9 +29,25 @@ export function StatusBadge({ status }: { status: string }) {
     processing: "info",
     uploading: "neutral",
   };
+  const icon: Record<string, IconName> = {
+    changes: "diff",
+    passed: "check",
+    failed: "close",
+    errored: "alert",
+    processing: "speed",
+    uploading: "capture",
+  };
+  const name = icon[status];
   return (
-    <Pill dot tone={tone[status] ?? "neutral"} data-testid="build-status">
-      {status}
+    <Pill dot={!name} tone={tone[status] ?? "neutral"} data-testid="build-status">
+      {name ? (
+        <span className="inline-flex items-center gap-1">
+          <Icon name={name} size="sm" />
+          {status}
+        </span>
+      ) : (
+        status
+      )}
     </Pill>
   );
 }

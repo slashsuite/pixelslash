@@ -92,20 +92,11 @@ type BarActions = {
   onHelp: () => void;
 };
 
-/** Walk, decide, and the key list: each button shows the key that does the same. */
-function Actions({
-  actions,
-  canDecide,
-  why,
-}: {
-  actions: BarActions;
-  canDecide: boolean;
-  why: string | undefined;
-}) {
+/** Previous and next shot, each with the key that does the same. */
+function Walk({ onPrevious, onNext }: Pick<BarActions, "onPrevious" | "onNext">) {
   const hydrated = useHydrated();
-  const { onPrevious, onNext } = actions;
   return (
-    <ButtonGroup>
+    <>
       <Button
         variant="outline"
         size="sm"
@@ -126,6 +117,24 @@ function Actions({
       >
         › <KeyHint>j</KeyHint>
       </Button>
+    </>
+  );
+}
+
+/** Walk, decide, and the key list: each button shows the key that does the same. */
+export function Actions({
+  actions,
+  canDecide,
+  why,
+}: {
+  actions: BarActions;
+  canDecide: boolean;
+  why: string | undefined;
+}) {
+  const hydrated = useHydrated();
+  return (
+    <ButtonGroup>
+      <Walk onPrevious={actions.onPrevious} onNext={actions.onNext} />
       <Button
         variant="outline"
         size="sm"
@@ -133,6 +142,7 @@ function Actions({
         pressed={actions.flagOpen}
         disabled={!hydrated}
         title="Missed change or false positive: tell PixelSlash the diff got this shot wrong"
+        icon="alert"
         onClick={actions.onFlag}
       >
         Flag detection
@@ -144,6 +154,7 @@ function Actions({
         aria-keyshortcuts="r"
         disabled={!hydrated || !canDecide}
         title={why}
+        icon="close"
         onClick={actions.onReject}
       >
         Reject <KeyHint>r</KeyHint>
@@ -154,6 +165,7 @@ function Actions({
         aria-keyshortcuts="a"
         disabled={!hydrated || !canDecide}
         title={why}
+        icon="check"
         onClick={actions.onAccept}
       >
         Accept <KeyHint>a</KeyHint>
