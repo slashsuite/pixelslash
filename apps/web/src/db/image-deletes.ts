@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import { chunk } from "./chunks";
 import type { Db } from "./db";
@@ -65,10 +66,14 @@ async function waitForSweep(
 ): Promise<void> {
   const sleep = hooks.sleep ?? realSleep;
   const now = hooks.now ?? Date.now;
-  for (let waited = 0; waited < SWEEP_WAIT_MS; waited += POLL_MS) {
+  /** One poll, `waited` ms in: sleep, then stop once the mark is gone or the wait is spent. */
+  const poll = async (waited: number): Promise<void> => {
+    if (waited >= SWEEP_WAIT_MS) return;
     await sleep(POLL_MS);
     if (!(await deletingOf(db, projectId, [imageKey], now())).has(imageKey)) return;
-  }
+    await poll(waited + POLL_MS);
+  };
+  await poll(0);
 }
 
 /** A mark older than this is a sweep that died between its mark and its clear: uploads ignore it. */
@@ -76,7 +81,7 @@ const DELETING_FRESH_MS = 60 * 60 * 1000;
 
 /** Mark `keys` of `orgId` as about to be deleted; a mark left by an older sweep is moved to `at`. */
 export async function markDeleting(db: Db, orgId: string, keys: string[], at: Date): Promise<void> {
-  for (const part of chunk(keys, 0, 3)) {
+  await inOrder(chunk(keys, 0, 3), async (part) => {
     await db
       .insert(imageDeletes)
       .values(part.map((key) => ({ orgId, key, at })))
@@ -84,15 +89,18 @@ export async function markDeleting(db: Db, orgId: string, keys: string[], at: Da
         target: [imageDeletes.orgId, imageDeletes.key],
         set: { at: sql.raw(`excluded."at"`) },
       });
-  }
+    return true;
+  });
 }
 
 /** Remove the marks on `keys` of `orgId`, deleted or kept. */
 export async function clearDeleting(db: Db, orgId: string, keys: string[]): Promise<void> {
-  for (const part of chunk(keys, 1))
+  await inOrder(chunk(keys, 1), async (part) => {
     await db
       .delete(imageDeletes)
       .where(and(eq(imageDeletes.orgId, orgId), inArray(imageDeletes.key, part)));
+    return true;
+  });
 }
 
 /** Which of `keys`, in the org of `projectId`, a sweep has marked within `DELETING_FRESH_MS` of `now`. */
@@ -104,7 +112,7 @@ async function deletingOf(
 ): Promise<Set<string>> {
   const found = new Set<string>();
   // The project and the cut-off are bound beside the keys.
-  for (const part of chunk(keys, 2)) {
+  await inOrder(chunk(keys, 2), async (part) => {
     const rows = await db
       .select({ key: imageDeletes.key })
       .from(imageDeletes)
@@ -117,7 +125,8 @@ async function deletingOf(
         ),
       );
     for (const row of rows) found.add(row.key);
-  }
+    return true;
+  });
   return found;
 }
 

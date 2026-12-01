@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { redirect } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { branchView } from "#/db/branch-view";
@@ -29,10 +30,11 @@ export const getBranchPage = createServerFn()
     const view = await or404(branchView(db, project.id, data.branch));
     const secret = imageSigningSecret();
     const thumbs: Record<string, string> = {};
-    for (const shot of view.snapshots) {
-      if (!shown(shot.diffStatus) && !shown(shot.mainDiffStatus)) continue;
+    await inOrder(view.snapshots, async (shot) => {
+      if (!shown(shot.diffStatus) && !shown(shot.mainDiffStatus)) return true;
       thumbs[shot.id] = await signedImagePath(`orgs/${project.orgId}/${shot.imageKey}`, secret);
-    }
+      return true;
+    });
     const firstBuild = await isFirstBuild(db, view.build);
     const metrics = branchMetrics(await branchWindow(db, project.id, data.branch));
     return { org, project, ...view, thumbs, firstBuild, metrics };

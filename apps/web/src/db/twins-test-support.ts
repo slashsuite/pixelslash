@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import type { Db } from "./db";
 import { type BuildStatus, builds, snapshots } from "./schema";
 import { seededStore } from "#/test/store";
@@ -92,8 +93,10 @@ export async function world() {
       status: extra.status ?? "passed",
       createdAt,
     });
-    for (const s of shots)
+    await inOrder(shots, async (s) => {
       await insertShot(db, { buildId, at: createdAt, userId: user.id }, s, id("s"));
+      return true;
+    });
     return buildId;
   }
 

@@ -129,7 +129,8 @@ async function migrate(config: ReturnType<typeof readConfig>): Promise<void> {
     }),
   );
   try {
-    const applied = await applyMigrations(await mf.getD1Database("DB"), join(WEB_ROOT, "drizzle"));
+    const { DB } = await mf.getBindings<{ DB: D1Database }>();
+    const applied = await applyMigrations(DB, join(WEB_ROOT, "drizzle"));
     log(applied.length ? `migrated: ${applied.join(", ")}` : "migrations: none pending");
   } finally {
     await mf.dispose();

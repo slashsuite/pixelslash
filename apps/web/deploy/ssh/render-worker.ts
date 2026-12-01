@@ -37,6 +37,7 @@ import {
   renderBundle,
   reportRenderError,
 } from "@slashsuite/pixelslash-engine";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 
 /** More builds than this waiting is a renderer that has fallen behind: the next is refused. */
 export const MAX_QUEUED = 50;
@@ -129,13 +130,14 @@ async function giveUpOn(
   log: Log,
   save: () => void,
 ): Promise<void> {
-  for (const job of spent.slice()) {
+  await inOrder(spent.slice(), async (job) => {
     const error = `the renderer stopped ${job.starts} times while rendering this build (a crash or its memory limit); send the build again`;
     log(`render ${job.buildId}: given up: ${error}`);
-    if (!((await giveUp?.(job, error)) ?? true)) continue;
+    if (!((await giveUp?.(job, error)) ?? true)) return true;
     spent.splice(spent.indexOf(job), 1);
     save();
-  }
+    return true;
+  });
 }
 
 /**
@@ -154,8 +156,11 @@ function pool(limit: number, next: () => Kept | undefined, run: (job: Kept) => P
       live.add(done);
     }
   };
+  /** Wait for the running jobs, and again for any `fill` started meanwhile, until none runs. */
   const settled = async (): Promise<void> => {
-    while (live.size > 0) await Promise.all(live);
+    if (live.size === 0) return;
+    await Promise.all(live);
+    return settled();
   };
   return { fill, settled };
 }

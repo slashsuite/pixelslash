@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
  * length is not what fails, the socket kept after it is.
  */
 async function finalizeTwice(mode: "plain" | "fresh"): Promise<unknown> {
-  const script = resolve(import.meta.dirname, "fresh-connection.repro.mjs");
+  const script = resolve(import.meta.dirname, "fresh-connection.repro.mts");
   // `bun --bun vitest` puts a `node` that is Bun first on PATH; the self-host runs the real one
   const path = (process.env.PATH ?? "")
     .split(":")

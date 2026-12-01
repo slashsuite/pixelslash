@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { and, count, eq, gte, isNull, or, sql } from "drizzle-orm";
 import { wallMs } from "#/lib/run-metrics";
 import { type Reading, unavailable } from "#/lib/reading";
@@ -217,7 +218,7 @@ async function windowsSection(db: Db, now: Date) {
   const newest = finished.slice(0, BUILDS_SHOWN);
   const compares = await buildCompares(db, newest);
   const windows: WindowHealth[] = [];
-  for (const spec of HEALTH_WINDOWS) {
+  await inOrder(HEALTH_WINDOWS, async (spec) => {
     const since = new Date(now.getTime() - spec.ms);
     const inWindow = new Set(newest.filter((r) => r.finishedAt >= since).map((r) => r.id));
     windows.push(
@@ -227,21 +228,24 @@ async function windowsSection(db: Db, now: Date) {
         builds: compares.filter((b) => inWindow.has(b.id)),
       }),
     );
-  }
+    return true;
+  });
   return { windows, capped: rows.length >= HEALTH_MAX_BUILDS };
 }
 
 async function storageSection(db: Db, input: HealthInputs): Promise<OperatorHealth["storage"]> {
-  const rows = [];
-  for (const [table, source] of [
+  const rows: OperatorHealth["storage"]["rows"] = [];
+  const tables = [
     ["builds", builds],
     ["snapshots", snapshots],
     ["flakes", flakes],
     ["flags", detectionFlags],
-  ] as const) {
+  ] as const;
+  await inOrder(tables, async ([table, source]) => {
     const [row] = await db.select({ n: count() }).from(source);
     rows.push({ table, count: row?.n ?? 0 });
-  }
+    return true;
+  });
   return {
     rows,
     dbBytes: input.dbBytes,

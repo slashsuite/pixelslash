@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { and, eq, inArray, isNotNull, min, ne, or } from "drizzle-orm";
 import type { Db } from "./db";
 import { builds, projects } from "./schema";
@@ -98,9 +99,10 @@ export async function supersedeBundleBuilds(
       : (first.get(b.commitSha) ?? Infinity) < head;
   const error = supersededReason(commitSha, prNumber);
   const ended: string[] = [];
-  for (const b of waiting) {
-    if (!older(b)) continue;
+  await inOrder(waiting, async (b) => {
+    if (!older(b)) return true;
     if (await errorRenderBuild(db, b.id, error)) ended.push(b.id);
-  }
+    return true;
+  });
   return ended;
 }

@@ -19,6 +19,7 @@ import { isDescribable, summaryCounts } from "#/lib/summary-counts";
 import { type ShotLabel, shotLabeller, shownChips } from "#/lib/shot-label";
 import { regenerateBuildSummary } from "#/server/model";
 import { hrefTo } from "#/lib/href";
+import { keyed } from "#/lib/keyed";
 
 const story = (name: string) => name.split("@")[0] ?? name;
 
@@ -129,8 +130,8 @@ function Sentences({
   const shown = all ? sentences : sentences.slice(0, SENTENCES_SHOWN);
   return (
     <Stack gap="xs" data-testid="summary-text">
-      {shown.map((sentence, i) => (
-        <Sentence key={i} {...shared} sentence={sentence} testId="summary-sentence" />
+      {keyed(shown, (s) => s.text).map(({ item: sentence, key }) => (
+        <Sentence key={key} {...shared} sentence={sentence} testId="summary-sentence" />
       ))}
       {shown.length < sentences.length && (
         <div>

@@ -11,19 +11,26 @@ const BUSY_BACKOFF_MS = [25, 50, 100, 200];
 
 const isBusy = (e: unknown): boolean => /SQLITE_BUSY|database is locked/i.test(String(e));
 
-async function whileBusy<T>(run: () => Promise<T>): Promise<T> {
-  for (const wait of BUSY_BACKOFF_MS) {
+async function whileBusy<T>(run: () => T | Promise<T>): Promise<T> {
+  const attempt = async (tried: number): Promise<T> => {
+    const wait = BUSY_BACKOFF_MS[tried];
+    if (wait === undefined) return run();
     try {
       return await run();
     } catch (e) {
       if (!isBusy(e)) throw e;
     }
     await new Promise((resolve) => setTimeout(resolve, wait));
-  }
-  return run();
+    return attempt(tried + 1);
+  };
+  return attempt(0);
 }
 
 const RETRIED = new Set<string | symbol>(["run", "all", "raw", "first"]);
+
+/** A method read off a statement or the binding, called with its own receiver. */
+type Member = (...args: unknown[]) => unknown;
+const isMember = (member: unknown): member is Member => typeof member === "function";
 
 /**
  * The binding with every statement tried again while the database is locked. Wrap it where the
@@ -37,8 +44,8 @@ export function retryBusy(d1: D1Database): D1Database {
     new Proxy(statement, {
       get(target, prop) {
         if (prop === "bind") return (...values: unknown[]) => wrap(target.bind(...values));
-        const member = Reflect.get(target, prop, target);
-        if (typeof member !== "function") return member;
+        const member: unknown = Reflect.get(target, prop, target);
+        if (!isMember(member)) return member;
         if (RETRIED.has(prop))
           return (...args: unknown[]) => whileBusy(() => member.apply(target, args));
         return member.bind(target);
@@ -49,8 +56,8 @@ export function retryBusy(d1: D1Database): D1Database {
       if (prop === "prepare") return (query: string) => wrap(target.prepare(query));
       if (prop === "batch")
         return (statements: D1PreparedStatement[]) => whileBusy(() => target.batch(statements));
-      const member = Reflect.get(target, prop, target);
-      return typeof member === "function" ? member.bind(target) : member;
+      const member: unknown = Reflect.get(target, prop, target);
+      return isMember(member) ? member.bind(target) : member;
     },
   });
 }

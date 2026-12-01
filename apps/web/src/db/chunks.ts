@@ -1,3 +1,5 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
+
 /**
  * D1 refuses a statement with more than 100 bound parameters (ob 1773). A list that grows with a
  * build or a project (an `IN (...)` of shot ids, a multi-row insert) is sent in parts that each
@@ -26,6 +28,9 @@ export async function inChunks<T, R>(
   read: (part: T[]) => Promise<R[]>,
 ): Promise<R[]> {
   const out: R[] = [];
-  for (const part of chunk(items, other)) out.push(...(await read(part)));
+  await inOrder(chunk(items, other), async (part) => {
+    out.push(...(await read(part)));
+    return true;
+  });
   return out;
 }

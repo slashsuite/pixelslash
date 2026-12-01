@@ -50,6 +50,16 @@ function callOf(url: string, init: RequestInit): Call {
   };
 }
 
+/** The `body` of a comment request's JSON, or empty when it has none. */
+function commentBody(json: string): string {
+  const sent: unknown = JSON.parse(json);
+  return typeof sent === "object" &&
+    sent !== null &&
+    "body" in sent &&
+    typeof sent.body === "string"
+    ? sent.body
+    : "";
+}
 export function fakeGithub({ now = Date.now }: { now?: () => number } = {}) {
   const calls: Call[] = [];
   let mode: Mode = "ok";
@@ -77,10 +87,7 @@ export function fakeGithub({ now = Date.now }: { now?: () => number } = {}) {
   function routeComments(method: string, path: string, body: string): Response | null {
     if (commentFailure !== null && path.includes("/comments"))
       return reply(commentFailure, { message: "comments are down" });
-    const text = () => {
-      const sent: { body?: string } = JSON.parse(body);
-      return sent.body ?? "";
-    };
+    const text = () => commentBody(body);
     if (method === "POST" && /^\/repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/.test(path)) {
       const id = nextComment++;
       comments.set(id, text());

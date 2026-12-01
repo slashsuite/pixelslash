@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { type SQL, and, eq, gt, or } from "drizzle-orm";
 import { randomToken, sha256Hex } from "#/lib/crypto";
 import { chunk } from "./chunks";
@@ -136,11 +137,13 @@ async function acceptInvites(db: Db, user: User): Promise<void> {
   const pending = await db.select().from(invites).where(matching);
   if (pending.length === 0) return;
   // Three parameters a row (org, user, role); `createdAt` is a column default, not bound.
-  for (const part of chunk(pending, 0, 3))
+  await inOrder(chunk(pending, 0, 3), async (part) => {
     await db
       .insert(members)
       .values(part.map((i) => ({ orgId: i.orgId, userId: user.id, role: "member" as const })))
       .onConflictDoNothing();
+    return true;
+  });
   await db.delete(invites).where(matching);
 }
 

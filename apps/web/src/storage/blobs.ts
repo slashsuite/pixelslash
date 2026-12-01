@@ -49,8 +49,8 @@ export function r2SweepStore(
     ...r2BlobStore(bucket),
     async list(dir) {
       const found: ListedBlob[] = [];
-      let cursor: string | undefined;
-      do {
+      /** Read one page of the listing from `cursor`, then the next while the listing is truncated. */
+      const listFrom = async (cursor: string | undefined): Promise<void> => {
         const page = await bucket.list({
           prefix: `${dir}/`,
           ...(pageSize && { limit: pageSize }),
@@ -59,13 +59,20 @@ export function r2SweepStore(
         found.push(
           ...page.objects.map((o) => ({ key: o.key, size: o.size, uploaded: o.uploaded })),
         );
-        cursor = page.truncated ? page.cursor : undefined;
-      } while (cursor);
+        const next = page.truncated ? page.cursor : undefined;
+        if (next) await listFrom(next);
+      };
+      await listFrom(undefined);
       return found;
     },
     async deleteMany(keys) {
-      for (let at = 0; at < keys.length; at += deleteBatch)
+      /** Delete the keys from offset `at` on, one batch at a time. */
+      const deleteFrom = async (at: number): Promise<void> => {
+        if (at >= keys.length) return;
         await bucket.delete(keys.slice(at, at + deleteBatch));
+        await deleteFrom(at + deleteBatch);
+      };
+      await deleteFrom(0);
     },
   };
 }
@@ -103,7 +110,7 @@ export function orgSweepBlobs(store: SweepBlobStore, orgId: string): SweepBlobSt
     ...orgBlobs(store, orgId),
     async list(dir) {
       const found = await store.list(scopedKey(orgId, dir));
-      return found.map((o) => ({ ...o, key: o.key.slice(prefix.length) }));
+      return found.map(({ key, ...o }) => Object.assign(o, { key: key.slice(prefix.length) }));
     },
     deleteMany: (keys) => store.deleteMany(keys.map((key) => scopedKey(orgId, key))),
   };

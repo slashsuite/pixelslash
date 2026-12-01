@@ -3,6 +3,7 @@ import { OutlineRegion } from "@slashsuite/ui-react";
 import type { Crop } from "../../../../packages/engine/src/report-crop.ts";
 import { useRegionNote } from "#/components/ai-notes";
 import type { DiffRegion, IgnoreRect } from "#/db/schema";
+import { keyed } from "#/lib/keyed";
 
 /** How big a shot is drawn: fitted to its pane, at its own pixels, or cropped to the change. */
 export type Scale = "fit" | "actual" | "zoom";
@@ -35,9 +36,8 @@ export function RegionBoxes({
       preserveAspectRatio="none"
       className="pointer-events-none absolute inset-0 h-full w-full"
     >
-      {regions.map((region, i) => (
-        // Regions come from one measurement of this image: the index is a stable key.
-        <RegionBox key={i} region={region} />
+      {keyed(regions, (r) => `${r.x},${r.y},${r.w},${r.h}`).map(({ item: region, key }) => (
+        <RegionBox key={key} region={region} />
       ))}
     </svg>
   );
@@ -170,10 +170,9 @@ export function FlagMarks({
       preserveAspectRatio="none"
       className="pointer-events-none absolute inset-0 h-full w-full"
     >
-      {marks.map((mark, i) => (
+      {keyed(marks, rectKey).map(({ item: mark, key }) => (
         <rect
-          // Marks are one flag each, in a fixed order: the index is a stable key.
-          key={i}
+          key={key}
           data-testid="flag-mark"
           x={mark.x}
           y={mark.y}
@@ -249,6 +248,8 @@ export type IgnoreSource = "UI" | "config" | "manifest";
 
 export type IgnoreArea = { rect: IgnoreRect; source: IgnoreSource };
 
+const rectKey = (r: IgnoreRect) => `${r.x},${r.y},${r.width},${r.height}`;
+
 /**
  * The areas left out of the diff over an image `width`×`height` px, hatched and labelled with where
  * each came from. Placed in percent of the image, so they sit right at any scale.
@@ -264,18 +265,19 @@ export function IgnoreAreas({
 }) {
   return (
     <>
-      {areas.map(({ rect, source }, i) => (
-        <OutlineRegion
-          // Areas are listed in a fixed order for one page load: the index is a stable key.
-          key={i}
-          rect={rect}
-          within={{ width, height }}
-          label={source}
-          hatched
-          data-testid="ignore-box"
-          data-source={source}
-        />
-      ))}
+      {keyed(areas, (a) => `${a.source} ${rectKey(a.rect)}`).map(
+        ({ item: { rect, source }, key }) => (
+          <OutlineRegion
+            key={key}
+            rect={rect}
+            within={{ width, height }}
+            label={source}
+            hatched
+            data-testid="ignore-box"
+            data-source={source}
+          />
+        ),
+      )}
     </>
   );
 }

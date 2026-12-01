@@ -39,8 +39,13 @@ const row = (buildId: string, over: ShotRow = {}) => ({
 
 export async function shots(db: TestDb, buildId: string, list: ShotRow[]) {
   // A row is about 15 binds; D1's limit is not at stake in a test, SQLite's is.
-  for (let i = 0; i < list.length; i += 500)
+  /** Insert the 500 rows from `i`, then the next 500, until the list is done. */
+  const insertFrom = async (i: number): Promise<void> => {
+    if (i >= list.length) return;
     await db.insert(snapshots).values(list.slice(i, i + 500).map((s) => row(buildId, s)));
+    return insertFrom(i + 500);
+  };
+  await insertFrom(0);
 }
 
 /** A baseline row for `sha`, in a build of its own; returns its id for a same-bytes shot. */

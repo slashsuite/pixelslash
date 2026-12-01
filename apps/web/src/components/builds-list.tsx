@@ -52,7 +52,7 @@ function useFolds(builds: BuildSummary[], defaultBranch: string) {
           onToggle={() => toggle(item.key)}
         />
       );
-      return [fold(item, line), ...(isOpen ? item.builds.map(build) : [])];
+      return [fold(item, line)].concat(isOpen ? item.builds.map(build) : []);
     });
 }
 

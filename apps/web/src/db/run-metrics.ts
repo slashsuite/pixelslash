@@ -60,13 +60,12 @@ export async function branchWindow(
     );
   return recent.map((build) => {
     const measured = shots.filter((s) => s.buildId === build.id && compared(s));
-    return {
-      ...build,
+    return Object.assign(build, {
       compares: measured.length,
       compareMs: measured.flatMap((s) => {
         const ms = compareMsOf(s);
         return ms === null ? [] : [ms];
       }),
-    };
+    });
   });
 }

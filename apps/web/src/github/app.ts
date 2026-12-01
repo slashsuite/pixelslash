@@ -145,7 +145,8 @@ export function createGithubApp(config: GithubAppConfig, deps: GithubAppDeps = {
 
 /** A field GitHub's reply must have; a reply without it is GitHub's error, named. */
 export function field(reply: unknown, name: string): string | number {
-  const value = typeof reply === "object" && reply !== null ? Reflect.get(reply, name) : undefined;
+  const value: unknown =
+    typeof reply === "object" && reply !== null ? Reflect.get(reply, name) : undefined;
   if (typeof value !== "string" && typeof value !== "number")
     throw new Error(`GitHub's reply has no ${name}`);
   return value;

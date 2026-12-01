@@ -54,7 +54,7 @@ export async function fetchGithubProfile(
 /** The primary address, and only when GitHub has verified it; lowercased. */
 export function primaryVerifiedEmail(body: unknown): string | null {
   if (!Array.isArray(body)) return null;
-  const primary = body.find(
+  const primary: unknown = body.find(
     (e: unknown) => isRecord(e) && e["primary"] === true && e["verified"] === true,
   );
   return isRecord(primary) && typeof primary["email"] === "string"

@@ -22,7 +22,7 @@ import { requireViewer } from "./session";
 
 /** The three options the screen edits, each a number or absent; nothing else is taken. */
 function overrideInput(d: unknown): DiffOptions {
-  const raw = typeof d === "object" && d !== null ? Reflect.get(d, "options") : undefined;
+  const raw: unknown = typeof d === "object" && d !== null ? Reflect.get(d, "options") : undefined;
   try {
     const options = parseDiff(raw ?? {});
     const extra = Object.keys(options).find((k) => !OVERRIDE_KEYS.some((o) => o === k));
@@ -82,7 +82,7 @@ export const saveDiffOverride = createServerFn({ method: "POST" })
 
 /** A variant as the settings page names it: all four parts, or none for the test-wide override. */
 function variantInput(d: unknown): VariantKey | null {
-  const raw = typeof d === "object" && d !== null ? Reflect.get(d, "variant") : null;
+  const raw: unknown = typeof d === "object" && d !== null ? Reflect.get(d, "variant") : null;
   if (raw === null || raw === undefined) return null;
   return {
     platform: field(raw, "platform"),

@@ -160,7 +160,7 @@ const systemResolver: HostResolver = async (host) => {
 };
 
 function unsupported(e: unknown): boolean {
-  const code = typeof e === "object" && e ? Reflect.get(e, "code") : null;
+  const code: unknown = typeof e === "object" && e ? Reflect.get(e, "code") : null;
   return code === "ERR_NOT_IMPLEMENTED" || code === "ERR_MODULE_NOT_FOUND";
 }
 

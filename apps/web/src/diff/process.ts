@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import type { diffPngs } from "@slashsuite/pixelslash-engine/diff";
 import { eq } from "drizzle-orm";
 import {
@@ -231,8 +232,8 @@ function measuredPastCarry(shot: SnapshotRow, baseline: Baseline | undefined): b
 async function measure(deps: RunDeps, rows: SnapshotRow[], baselines: Baselines, budget: Budget) {
   const compare = serverComparer(deps);
   const failed: FailedShot[] = [];
-  let done = 0;
-  for (const shot of rows) {
+  // `done` is the count of shots before this one.
+  await inOrder(rows, async (shot, done) => {
     const baseline = baselineFor(baselines, shot);
     if (!stands(shot, baseline)) {
       if (!budget.fits())
@@ -245,8 +246,8 @@ async function measure(deps: RunDeps, rows: SnapshotRow[], baselines: Baselines,
       // Outside the shot's spend: a batch is the run's write, not one shot's compare.
       if (deps.writes.full) await deps.writes.flush();
     }
-    done++;
-  }
+    return true;
+  });
   if (failed.length > 0) {
     // A re-run cannot help a shot over a size limit; say so only when some failed shot could be helped.
     const rerun = failed.every((f) => f.refused) ? "" : "; re-run them from the build page.";
@@ -295,10 +296,10 @@ async function diffOrRecord(
  */
 async function measureFromCi(deps: RunDeps, rows: SnapshotRow[], baselines: Baselines) {
   const refused: string[] = [];
-  for (const shot of rows) {
+  await inOrder(rows, async (shot) => {
     // The pick `POST /baselines` told the CLI, which sent each shot's fingerprint (PS-283).
     const baseline = baselineFor(baselines, shot);
-    if (stands(shot, baseline)) continue;
+    if (stands(shot, baseline)) return true;
     try {
       await diffOne(deps, ciComparer(deps.blobs), shot, baseline);
     } catch (e) {
@@ -307,7 +308,8 @@ async function measureFromCi(deps: RunDeps, rows: SnapshotRow[], baselines: Base
       refused.push(`${shotLabel(shot)}: ${e.message}`);
     }
     if (deps.writes.full) await deps.writes.flush();
-  }
+    return true;
+  });
   if (refused.length > 0) throw new Error(refusedMessage(refused, rows.length));
 }
 

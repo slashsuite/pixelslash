@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { and, eq, inArray } from "drizzle-orm";
 import type { StalePlatform } from "#/lib/stale";
 import type { BuildTwins, TwinEntry } from "#/lib/twins";
@@ -36,12 +37,13 @@ export async function markStale(db: Db, buildId: string): Promise<void> {
   if (mine.length === 0) return;
   const scope = await staleScope(db, build.projectId);
   const stale = staleIndex(await staleOf(db, scope));
-  for (const shot of mine) {
+  await inOrder(mine, async (shot) => {
     const cause = causeOf(stale, shot);
     const want = cause?.snapshotId ?? null;
     if (want !== shot.staleOf)
       await db.update(snapshots).set({ staleOf: want }).where(eq(snapshots.id, shot.id));
-  }
+    return true;
+  });
 }
 
 /**
@@ -63,10 +65,9 @@ export async function baselinePairs(
   for (const shot of web) {
     const twins = native
       .filter((n) => keyOf(n) === keyOf(shot))
-      .map(({ name: _name, theme: _theme, ...n }) => ({
-        ...n,
-        source: { kind: "baselines" as const, commitSha: null },
-      }));
+      .map(({ name: _name, theme: _theme, ...n }) =>
+        Object.assign(n, { source: { kind: "baselines" as const, commitSha: null } }),
+      );
     if (twins.length === 0) continue;
     entries.push({
       snapshotId: shot.snapshotId,

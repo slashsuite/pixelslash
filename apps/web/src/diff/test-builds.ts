@@ -1,4 +1,5 @@
 import type { diffPngs } from "@slashsuite/pixelslash-engine/diff";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { eq, sql } from "drizzle-orm";
 import { setup } from "#/api/test-support";
 import {
@@ -86,7 +87,7 @@ const createArgs = (spec: BuildSpec) => ({
 async function open(ctx: Uploads, spec: BuildSpec): Promise<Build> {
   const id = await createBuild(ctx.db, ctx.projectId, createArgs(spec));
   const build = await getBuild(ctx.db, ctx.projectId, id);
-  for (const s of spec.shots) {
+  await inOrder(spec.shots, async (s) => {
     await putSnapshot({ db: ctx.db, blobs: ctx.scoped }, build, {
       input: {
         name: s.name ?? "pricing",
@@ -102,7 +103,8 @@ async function open(ctx: Uploads, spec: BuildSpec): Promise<Build> {
       png: s.byHash ? { sha256: await sha256Bytes(s.png.buffer) } : s.png.buffer,
       flake: s.flake ?? null,
     });
-  }
+    return true;
+  });
   return build;
 }
 
@@ -228,8 +230,8 @@ export async function onlyShot(ctx: Uploads, build: Build) {
  * retention sweep reads build folders). The hash-keyed blob goes once no row names it.
  */
 export async function legacyLayout(ctx: Uploads, build: Build): Promise<Build> {
-  for (const row of await rows(ctx, build)) {
-    if (!row.imageKey.startsWith("images/")) continue;
+  await inOrder(await rows(ctx, build), async (row) => {
+    if (!row.imageKey.startsWith("images/")) return true;
     const key = `${await snapshotStem({ ...row, buildId: build.id })}.png`;
     const bytes = await new Response(await ctx.scoped.get(row.imageKey)).arrayBuffer();
     await ctx.scoped.put(key, bytes, "image/png");
@@ -240,7 +242,8 @@ export async function legacyLayout(ctx: Uploads, build: Build): Promise<Build> {
       .where(eq(snapshots.imageKey, row.imageKey))
       .limit(1);
     if (!still) await ctx.scoped.delete(row.imageKey);
-  }
+    return true;
+  });
   return build;
 }
 

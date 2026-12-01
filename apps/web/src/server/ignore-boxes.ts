@@ -17,7 +17,7 @@ import { requireViewer } from "./session";
 /* Ignore boxes drawn on a shot's screen (ob 1499): draw one or clear one, and re-diff the build. */
 
 function rectInput(d: unknown): IgnoreRect {
-  const raw = typeof d === "object" && d !== null ? Reflect.get(d, "rect") : undefined;
+  const raw: unknown = typeof d === "object" && d !== null ? Reflect.get(d, "rect") : undefined;
   try {
     return parseRect(raw, "rect");
   } catch (error) {

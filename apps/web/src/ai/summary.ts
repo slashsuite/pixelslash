@@ -231,7 +231,9 @@ export function parseSummary(
 ): ParsedSummary {
   const lines = raw.split("\n").map((line) => readLine(line, refs));
   const isMatch = (l: AiSummarySentence) => brief && MATCH.test(l.text);
-  const said = lines.filter(isMatch).map((l) => ({ ...l, text: l.text.replace(MATCH, "") }));
+  const said = lines
+    .filter(isMatch)
+    .map((l) => ({ text: l.text.replace(MATCH, ""), shots: l.shots }));
   const match = said.find((l) => l.text);
   const sentences = lines
     .filter((l) => !isMatch(l) && l.text && l.shots.length > 0 && !NOT_A_CHANGE.test(l.text))

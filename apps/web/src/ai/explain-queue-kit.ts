@@ -28,7 +28,9 @@ export function memoryQueue(): MemoryQueue {
       },
     },
     async drain(deps) {
-      while (waiting.length > 0) {
+      /** Deliver the next batch, then the next, until nothing waits; a retried job goes back on the end. */
+      const deliver = async (): Promise<void> => {
+        if (waiting.length === 0) return;
         const batch = waiting.splice(0, BATCH);
         const again: typeof waiting = [];
         await consumeExplain(
@@ -43,7 +45,9 @@ export function memoryQueue(): MemoryQueue {
           })),
         );
         waiting.push(...again);
-      }
+        return deliver();
+      };
+      await deliver();
     },
   };
 }

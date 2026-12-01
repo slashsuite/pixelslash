@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import type { Metrics } from "@slashsuite/pixelslash-engine/metrics-entry";
 import { compareParity } from "@slashsuite/pixelslash-engine/parity";
 import { LABELS, read } from "@slashsuite/pixelslash-engine/parity-fields";
@@ -68,8 +69,8 @@ async function hints(
   const out = new Map<string, ParitySimilarity>();
   const against = reference ? { ...refOf(reference), label: twinLabel(reference) } : null;
   const refBytes = reference && (await bytesOf(input.store, input.orgId, reference.imageKey));
-  for (const shot of input.columns.shots) {
-    if (shot.platform === "web") continue;
+  await inOrder(input.columns.shots, async (shot) => {
+    if (shot.platform === "web") return true;
     const bytes = refBytes && (await bytesOf(input.store, input.orgId, shot.imageKey));
     const score =
       reference && refBytes && bytes
@@ -79,7 +80,8 @@ async function hints(
           )
         : null;
     out.set(shot.snapshotId, { against, score, text: similarityText(score) });
-  }
+    return true;
+  });
   return out;
 }
 
@@ -151,16 +153,17 @@ export async function buildParityView(input: Input): Promise<ParityView> {
   const scores = await hints(input, reference);
 
   const metrics = new Map<string, Metrics>();
-  for (const shot of shots) {
+  await inOrder(shots, async (shot) => {
     const loaded = await loadMetrics(input.store, input.orgId, shot.metricsKey);
     if (loaded) metrics.set(shot.snapshotId, loaded);
-  }
+    return true;
+  });
 
   const columns: ParityColumn[] = [];
-  for (const platform of PLATFORMS) {
+  await inOrder(PLATFORMS, async (platform) => {
     const here = shots.filter((s) => s.platform === platform);
     if (here.length === 0) columns.push(missingColumn(name, theme, platform));
-    for (const shot of here) {
+    return inOrder(here, async (shot) => {
       const column: ParityShotColumn = {
         ...refOf(shot),
         kind: "shot",
@@ -178,8 +181,9 @@ export async function buildParityView(input: Input): Promise<ParityView> {
         similarity: scores.get(shot.snapshotId) ?? null,
       };
       columns.push(column);
-    }
-  }
+      return true;
+    });
+  });
 
   return {
     name,

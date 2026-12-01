@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { and, asc, eq, gte, inArray, isNull, lt, notExists, or } from "drizzle-orm";
 import type { Db } from "./db";
 import { builds, snapshots } from "./schema";
@@ -61,13 +62,14 @@ export async function sweepAbandoned(
     .orderBy(asc(builds.createdAt), asc(builds.id))
     .limit(limit);
   const ended: string[] = [];
-  for (const { id, status } of idle) {
+  await inOrder(idle, async ({ id, status }) => {
     const won = await db
       .update(builds)
       .set({ status: "errored", error: ABANDONED_REASON })
       .where(and(eq(builds.id, id), eq(builds.status, status)))
       .returning({ id: builds.id });
     if (won.length > 0) ended.push(id);
-  }
+    return true;
+  });
   return ended;
 }

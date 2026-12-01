@@ -175,13 +175,13 @@ function commentOf(all: ProjectBuild[], headSha: string, alone: boolean): string
     ].join("\n");
   }
   const shown = all.filter((p) => !diffing(p) && !unchanged(p));
-  const sections = shown.flatMap((p) => [
-    `#### ${plain(p.projectName)}: ${plain(titleOf(p.build, p.counts))}`,
-    "",
-    ...detailLines(p),
-    ...(p.pageUrl ? ["", `[${reviewText(p)}](${p.pageUrl})`] : []),
-    "",
-  ]);
+  const sections = shown.flatMap((p) =>
+    [`#### ${plain(p.projectName)}: ${plain(titleOf(p.build, p.counts))}`, ""].concat(
+      detailLines(p),
+      p.pageUrl ? ["", `[${reviewText(p)}](${p.pageUrl})`] : [],
+      [""],
+    ),
+  );
   const stillDiffing = all.filter(diffing);
   const noChange = all.filter(unchanged);
   return [
@@ -286,11 +286,16 @@ export async function syncPrComment(
   const pr: PrKey = { orgId: build.orgId, repo: repo.toLowerCase(), prNumber };
   if ((await headOf(db, pr)) !== build.commitSha) return;
 
-  let body = await bodyOf(deps, pr, repo);
-  for (let write = 0; body !== null && write < WRITES; write++) {
+  /**
+   * Write `body`, then read it again: a body that moved meanwhile is written again, at most
+   * `WRITES` writes in all. Nothing to write (null) ends it.
+   */
+  const writeUntilSettled = async (body: string | null, write: number): Promise<void> => {
+    if (body === null || write >= WRITES) return;
     await put({ db, client, repo }, pr, body);
     const now = await bodyOf(deps, pr, repo);
     if (now === body) return;
-    body = now;
-  }
+    await writeUntilSettled(now, write + 1);
+  };
+  await writeUntilSettled(await bodyOf(deps, pr, repo), 0);
 }

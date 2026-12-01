@@ -25,7 +25,7 @@ export type SavedOverride = {
   note: string | null;
 };
 
-const VERDICTS: Build["status"][] = ["changes", "passed", "failed"];
+const VERDICTS = new Set<Build["status"]>(["changes", "passed", "failed"]);
 
 function applies(row: SnapshotRow, target: OverrideTarget): boolean {
   if (row.name !== target.name || isMarker(row)) return false;
@@ -72,7 +72,7 @@ export async function rediffTarget(
   const unchanged = { rediffed: 0, status: build.status, note: null };
   // A CI project's results are the CLI's: a clear is stored, and there is nothing to measure here.
   if ((await projectOf(deps.db, build)).diffLocation === "ci") return unchanged;
-  if (!VERDICTS.includes(build.status))
+  if (!VERDICTS.has(build.status))
     return {
       ...unchanged,
       note: `build is ${build.status}: it is measured with the ${what} on its next run`,

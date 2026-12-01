@@ -24,13 +24,22 @@ function closeSocketAfterEachRequest(Pool: PoolClass): void {
   };
 }
 
+function hasDispatch(prototype: unknown): boolean {
+  return (
+    typeof prototype === "object" &&
+    prototype !== null &&
+    "dispatch" in prototype &&
+    typeof prototype.dispatch === "function"
+  );
+}
+
 function hasPool(module: unknown): module is { Pool: PoolClass } {
   return (
     typeof module === "object" &&
     module !== null &&
     "Pool" in module &&
     typeof module.Pool === "function" &&
-    typeof module.Pool.prototype?.dispatch === "function"
+    hasDispatch(module.Pool.prototype)
   );
 }
 
@@ -51,10 +60,10 @@ export function miniflareUndici(root: string): { Pool: PoolClass } {
  * Preview only: `vite preview` is what the self-host runs.
  */
 export function freshConnectionPerRequest(): Plugin {
-  return {
-    name: "fresh-connection-per-request",
-    configurePreviewServer(server) {
-      closeSocketAfterEachRequest(miniflareUndici(server.config.root).Pool);
-    },
-  };
+  return { name: "fresh-connection-per-request", configurePreviewServer: freshConnectionPreview };
+}
+
+/** The plugin's preview hook: what `vite preview` calls with its server. */
+export function freshConnectionPreview(server: { config: { root: string } }): void {
+  closeSocketAfterEachRequest(miniflareUndici(server.config.root).Pool);
 }

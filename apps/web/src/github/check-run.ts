@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { and, count, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "#/db/db";
 import { type BuildCounts, countBuilds, emptyCounts } from "#/db/build-counts";
@@ -210,12 +211,12 @@ export async function syncCheckRuns(deps: CheckRunDeps, buildIds: Iterable<strin
   const { app, token } = deps;
   const client = app ?? token;
   if (!client) return;
-  for (const buildId of new Set(buildIds)) {
+  await inOrder([...new Set(buildIds)], async (buildId) => {
     const row = await loadBuild(deps.db, buildId).catch((error: unknown) => {
       failed(`build ${buildId}`, error);
       return null;
     });
-    if (!row) continue;
+    if (!row) return true;
     if (app)
       await attempt(`github check run for build ${buildId}`, () => retireCheckRun(deps, app, row));
     // A 403 here is an App set up before it posted statuses: the owner grants commit statuses
@@ -232,7 +233,8 @@ export async function syncCheckRuns(deps: CheckRunDeps, buildIds: Iterable<strin
       () => syncPrComment(deps, client, row),
       forbidden,
     );
-  }
+    return true;
+  });
 }
 
 const forbidden = (error: unknown) => error instanceof GithubError && error.status === 403;

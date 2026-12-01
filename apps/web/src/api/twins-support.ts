@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { expect } from "vitest";
 import { createProject } from "#/db/orgs";
 import { issueCiToken, issueUserToken } from "#/db/tokens";
@@ -39,11 +40,43 @@ export type ApiTwins = {
   unlinked: ApiTwinEntry[];
 };
 
+const isObject = (v: unknown): v is object => typeof v === "object" && v !== null;
+
+const isTwinEntries = (v: unknown): v is ApiTwinEntry[] =>
+  Array.isArray(v) &&
+  v.every(
+    (e: unknown) =>
+      isObject(e) &&
+      "name" in e &&
+      typeof e.name === "string" &&
+      "platform" in e &&
+      typeof e.platform === "string" &&
+      "twins" in e &&
+      Array.isArray(e.twins),
+  );
+
+/** An object whose `twins` section, when it has one, is shaped as `ApiTwins`. */
+function isBuildRead(v: unknown): v is { twins?: ApiTwins } {
+  if (!isObject(v)) return false;
+  if (!("twins" in v)) return true;
+  const twins = v.twins;
+  return (
+    isObject(twins) &&
+    "twin_project" in twins &&
+    (twins.twin_project === null || isObject(twins.twin_project)) &&
+    "linked" in twins &&
+    isTwinEntries(twins.linked) &&
+    "unlinked" in twins &&
+    isTwinEntries(twins.unlinked)
+  );
+}
+
 /** A build read, with the `twins` section the shared reply type does not name (it is optional). */
 export async function readBuild(deps: Deps, id: string, token: string) {
   const res = await get(deps, `/api/v1/builds/${id}`, token);
   expect(res.status).toBe(200);
-  const build: { twins?: ApiTwins } = JSON.parse(JSON.stringify(res.body.build));
+  const build: unknown = JSON.parse(JSON.stringify(res.body.build));
+  if (!isBuildRead(build)) throw new Error("the build read has a malformed twins section");
   return build;
 }
 
@@ -60,10 +93,11 @@ export const jsonOf = async (res: Response): Promise<{ project: Record<string, u
 /** A finalised build on `token`'s project holding `shots`. */
 export async function upload(deps: Deps, token: string, shots: object[], extra: object = {}) {
   const id = await idOf(await call(deps, "POST /api/v1/builds", token, newBuild(extra)));
-  for (const meta of shots) {
+  await inOrder(shots, async (meta) => {
     const res = await call(deps, `PUT /api/v1/builds/${id}/snapshots`, token, snapshotForm(meta));
     expect(res.status).toBe(200);
-  }
+    return true;
+  });
   const done = await call(
     deps,
     `POST /api/v1/builds/${id}/finalize`,

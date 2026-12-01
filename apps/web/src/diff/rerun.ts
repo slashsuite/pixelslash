@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { selectBaselines, snapshotKeyOf } from "#/db/baselines";
 import { chunk, inChunks } from "#/db/chunks";
@@ -70,20 +71,27 @@ const CLEARED = {
 
 async function clearResults(db: Db, targets: SnapshotRow[]): Promise<void> {
   // The ten cleared fields are bound beside the ids.
-  for (const part of chunk(
-    targets.map((t) => t.id),
-    Object.keys(CLEARED).length,
-  ))
-    await db.update(snapshots).set(CLEARED).where(inArray(snapshots.id, part));
+  await inOrder(
+    chunk(
+      targets.map((t) => t.id),
+      Object.keys(CLEARED).length,
+    ),
+    async (part) => {
+      await db.update(snapshots).set(CLEARED).where(inArray(snapshots.id, part));
+      return true;
+    },
+  );
 }
 
 /** Send a shot's review back to pending: three fields bound beside the ids. */
 async function reopenReviews(db: Db, ids: string[]): Promise<void> {
-  for (const part of chunk(ids, 3))
+  await inOrder(chunk(ids, 3), async (part) => {
     await db
       .update(snapshots)
       .set({ reviewState: "pending", reviewedBy: null, reviewedAt: null })
       .where(inArray(snapshots.id, part));
+    return true;
+  });
 }
 
 /**
@@ -108,22 +116,25 @@ async function settleReviews(
     return was !== undefined && resultOf(was) === resultOf(row);
   };
   // Measured the same: the model's explanation of that result stands with the review (ob 1473).
-  for (const row of after.filter(unmoved)) {
+  await inOrder(after.filter(unmoved), async (row) => {
     const aiReview = prior.get(row.id)?.aiReview ?? null;
     if (aiReview) await db.update(snapshots).set({ aiReview }).where(eq(snapshots.id, row.id));
-  }
+    return true;
+  });
   const moved = after.filter((row) => !unmoved(row)).map((row) => row.id);
   if (moved.length === 0) return;
   await reopenReviews(db, moved);
   if (build.branch !== project.defaultBranch) return;
   const reviewedAt = new Date();
-  for (const part of chunk(moved, 2))
+  await inOrder(chunk(moved, 2), async (part) => {
     await db
       .update(snapshots)
       .set({ reviewState: "accepted", reviewedAt })
       .where(
         and(inArray(snapshots.id, part), isNull(snapshots.flakeId), isNull(snapshots.staleOf)),
       );
+    return true;
+  });
   await acceptSettledFlakyShots(db, build, moved);
 }
 

@@ -18,6 +18,7 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { form, type Shot, shots } from "./corpus";
 
 const args = new Map<string, string>();
@@ -51,11 +52,17 @@ const CG = opt("cg", "/sys/fs/cgroup/system.slice/");
 const ORG = opt("org", "pixelslash");
 /** Restart pixelslash-web first, so the run starts from a cold unit. */
 const RESTART = opt("restart", "1") === "1";
-function credentials(): { servers?: Record<string, { token: string }> } {
-  return JSON.parse(readFileSync(`${homedir()}/.config/pixelslash/credentials.json`, "utf8"));
+/** `value[key]` when `value` is an object, else undefined (a parsed file read as `a?.[b]`). */
+const field = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
+/** The token `credentials.json` holds for `server`, when it has one. */
+function savedToken(server: string): string | undefined {
+  const saved = readFileSync(`${homedir()}/.config/pixelslash/credentials.json`, "utf8");
+  const token = field(field(field(JSON.parse(saved), "servers"), server), "token");
+  return typeof token === "string" ? token : undefined;
 }
 /** Token file or `credentials.json` entry; a personal token, since the run makes its own project. */
-const TOKEN = process.env["PIXELSLASH_TOKEN"] ?? credentials().servers?.[SERVER]?.token ?? "";
+const TOKEN = process.env["PIXELSLASH_TOKEN"] ?? savedToken(SERVER) ?? "";
 if (!TOKEN) throw new Error(`no token for ${SERVER}: set PIXELSLASH_TOKEN`);
 
 type Sample = Record<string, number> & { t: number };
@@ -88,12 +95,13 @@ const sampler = Bun.spawn(
 );
 /** One line of the sampler's output: a sample, or the answer to a `mark`. */
 function take(line: string): void {
-  let row: Record<string, number | string>;
+  let row: unknown;
   try {
     row = JSON.parse(line);
   } catch {
     return; // A partial line at the end of the stream.
   }
+  if (typeof row !== "object" || row === null) throw new TypeError(`not a sampler row: ${line}`);
   const numbers: Record<string, number> = {};
   for (const [key, value] of Object.entries(row))
     if (typeof value === "number") numbers[key] = value;
@@ -118,7 +126,13 @@ async function mark(name: string): Promise<void> {
   const asked = Date.now();
   await sampler.stdin.write(`mark ${name.replaceAll(" ", "_")}\n`);
   await sampler.stdin.flush();
-  for (let i = 0; i < 600 && marks.length === before; i++) await Bun.sleep(50);
+  /** Poll every 50 ms, at most 600 times, until the sampler's answer is in. */
+  const poll = async (i: number): Promise<void> => {
+    if (i >= 600 || marks.length !== before) return;
+    await Bun.sleep(50);
+    return poll(i + 1);
+  };
+  await poll(0);
   if (marks.length === before)
     throw new Error(
       `the sampler did not answer mark ${name} (${samples.length} samples, last ${Date.now() - (samples.at(-1)?.t ?? 0)} ms ago)`,
@@ -127,14 +141,10 @@ async function mark(name: string): Promise<void> {
 }
 
 async function ct(command: string): Promise<string> {
-  if (LOCAL) {
-    const run = Bun.spawn(["bash", "-c", command], { stdout: "pipe", stderr: "pipe" });
-    return await new Response(run.stdout).text();
-  }
-  const run = Bun.spawn(
-    [sshBin, ...sshArgs, `pct exec ${CT} -- bash -c ${JSON.stringify(command)}`],
-    { stdout: "pipe", stderr: "pipe" },
-  );
+  const argv = LOCAL
+    ? ["bash", "-c", command]
+    : [sshBin, ...sshArgs, `pct exec ${CT} -- bash -c ${JSON.stringify(command)}`];
+  const run = Bun.spawn(argv, { stdout: "pipe", stderr: "pipe" });
   return await new Response(run.stdout).text();
 }
 
@@ -162,15 +172,17 @@ async function openBuild(projectId: string, body: object): Promise<string> {
 
 async function putAll(id: string, list: Shot[]): Promise<void> {
   const queue = [...list];
-  const worker = async () => {
-    for (let shot = queue.shift(); shot; shot = queue.shift()) {
-      const res = await fetch(`${SERVER}/api/v1/builds/${id}/snapshots`, {
-        method: "PUT",
-        headers,
-        body: form(shot),
-      });
-      await must(res, `PUT ${shot.name}`);
-    }
+  /** Take the next shot off the shared queue and PUT it, until the queue is empty. */
+  const worker = async (): Promise<void> => {
+    const shot = queue.shift();
+    if (!shot) return;
+    const res = await fetch(`${SERVER}/api/v1/builds/${id}/snapshots`, {
+      method: "PUT",
+      headers,
+      body: form(shot),
+    });
+    await must(res, `PUT ${shot.name}`);
+    return worker();
   };
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
 }
@@ -187,11 +199,15 @@ async function finalise(id: string): Promise<{ status: string; unmeasured?: numb
 
 /** Finalise until the server has measured every shot, as the CLI does after a budget stop. */
 async function finaliseUntilMeasured(id: string): Promise<{ rounds: number; status: string }> {
-  for (let rounds = 1; rounds <= COUNT; rounds++) {
+  /** One finalise; another while shots are left unmeasured, at most COUNT in all. */
+  const round = async (rounds: number): Promise<{ rounds: number; status: string }> => {
+    if (rounds > COUNT)
+      throw new Error(`build ${id} still has unmeasured shots after ${COUNT} finalises`);
     const { status, unmeasured } = await finalise(id);
     if (status !== "errored" || !unmeasured) return { rounds, status };
-  }
-  throw new Error(`build ${id} still has unmeasured shots after ${COUNT} finalises`);
+    return round(rounds + 1);
+  };
+  return round(1);
 }
 
 /** GET / once a second, as the e2e burst does: a stalled Worker fails the probe (-1). */
@@ -215,15 +231,18 @@ function probeHome() {
 }
 
 async function waitUp(): Promise<void> {
-  for (let i = 0; i < 120; i++) {
+  /** GET / once a second, at most 120 times, until it answers ok. */
+  const poll = async (i: number): Promise<void> => {
+    if (i >= 120) throw new Error(`${SERVER} did not come up`);
     try {
       if ((await fetch(`${SERVER}/`, { signal: AbortSignal.timeout(3000) })).ok) return;
     } catch {
       // Still starting.
     }
     await Bun.sleep(1000);
-  }
-  throw new Error(`${SERVER} did not come up`);
+    return poll(i + 1);
+  };
+  return poll(0);
 }
 
 // ---- phases and the report -----------------------------------------------------------------
@@ -247,7 +266,7 @@ async function endPhase(name: string, extra?: string): Promise<void> {
 
 const peakOf = (key: string, from: number, to: number) =>
   Math.max(0, ...samples.filter((s) => s.t >= from && s.t <= to).map((s) => s[key] ?? 0));
-const lastOf = (key: string, at: number) => samples.filter((s) => s.t <= at).at(-1)?.[key] ?? 0;
+const lastOf = (key: string, at: number) => samples.findLast((s) => s.t <= at)?.[key] ?? 0;
 
 if (RESTART) {
   await ct(LOCAL ? `systemctl --user restart ${WEB_UNIT}` : "systemctl restart pixelslash-web");
@@ -301,10 +320,11 @@ await endPhase("branch finalize (diff)", `${rounds} finalizes, ${status}`);
 
 const homeTimes = await stopProbe();
 const diffEnd = Date.now();
-for (const s of SETTLE_S) {
+await inOrder(SETTLE_S, async (s) => {
   await Bun.sleep(diffEnd + s * 1000 - Date.now());
   await endPhase(`settled +${s}s`);
-}
+  return true;
+});
 sampler.kill();
 
 const result = {

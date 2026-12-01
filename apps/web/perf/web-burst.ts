@@ -101,8 +101,15 @@ function probeFacts(probes: Probe[]) {
 }
 
 function bakedLimit(): string {
-  const config = JSON.parse(readFileSync(join(WEB, "dist/server/wrangler.json"), "utf8"));
-  return String(config.vars?.["DIFF_LIMIT_MPX"] ?? "");
+  const config: unknown = JSON.parse(readFileSync(join(WEB, "dist/server/wrangler.json"), "utf8"));
+  const vars =
+    typeof config === "object" && config !== null && "vars" in config ? config.vars : undefined;
+  const limit =
+    typeof vars === "object" && vars !== null && "DIFF_LIMIT_MPX" in vars
+      ? vars.DIFF_LIMIT_MPX
+      : undefined;
+  // The var is a string (or a number); anything else reads as no limit, as a missing one does.
+  return typeof limit === "string" || typeof limit === "number" ? String(limit) : "";
 }
 
 async function burst() {
@@ -128,7 +135,9 @@ async function burst() {
       ids.push(mainId);
       await client.putAll(mainId, baseline);
       await client.finalise(mainId, SHOTS);
-      for (let b = 0; b < BUILDS; b++) {
+      /** Branch build `b`, then the next, BUILDS in all, one at a time. */
+      const upload = async (b: number): Promise<void> => {
+        if (b >= BUILDS) return;
         const id = await client.open({
           branch: `work-${i}`,
           commitSha: hex(),
@@ -139,7 +148,9 @@ async function burst() {
         await client.putAll(id, branch);
         rounds.push(await client.finalise(id, SHOTS));
         say(`uploader ${i} build ${b + 1}: ${rounds.at(-1)?.at(-1)?.status}`);
-      }
+        return upload(b + 1);
+      };
+      await upload(0);
     }),
   );
   const burstSeconds = (Date.now() - started) / 1000;

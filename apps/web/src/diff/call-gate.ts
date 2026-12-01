@@ -27,15 +27,18 @@ export function callGate(
   return async (work) => {
     const ticket = { seen: now() };
     waiting.push(ticket);
-    for (;;) {
+    /** Poll every `POLL_MS` until this ticket is first in line and a place is free. */
+    const awaitTurn = async (): Promise<void> => {
       const at = now();
       ticket.seen = at;
       running = running.filter((call) => call.expires > at);
       while (waiting[0] && at - waiting[0].seen > WAITER_GONE_MS) waiting.shift();
       if (!waiting.includes(ticket)) waiting.push(ticket);
-      if (waiting[0] === ticket && running.length < limit) break;
+      if (waiting[0] === ticket && running.length < limit) return;
       await sleep(POLL_MS);
-    }
+      await awaitTurn();
+    };
+    await awaitTurn();
     waiting.shift();
     const call = { expires: now() + leaseMs };
     running.push(call);

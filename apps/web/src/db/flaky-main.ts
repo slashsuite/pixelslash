@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { and, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
 import { snapshotKeyOf } from "./baselines";
 import { chunk, inChunks } from "./chunks";
@@ -72,11 +73,13 @@ export async function acceptSettledFlakyShots(
   const settled = await settledFlakyShots(db, build);
   const ids = among ? settled.filter((id) => among.includes(id)) : settled;
   // Beside the ids the statement binds the two values it sets.
-  for (const part of chunk(ids, 2))
+  await inOrder(chunk(ids, 2), async (part) => {
     await db
       .update(snapshots)
       .set({ reviewState: "accepted", reviewedAt: new Date() })
       .where(inArray(snapshots.id, part));
+    return true;
+  });
 }
 
 /**

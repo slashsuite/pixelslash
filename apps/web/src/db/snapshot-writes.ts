@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { eq } from "drizzle-orm";
 import type { Db } from "./db";
 import { snapshots } from "./schema";
@@ -88,13 +89,20 @@ export class SnapshotWrites {
     const after = this.after;
     this.queued = new Map();
     this.after = [];
-    for (let i = 0; i < queued.length; i += WRITES_PER_BATCH) {
-      const [first, ...rest] = queued
-        .slice(i, i + WRITES_PER_BATCH)
-        .map(([id, fields]) => this.db.update(snapshots).set(fields).where(eq(snapshots.id, id)));
+    const batches: (typeof queued)[] = [];
+    for (let i = 0; i < queued.length; i += WRITES_PER_BATCH)
+      batches.push(queued.slice(i, i + WRITES_PER_BATCH));
+    await inOrder(batches, async (batch) => {
+      const [first, ...rest] = batch.map(([id, fields]) =>
+        this.db.update(snapshots).set(fields).where(eq(snapshots.id, id)),
+      );
       if (first) await this.db.batch([first, ...rest]);
-    }
-    for (const then of after) await then();
+      return true;
+    });
+    await inOrder(after, async (then) => {
+      await then();
+      return true;
+    });
   }
 
   /** Write everything, what is held included: the end of a run. */

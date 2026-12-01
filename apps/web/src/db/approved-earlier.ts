@@ -157,17 +157,20 @@ export type ChainRule = {
  * hands them to its own baseline, any other ends it with nothing.
  */
 export async function walkChain(db: Db, build: Build, start: Waiting, rule: ChainRule) {
-  let waiting = start;
-  for (let n = 0; n < MAX_HOPS && waiting.size > 0; n++) {
+  /** Hop `n` of the walk: read the links the shots wait on, settle or pass them on, then hop again. */
+  const hop = async (waiting: Waiting, n: number): Promise<void> => {
+    if (n >= MAX_HOPS || waiting.size === 0) return;
     const next: Waiting = new Map();
-    for (const link of await readLinks(db, build, [...waiting.keys()])) {
+    const links = await readLinks(db, build, [...waiting.keys()]);
+    for (const link of links) {
       const ids = waiting.get(link.id) ?? [];
       if (rule.settles(link)) rule.settle(link, ids);
       else if (rule.passes(link) && link.baselineSnapshotId)
         wait(next, link.baselineSnapshotId, ids);
     }
-    waiting = next;
-  }
+    await hop(next, n + 1);
+  };
+  await hop(start, 0);
 }
 
 /**

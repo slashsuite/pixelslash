@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { notFound } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
@@ -202,16 +203,17 @@ export const getBuildPage = createServerFn()
     // A card shows the branch shot (cropped to the change in the browser): a changed or new shot has
     // one, a removed one only has the baseline's. No blob is made for it.
     const thumbs: Record<string, string> = {};
-    for (const shot of view.snapshots) {
+    await inOrder(view.snapshots, async (shot) => {
       const group = reviewGroupOf(shot);
-      if (group !== "changed" && group !== "new") continue;
+      if (group !== "changed" && group !== "new") return true;
       const { branch } = await imageUrls(project.orgId, {
         main: null,
         branch: shot.imageKey,
         diff: null,
       });
       if (branch) thumbs[shot.id] = branch;
-    }
+      return true;
+    });
     const firstBuild = await isFirstBuild(db, view.build);
     /** Review-UI threshold changes to this build's tests (ob 1495), newest first. */
     const names = [...new Set(view.snapshots.map((shot) => shot.name))];
@@ -308,8 +310,10 @@ export const getSnapshotPage = createServerFn()
 
 export const reviewShot = createServerFn({ method: "POST" })
   .validator((d: unknown) => {
-    const state = typeof d === "object" && d !== null ? Reflect.get(d, "state") : null;
-    if (state !== "accepted" && state !== "rejected") throw new Error("state is required");
+    const given: unknown = typeof d === "object" && d !== null ? Reflect.get(d, "state") : null;
+    const state: "accepted" | "rejected" | null =
+      given === "accepted" || given === "rejected" ? given : null;
+    if (state === null) throw new Error("state is required");
     const next = typeof d === "object" && d !== null && Reflect.get(d, "next") === true;
     return { projectId: field(d, "projectId"), snapshotId: field(d, "snapshotId"), state, next };
   })

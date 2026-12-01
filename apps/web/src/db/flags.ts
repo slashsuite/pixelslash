@@ -102,7 +102,9 @@ export async function snapshotFlags(
       ),
     )
     .orderBy(asc(detectionFlags.createdAt), asc(detectionFlags.id));
-  return rows.map(({ createdBy, ...row }) => ({ ...row, mine: createdBy === input.userId }));
+  return rows.map(({ createdBy, ...row }) =>
+    Object.assign(row, { mine: createdBy === input.userId }),
+  );
 }
 
 /**
@@ -179,10 +181,11 @@ export async function projectFlags(
   const shown = page ? rows.slice(0, page.limit) : rows;
   const last = shown.at(-1);
   return {
-    flags: shown.map(({ diffStatus, diffResult, diffOptions, ...row }) => ({
-      ...row,
-      measured: { diffStatus, changedPixels: diffResult?.changedPixels ?? null, diffOptions },
-    })),
+    flags: shown.map(({ diffStatus, diffResult, diffOptions, ...row }) =>
+      Object.assign(row, {
+        measured: { diffStatus, changedPixels: diffResult?.changedPixels ?? null, diffOptions },
+      }),
+    ),
     next: more && last ? { createdAt: last.createdAt, id: last.id } : null,
   };
 }
