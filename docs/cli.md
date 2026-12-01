@@ -367,6 +367,8 @@ The same file with every key set, the other keys are described on the sections t
 
 ### Tolerance, flaky policy and retries
 
+[Flaky shots](concepts/flaky-shots.md) explains flaky shots end to end; this section is the config keys.
+
 Three keys decide how a shot is compared and what happens when it differs from itself. Set them at the top level for every route, or on one route:
 
 ```json
@@ -1048,6 +1050,8 @@ Sending a shot again (same name, platform, browser, viewport, theme) replaces it
 
 ### Flaky shots
 
+[Flaky shots](concepts/flaky-shots.md) is the guide; this section is the reference for detection on upload.
+
 A shot is **flaky** when it differs from itself: the same page, captured again, gives different pixels. `upload` finds these before they reach a reviewer, by capturing every changed shot again:
 
 ```sh
@@ -1072,6 +1076,8 @@ Before it uploads, the CLI diffs each shot against the baseline the server picke
 - Exit codes do not change: a flaky shot is said and sent, and whether it blocks the build is the server's decision.
 
 ### Fixing a flake locally
+
+[Flaky shots](concepts/flaky-shots.md#find-the-cause-pixelslash-flake-id) walks through a fix; this section is every flag.
 
 Reproduce a flaky shot on your own machine, so a fix can be seen to hold before anyone says it does:
 

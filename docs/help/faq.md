@@ -14,7 +14,7 @@ Each of these is opt-in and off by default. Everything else stays on the machine
 - **Figma.** A Figma fetch sends your Figma token and the file or node ids to Figma's API, and nothing from your pages.
 - **Your coding agent.** The MCP server (`pixelslash mcp`) returns shots, for example from `capture_local`, to the agent that called it, so where they go next is that agent's model.
 
-[The privacy rule](../cli.md#uploading-to-a-server) is the full statement.
+[Upload to a server](../cli.md#uploading-to-a-server) is the full statement.
 
 ## Do I need a server?
 
@@ -30,7 +30,7 @@ No. Storybook is one way to capture: PixelSlash reads a running Storybook 7 or l
 
 ## Why is every shot new?
 
-Because a shot's identity is more than its name: name, platform, browser, viewport and theme all have to match a baseline before anything is compared. A new viewport, a renamed route, a new browser or the branch's first build all produce shots the server has no baseline for.
+Because a shot's identity is more than its name: name, platform, browser, viewport and theme all have to match a baseline before anything is compared. A new viewport, a renamed route or a new browser all produce shots the server has no baseline for. A branch's first build is not new on its own: it is measured against the accepted shots at its merge-base, and its shots are new only when that commit and its ancestors have none.
 
 On a server, a shot is `new` when the branch has no earlier shot of it and there is no accepted shot at the merge-base or its ancestors. A shot from another machine is not `new`: it is refused as [a fingerprint from another environment](../concepts/fingerprints.md#on-a-server-not-compared).
 
@@ -44,7 +44,7 @@ To make CI wait for a person, end the job on `pixelslash status --wait` (or `upl
 
 Yes. `@slashsuite/pixelslash-playwright` gives your test a `snapshot(page, name, { ignore, redact })` call that settles the page, writes the PNG and records the ignore boxes. The directory it writes is a shot directory, so `pixelslash upload` takes it unchanged.
 
-It runs under plain `npx playwright test` on Node. [Snapshots from your own Playwright tests](../cli.md#snapshots-from-your-own-playwright-tests) has the import and the flags.
+It runs under plain `npx playwright test` on Node. [Capture from Playwright tests](../cli.md#snapshots-from-your-own-playwright-tests) has the import and the flags.
 
 ## Which operating systems does it run on?
 

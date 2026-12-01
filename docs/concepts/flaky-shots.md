@@ -102,6 +102,14 @@ The `flaky` setting says what a flaky shot does to the build. Set it at the top 
 
 Storybook stories use the tags `pixelslash-flaky-review` and `pixelslash-flaky-skip`.
 
+## On the server: the Flakes list
+
+The server keeps one flaky shot per shot key (name, platform, browser, viewport, theme), open or resolved, with the evidence of every build that detected it. A later detection adds its evidence, and a detection on a resolved one reopens it. A reviewer can also mark a shot flaky by hand on its shot page, with an optional note.
+
+Each project's **Flakes** list shows the open ones first, with their runs. Resolve one there with a note, or reopen it. The build page, each card and the shot page badge a flaky shot and link to it. The shot page shows the runs side by side, how many differed, the policy in effect and the config line that sets the other policy, to copy. Resolving leaves shots already labelled flaky as they were.
+
+A flaky shot never changes an exit code: whether it blocks the build is the server's call, by the policy below.
+
 ## Find the cause: `pixelslash flake ID`
 
 `pixelslash flakes` lists the open flaky shots on the server:
@@ -154,5 +162,5 @@ not resolved: the shot is still unstable here
 ## Next
 
 - [Ignore or redact](ignore-or-redact.md): for an area that will always change.
-- [Fixing a flake locally](../cli.md#fixing-a-flake-locally): every flag of `flake`.
+- [Detecting flaky shots on the server](../cli.md#flaky-shots): every flag of `flakes` and `flake`, and the upload fields.
 - [The review flow](review-flow.md): what a waiting shot blocks.
