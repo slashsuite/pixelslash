@@ -1,80 +1,30 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
-import { FINGERPRINT, type Ctx, context, onlyShot, rows, sha, upload } from "#/diff/test-builds";
-import { RED, shot } from "#/diff/test-shots";
+import { context, onlyShot, rows } from "#/diff/test-builds";
 import { sha256Bytes } from "#/lib/crypto";
-import { orgSweepBlobs } from "#/storage/blobs";
-import { type Build, ImageUnknownError, createBuild, getBuild, putSnapshot } from "./builds";
+import { ImageUnknownError, putSnapshot } from "./builds";
 import { putHeldSnapshots } from "./held-snapshots";
-import { DELETING_FRESH_MS, SWEEP_WAIT_MS, type UploadHooks } from "./image-deletes";
+import { SWEEP_WAIT_MS, type UploadHooks } from "./image-deletes";
 import { applyOrphans, planOrphans } from "./orphans";
-import { builds, snapshots } from "./schema";
+import { builds } from "./schema";
 import { imageDeletes } from "./schema-image-deletes";
+import {
+  NOW,
+  images,
+  input,
+  opened,
+  pngOf,
+  renameImage,
+  send,
+  storeFor,
+  stored,
+} from "./test-sweep-race";
 
 /**
  * An upload that names a stored image without putting it, against the orphan sweep deleting that
  * image. The hooks put the upload exactly where the race is: after the sweep has read the rows again
  * and before it deletes.
  */
-
-const NOW = new Date("2026-10-28T12:00:00Z");
-
-const storeFor = (ctx: Ctx) => (orgId: string) => orgSweepBlobs(ctx.blobs.store, orgId);
-const images = (ctx: Ctx) =>
-  [...ctx.blobs.data.keys()]
-    .filter((k) => k.startsWith(`orgs/${ctx.orgId}/images/`))
-    .map((k) => k.slice(`orgs/${ctx.orgId}/`.length));
-
-const pngOf = (n: number) => shot({ blocks: [{ x: n, y: n, w: 12, h: 12, rgb: RED }] });
-
-const input = {
-  name: "pricing",
-  platform: "linux",
-  browser: "chromium",
-  viewport: "1280x720",
-  theme: "light",
-  tags: [],
-  diff: {},
-  ignore: [],
-  fingerprint: FINGERPRINT,
-  flaky: null,
-};
-
-/** A finished build of one shot, on a branch of its own: the image it stores is `images/<hash>.png`. */
-async function stored(ctx: Ctx, png: Uint8Array<ArrayBuffer>) {
-  const build = await upload(ctx, { branch: "feature-2", commit: sha(2), shots: [{ png }] });
-  return { build, row: await onlyShot(ctx, build) };
-}
-
-/** An open build, as a client has before it sends its shots. */
-async function opened(ctx: Ctx, n: number): Promise<Build> {
-  const id = await createBuild(ctx.db, ctx.projectId, {
-    commitSha: sha(n),
-    branch: `upload-${n}`,
-    mergeBaseSha: null,
-    ancestorShas: [],
-    prNumber: null,
-    brief: null,
-  });
-  return getBuild(ctx.db, ctx.projectId, id);
-}
-
-/** Send `png` to `build` with its bytes, or by its hash alone. */
-const send = async (
-  ctx: Ctx,
-  build: Build,
-  png: Uint8Array<ArrayBuffer>,
-  { byHash = false, hooks }: { byHash?: boolean; hooks?: UploadHooks } = {},
-) =>
-  putSnapshot({ db: ctx.db, blobs: ctx.scoped, hooks }, build, {
-    input,
-    png: byHash ? { sha256: await sha256Bytes(png.buffer) } : png.buffer,
-    flake: null,
-  });
-
-/** Point a row at another key, so the sweep's reads do not see it name `key`; and back. */
-const renameImage = (ctx: Ctx, id: string, key: string) =>
-  ctx.db.update(snapshots).set({ imageKey: key }).where(eq(snapshots.id, id));
 
 /** A sleep whose first call opens `waiting` and holds until `release` settles; later calls return at once. */
 function pauseOnce(waiting: () => void, release: Promise<void>): UploadHooks["sleep"] {
@@ -236,11 +186,12 @@ describe("an upload against the orphan sweep", () => {
     const now = Date.now();
     await ctx.db
       .insert(imageDeletes)
-      .values({ orgId: ctx.orgId, key: row.imageKey, at: new Date(now - DELETING_FRESH_MS - 1) });
+      .values({ orgId: ctx.orgId, key: row.imageKey, at: new Date(now - 61 * 60_000) });
     const hooks = { sleep: noSleep, now: () => now };
     await send(ctx, await opened(ctx, 5), png, { hooks });
     await send(ctx, await opened(ctx, 6), png, { byHash: true, hooks });
-    const fresh = { ...hooks, now: () => now - 2 };
+    // The same mark, read two minutes earlier, is 59 minutes old.
+    const fresh = { ...hooks, now: () => now - 2 * 60_000 };
     await expect(
       send(ctx, await opened(ctx, 7), png, { byHash: true, hooks: fresh }),
     ).rejects.toThrow(ImageUnknownError);
