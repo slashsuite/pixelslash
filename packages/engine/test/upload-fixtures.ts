@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { inOrder } from "../src/in-order.ts";
 
 /** Shared by the upload tests: temp git repos and shot dirs, removed by `cleanup`. */
 const dirs: string[] = [];
@@ -127,10 +128,11 @@ export async function snapshotDir(
   manifest: object = { version: 1, snapshots: entries },
 ) {
   const dir = await tmp();
-  for (const e of entries) {
+  await inOrder(entries, async (e) => {
     await mkdir(join(dir, e.file, ".."), { recursive: true });
     await Bun.write(join(dir, e.file), PNG_HEAD);
-  }
+    return true;
+  });
   await Bun.write(join(dir, "manifest.json"), JSON.stringify(manifest));
   return dir;
 }

@@ -15,8 +15,27 @@ type Manifest = {
 };
 
 const root = join(import.meta.dirname, "../..");
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const isStrings = (v: unknown): v is Record<string, string> =>
+  isRecord(v) && Object.values(v).every((x) => typeof x === "string");
+const absentOr = (v: unknown, ok: (x: unknown) => boolean) => v === undefined || ok(v);
+
+function isManifest(v: unknown): v is Manifest {
+  return (
+    isRecord(v) &&
+    absentOr(v.workspaces, (w) => Array.isArray(w) && w.every((p) => typeof p === "string")) &&
+    absentOr(v.catalog, isStrings) &&
+    absentOr(v.catalogs, (c) => isRecord(c) && Object.values(c).every(isStrings)) &&
+    absentOr(v.dependencies, isStrings) &&
+    absentOr(v.devDependencies, isStrings)
+  );
+}
+
 function read(dir: string): Manifest {
-  const manifest: Manifest = JSON.parse(readFileSync(join(root, dir, "package.json"), "utf8"));
+  const manifest: unknown = JSON.parse(readFileSync(join(root, dir, "package.json"), "utf8"));
+  if (!isManifest(manifest))
+    throw new Error(`${dir}/package.json is not a manifest this test reads`);
   return manifest;
 }
 const rootManifest = read(".");

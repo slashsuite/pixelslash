@@ -22,10 +22,8 @@ const report = (fetch: () => Promise<Response>) =>
 
 afterAll(cleanup);
 
-const story = (id: string, title: string, name: string, tags: string[] = []) => [
-  id,
-  { type: "story", id, title, name, importPath: "./x.stories.tsx", tags },
-];
+const story = (id: string, title: string, name: string, tags: string[] = []) =>
+  [id, { type: "story", id, title, name, importPath: "./x.stories.tsx", tags }] as const;
 
 const INDEX = {
   v: 5,
@@ -85,7 +83,12 @@ async function api(exclude: string[], finalised: object[] = [{ status: "passed" 
       if (!Array.isArray(keys)) throw new Error("baselines: no keys");
       return Response.json({
         diff_location: "server",
-        baselines: keys.map((key) => ({ key, baseline: null, carry: null, accepted: null })),
+        baselines: keys.map((key: unknown) => ({
+          key,
+          baseline: null,
+          carry: null,
+          accepted: null,
+        })),
       });
     }
     if (c.url.endsWith("/finalize")) return Response.json(finalised[n++] ?? finalised.at(-1));
@@ -154,7 +157,8 @@ describe("renderBundle", () => {
     );
     expect(outcome.ok).toBe(false);
     const reported = fake.calls.find((c) => c.url.endsWith("/builds/b1/render-error"));
-    expect(reported?.body).toMatchObject({ error: expect.stringMatching(/ui-card-broken.*boom/) });
+    const error: unknown = expect.stringMatching(/ui-card-broken.*boom/);
+    expect(reported?.body).toMatchObject({ error });
     expect(fake.calls.some((c) => c.url.endsWith("/finalize"))).toBe(false);
     expect(await readdir(scratch)).toEqual([]);
   }, 60_000);

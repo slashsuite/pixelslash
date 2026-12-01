@@ -8,6 +8,7 @@ import { devController } from "../src/dev-session.ts";
 import { debounce, notIgnored, watchTree } from "../src/dev-watch.ts";
 import { DevLockError, UsageError } from "../src/errors.ts";
 import { cleanupDev, fakeSession, tmpDir, tmpStore } from "./dev-fixtures.ts";
+import { inOrder } from "../src/in-order.ts";
 
 afterAll(cleanupDev);
 
@@ -15,13 +16,18 @@ afterAll(cleanupDev);
 
 async function until<T>(get: () => Promise<T | undefined>, ms = 5000): Promise<T> {
   const end = Date.now() + ms;
-  while (Date.now() < end) {
+  const poll = async (): Promise<T> => {
+    if (Date.now() >= end) throw new Error("timed out");
     const v = await get();
     if (v !== undefined) return v;
     await Bun.sleep(20);
-  }
-  throw new Error("timed out");
+    return poll();
+  };
+  return poll();
 }
+
+const isDevState = (v: unknown): v is DevState =>
+  typeof v === "object" && v !== null && "latest" in v && "timeline" in v;
 
 async function git(cwd: string, ...args: string[]): Promise<void> {
   const proc = Bun.spawn(["git", ...args], { cwd, stdout: "ignore", stderr: "ignore" });
@@ -138,7 +144,7 @@ describe("dev session", () => {
   });
 
   test("a claim that loses the race on both attempts throws instead of naming itself (PS-393)", async () => {
-    for (const second of ["gone", "ours"] as const) {
+    await inOrder(["gone", "ours"] as const, async (second) => {
       const store = await tmpStore();
       const lockPath = join(store.root, "session.json");
       await claimSession(store, { pid: 101, url: null, target: "x" });
@@ -160,7 +166,8 @@ describe("dev session", () => {
       await expect(
         claimSession(store, { pid: 202, url: null, target: "x" }, racing),
       ).rejects.toThrow(DevLockError);
-    }
+      return true;
+    });
   });
 
   test("a save shows its pixel result on the live page within 2 s of the page settling", async () => {
@@ -184,7 +191,9 @@ describe("dev session", () => {
     const stop = await watchTree({ root, paths: ["."] }, bounce.touch);
     const state = async (): Promise<DevState> => {
       const res = await fetch(`${live.url}/api/state`);
-      return JSON.parse(await res.text());
+      const body: unknown = JSON.parse(await res.text());
+      if (!isDevState(body)) throw new Error("/api/state is not a dev state");
+      return body;
     };
     try {
       await ctl.run();

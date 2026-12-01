@@ -6,6 +6,7 @@ import { describe, expect, test } from "vitest";
 import type { DiffIgnore, DiffOptions } from "../src/diff.ts";
 import { isDiffExports } from "../src/diff-exports.ts";
 import { wasmDiff, wasmDiffBanded } from "../src/diff-wasm.ts";
+import { inOrder } from "../src/in-order.ts";
 
 // PS-191: the tile pass hashes 64 px tiles and runs the pixel loop and the region pass only where
 // they differ. It must give the whole-overlap answer, overlay included, or it is not an option. On
@@ -194,15 +195,21 @@ describe("the banded pixel loop at its edges (PS-464)", () => {
     ["no change at all", png(300, 400)],
   ] as const)("%s", async (_, branch) => {
     const pair: [Buffer, Buffer] = [png(300, 400), branch];
-    for (const rows of [1, 2, 3, 100]) expect(await banded(pair, rows)).toEqual(diffed(pair, true));
+    await inOrder([1, 2, 3, 100], async (rows) => {
+      expect(await banded(pair, rows)).toEqual(diffed(pair, true));
+      return true;
+    });
   });
 
   test("shots of different sizes, and one shorter than a tile", async () => {
-    for (const pair of [
+    const pairs: [Buffer, Buffer][] = [
       [png(300, 400), png(270, 430, square(260, 395, 4))],
       [png(40, 30), png(100, 90, square(1, 1, 2))],
-    ] as [Buffer, Buffer][])
+    ];
+    await inOrder(pairs, async (pair) => {
       expect(await banded(pair, 1)).toEqual(diffed(pair, true));
+      return true;
+    });
   });
 
   test("a diff after another starts from zero counts, not the last one's", async () => {

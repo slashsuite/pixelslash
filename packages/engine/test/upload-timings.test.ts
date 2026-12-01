@@ -5,6 +5,12 @@ import { uploadSnapshots } from "../src/upload.ts";
 import { fakeServer } from "./fake-server.ts";
 import { cleanup, entry, gitOpts, repo, snapshotDir } from "./upload-fixtures.ts";
 
+/** `expect.any(Number)`, typed as what it is checked against. */
+const aNumber: unknown = expect.any(Number);
+/** A list holding an entry with `fields`, among others. */
+const withBatch = (fields: Record<string, unknown>): unknown =>
+  expect.arrayContaining([expect.objectContaining(fields)]);
+
 afterAll(cleanup);
 
 /** The capture's profile, the host and the workers go to the server in the finalize body. */
@@ -29,18 +35,16 @@ describe("the timings an upload sends", () => {
       timings: {
         captureWallMs: 450,
         workers: { capture: 2, upload: 2 },
-        host: { cores: expect.any(Number), loadStart: 1.25, loadEnd: expect.any(Number) },
+        host: { cores: aNumber, loadStart: 1.25, loadEnd: aNumber },
         shots: [{ name: "home", captureMs: 800, setupMs: 40, measureMs: 12 }],
         upload: {
-          batches: expect.arrayContaining([
-            expect.objectContaining({
-              step: "upload",
-              p50Ms: expect.any(Number),
-              p90Ms: expect.any(Number),
-              maxMs: expect.any(Number),
-              wallMs: expect.any(Number),
-            }),
-          ]),
+          batches: withBatch({
+            step: "upload",
+            p50Ms: aNumber,
+            p90Ms: aNumber,
+            maxMs: aNumber,
+            wallMs: aNumber,
+          }),
         },
       },
     });
@@ -61,7 +65,7 @@ describe("the timings an upload sends", () => {
     );
     expect(result.timings).toMatchObject({
       workers: { upload: 1 },
-      host: { cores: expect.any(Number) },
+      host: { cores: aNumber },
     });
     expect(result.timings).not.toHaveProperty("captureWallMs");
     expect(result.timings.workers).not.toHaveProperty("capture");
@@ -90,9 +94,7 @@ describe("the timings an upload sends", () => {
     expect(server.calls.at(-1)?.body).toMatchObject({
       timings: {
         upload: {
-          batches: expect.arrayContaining([
-            expect.objectContaining({ step: "upload", server: { db: 6, blob: 2, total: 10 } }),
-          ]),
+          batches: withBatch({ step: "upload", server: { db: 6, blob: 2, total: 10 } }),
         },
       },
     });

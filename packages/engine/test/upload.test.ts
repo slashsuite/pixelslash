@@ -17,6 +17,10 @@ import {
   snapshotDir,
   tmp,
 } from "./upload-fixtures.ts";
+import { inOrder } from "../src/in-order.ts";
+
+/** `expect.any(Number)`, typed as what it is checked against. */
+const aNumber: unknown = expect.any(Number);
 
 afterAll(cleanup);
 
@@ -74,10 +78,12 @@ describe("gitContext", () => {
       ciRunId: 19876543210,
     });
     // A run id that is not a whole positive number is no run id, never a guess.
-    for (const GITHUB_RUN_ID of ["", "0", "12a", "-3", "1.5"])
+    await inOrder(["", "0", "12a", "-3", "1.5"], async (GITHUB_RUN_ID) => {
       expect((await gitContext(gitOpts(dir, { env: { ...env, GITHUB_RUN_ID } }))).ciRunId).toBe(
         null,
       );
+      return true;
+    });
     expect(await gitContext(gitOpts(dir, { env, branch: "b", pr: 7 }))).toMatchObject({
       branch: "b",
       prNumber: 7,
@@ -205,15 +211,15 @@ describe("uploadSnapshots", () => {
     );
     expect(server.calls.at(-1)?.body).toMatchObject({
       timings: {
-        totalMs: expect.any(Number),
+        totalMs: aNumber,
         captureMs: 800,
         shots: captured.shots,
         upload: {
-          totalMs: expect.any(Number),
+          totalMs: aNumber,
           batches: [
-            { step: "open build", count: 1, ms: expect.any(Number) },
-            { step: "check known images", count: 1, ms: expect.any(Number) },
-            { step: "upload", count: 2, ms: expect.any(Number) },
+            { step: "open build", count: 1, ms: aNumber },
+            { step: "check known images", count: 1, ms: aNumber },
+            { step: "upload", count: 2, ms: aNumber },
           ],
         },
       },

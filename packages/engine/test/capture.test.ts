@@ -8,6 +8,14 @@ import {
 } from "../src/capture.ts";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+/** `n` ticks, one after another. */
+const ticks = async (n: number): Promise<void> => {
+  if (n === 0) return;
+  await tick();
+  return ticks(n - 1);
+};
+/** `expect.any(Number)`, typed as what it is checked against. */
+const aNumber: unknown = expect.any(Number);
 
 describe("settleCapture", () => {
   test("with no tracker it waits fonts, images loaded then decoded, networkidle, then two frames, in order", async () => {
@@ -48,10 +56,10 @@ describe("settleCapture", () => {
     release();
     // Each condition is timed apart (PS-195).
     expect(await done).toEqual({
-      fontsMs: expect.any(Number),
-      imagesMs: expect.any(Number),
-      networkIdleMs: expect.any(Number),
-      framesMs: expect.any(Number),
+      fontsMs: aNumber,
+      imagesMs: aNumber,
+      networkIdleMs: aNumber,
+      framesMs: aNumber,
       idleMs: 0,
     });
   });
@@ -146,7 +154,7 @@ describe("settleCapture with an in-flight tracker", () => {
       waitForLoadState: async () => void calls.push("networkidle"),
     };
     const done = settleCapture(page, 5_000, inflight);
-    for (let i = 0; i < 5; i += 1) await tick();
+    await ticks(5);
     expect(calls).toEqual(["fonts", "waitForFunction", "decode", "frames", "idle"]);
     // Still waiting: the count is 1, so the frames have not run a second time.
     events.emit("requestfailed");
@@ -178,7 +186,7 @@ describe("settleCapture with an in-flight tracker", () => {
       waitForLoadState: async () => {},
     };
     const done = settleCapture(page, 5_000, inflight);
-    for (let i = 0; i < 5; i += 1) await tick();
+    await ticks(5);
     expect(calls).toEqual(["fonts", "decode", "frames", "idle"]);
     events.emit("requestfinished");
     await done;

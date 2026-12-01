@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compareSnapshots } from "../src/compare-snapshots.ts";
+import { inOrder } from "../src/in-order.ts";
 
 const dirs: string[] = [];
 afterAll(() => Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true }))));
@@ -33,7 +34,10 @@ function entry(name: string, theme: "light" | "dark") {
 async function snapshotDir(snapshots: ReturnType<typeof entry>[]): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "pixelslash-compare-"));
   dirs.push(dir);
-  for (const s of snapshots) await Bun.write(join(dir, s.file), solidPng());
+  await inOrder(snapshots, async (s) => {
+    await Bun.write(join(dir, s.file), solidPng());
+    return true;
+  });
   await Bun.write(join(dir, "manifest.json"), JSON.stringify({ version: 1, snapshots }));
   return dir;
 }

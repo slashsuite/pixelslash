@@ -9,6 +9,7 @@ import {
   readIteration,
   readPins,
 } from "./dev-store.ts";
+import { inOrder } from "./in-order.ts";
 
 /**
  * `pixelslash dev`'s live page (ob 1740), on 127.0.0.1 and a free port. The page polls
@@ -56,13 +57,14 @@ async function timeline(
 ): Promise<Step[]> {
   const ids = (await listIterations(store)).toReversed();
   const steps: Step[] = [];
-  for (const id of ids) {
-    if (steps.length >= limit && !pins.includes(id)) continue;
+  await inOrder(ids, async (id) => {
+    if (steps.length >= limit && !pins.includes(id)) return true;
     const it = await readIteration(store, id);
-    if (!it || it.target !== target) continue;
+    if (!it || it.target !== target) return true;
     const { at, against, counts, regions, changedPixels, timings, error } = it;
     steps.push({ id, at, against, counts, regions, changedPixels, timings, error });
-  }
+    return true;
+  });
   return steps;
 }
 

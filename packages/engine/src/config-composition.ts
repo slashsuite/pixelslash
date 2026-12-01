@@ -43,8 +43,8 @@ export function parseComposition(v: unknown, fail: Fail): CompositionConfig | un
     if (!KEYS.has(k))
       fail(`composition.${k}`, "is not a composition option (library, name, custom)");
   const library = text(Reflect.get(v, "library"), "composition.library", fail);
-  const name = Reflect.get(v, "name");
-  const custom = Reflect.get(v, "custom") ?? [];
+  const name: unknown = Reflect.get(v, "name");
+  const custom: unknown = Reflect.get(v, "custom") ?? [];
   if (!Array.isArray(custom))
     fail("composition.custom", "must be an array of { selector, reason }");
   return {

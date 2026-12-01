@@ -239,15 +239,17 @@ export async function mapInOrder<T, R>(
   const queue = items.entries();
   let failure: { error: unknown } | undefined;
   // Every lane pulls from the one iterator, so each item is taken once.
-  const lane = async () => {
-    for (const [i, item] of queue) {
-      try {
-        results[i] = await fn(item, i);
-      } catch (error) {
-        failure ??= { error };
-      }
-      if (failure) return;
+  const lane = async (): Promise<void> => {
+    const next = queue.next();
+    if (next.done === true) return;
+    const [i, item] = next.value;
+    try {
+      results[i] = await fn(item, i);
+    } catch (error) {
+      failure ??= { error };
     }
+    if (failure) return;
+    return lane();
   };
   await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, lane));
   if (failure) throw failure.error;

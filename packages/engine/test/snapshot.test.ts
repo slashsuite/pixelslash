@@ -6,7 +6,9 @@ import { fileURLToPath } from "node:url";
 import { PNG } from "pngjs";
 import { parseConfig, type Action } from "../src/config.ts";
 import { paintRects } from "../src/paint-rects.ts";
-import { captureSnapshots, toImageRects, type SnapshotManifest } from "../src/snapshot.ts";
+import { readManifest } from "../src/manifest.ts";
+import { captureSnapshots, toImageRects } from "../src/snapshot.ts";
+import { inOrder } from "../src/in-order.ts";
 
 const SITE = fileURLToPath(new URL("../../../fixtures/capture/site", import.meta.url));
 const dirs: string[] = [];
@@ -90,13 +92,15 @@ describe("captureSnapshots", () => {
       "motion/desktop.png",
       "masks/desktop.png",
     ]);
-    for (const { file } of first.manifest.snapshots) {
+    await inOrder(first.manifest.snapshots, async ({ file }) => {
       const left = await Bun.file(join(a, file)).bytes();
       const right = await Bun.file(join(b, file)).bytes();
       expect({ file, same: Buffer.compare(left, right) === 0 }).toEqual({ file, same: true });
-    }
-    const manifest: SnapshotManifest = await Bun.file(join(a, "manifest.json")).json();
-    expect(await Bun.file(join(b, "manifest.json")).json()).toEqual(manifest);
+      return true;
+    });
+    const written: unknown = await Bun.file(join(a, "manifest.json")).json();
+    expect(await Bun.file(join(b, "manifest.json")).json()).toEqual(written);
+    const manifest = await readManifest(a);
     expect(manifest.version).toBe(1);
     const [entry] = manifest.snapshots;
     expect(entry).toMatchObject({

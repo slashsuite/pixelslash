@@ -9,10 +9,15 @@ const [selector = "", ...bodies] = process.argv.slice(2);
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage();
-  for (const [i, body] of bodies.entries()) {
+  /** @param {number} i */
+  const shoot = async (i) => {
+    const body = bodies[i];
+    if (body === undefined) return;
     await page.setContent(body);
     await snapshot(page, `shot-${i}`, { ignore: [selector] });
-  }
+    await shoot(i + 1);
+  };
+  await shoot(0);
 } finally {
   await browser.close();
 }

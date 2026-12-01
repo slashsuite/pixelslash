@@ -18,6 +18,7 @@ import { BENCH_DIR } from "./corpus.ts";
 import { pixelslashDiff } from "./pixelslash.ts";
 import type { Rect } from "./regions.ts";
 import { say } from "./say.ts";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 
 export const IMAGE_TAG = "pixelslash-capture:dev";
 const ROOT = join(BENCH_DIR, "..");
@@ -140,9 +141,13 @@ async function pairsFor(
   work: string,
 ): Promise<PairOutcome[]> {
   const pairs: PairOutcome[] = [];
-  for (let pair = 1; pair <= PAIRS; pair++)
+  // Pairs 1 to PAIRS, one after another.
+  const shoot = async (pair: number): Promise<PairOutcome[]> => {
+    if (pair > PAIRS) return pairs;
     pairs.push(await outcome({ arm, page, pair }, origin, work));
-  return pairs;
+    return shoot(pair + 1);
+  };
+  return shoot(1);
 }
 
 /** Build the image from this tree (layers are cached, so this is quick when only sources moved). */
@@ -182,15 +187,14 @@ export async function runCaptureStage(): Promise<CaptureStage | null> {
   const pages = servePages();
   try {
     const rows: CaptureStageRow[] = [];
-    for (const page of CAPTURE_PAGES) {
+    await inOrder(CAPTURE_PAGES, async (page) => {
       say(`capture: ${page.name}`);
-      const arms = {
-        image: await pairsFor("image", page, pages.origin, work),
-        bare: await pairsFor("bare", page, pages.origin, work),
-        control: await pairsFor("control", page, pages.origin, work),
-      };
-      rows.push({ page, arms });
-    }
+      const image = await pairsFor("image", page, pages.origin, work);
+      const bare = await pairsFor("bare", page, pages.origin, work);
+      const control = await pairsFor("control", page, pages.origin, work);
+      rows.push({ page, arms: { image, bare, control } });
+      return true;
+    });
     return {
       rows,
       imageVersion: await imageVersion(),

@@ -18,6 +18,7 @@ import {
   withPinsLock,
 } from "../src/dev-store.ts";
 import { cleanupDev, fakeSession, tmpStore } from "./dev-fixtures.ts";
+import { inOrder } from "../src/in-order.ts";
 
 afterAll(cleanupDev);
 
@@ -73,10 +74,11 @@ describe("dev iterations", () => {
     const store = await tmpStore();
     const { session, page } = fakeSession(0);
     const ids: string[] = [];
-    for (let i = 0; i < 4; i++) {
+    await inOrder([0, 1, 2, 3], async (i) => {
       page.at = i;
       ids.push((await runIteration({ store, session, target: "index", maxBytes: MAX })).id);
-    }
+      return true;
+    });
     await pinIteration(store, ids[0]);
     const removed = await pruneIterations(store, 1);
     expect(removed).toEqual([ids[1]]);
@@ -88,10 +90,11 @@ describe("dev iterations", () => {
     const { session, page } = fakeSession(0);
     const pinned = (await runIteration({ store, session, target: "index", maxBytes: MAX })).id;
     await pinIteration(store, pinned);
-    for (let i = 1; i < 4; i++) {
+    await inOrder([1, 2, 3], async (i) => {
       page.at = i;
       await runIteration({ store, session, target: "index", maxBytes: 1 });
-    }
+      return true;
+    });
     const left = await listIterations(store);
     // The pin, which is also what the newest was compared with, and the newest.
     expect(left).toEqual([pinned, (await latestIteration(store))?.id]);
@@ -201,10 +204,11 @@ async function three() {
   const store = await tmpStore();
   const { session, page } = fakeSession(0);
   const ids: string[] = [];
-  for (let i = 0; i < 3; i++) {
+  await inOrder([0, 1, 2], async (i) => {
     page.at = i;
     ids.push((await runIteration({ store, session, target: "index", maxBytes: MAX })).id);
-  }
+    return true;
+  });
   return { store, ids: { 0: ids[0] ?? "", 1: ids[1] ?? "", 2: ids[2] ?? "" } };
 }
 

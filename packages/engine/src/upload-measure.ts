@@ -13,6 +13,7 @@ import type { SnapshotEntry } from "./snapshot.ts";
 import { elapsed, type ShotTiming } from "./timings.ts";
 import type { Client } from "./upload-client.ts";
 import { sha256Of } from "./upload-form.ts";
+import { inOrder } from "./in-order.ts";
 
 /** `measureShot` in the run's diff pool. */
 const measurePooled = measureShotWith(pooledMeasure);
@@ -32,17 +33,13 @@ export async function sameAsBaselines(
   const named = [pick?.baseline, pick?.accepted].filter((p): p is PickedShot => p != null);
   if (named.length === 0) return false;
   const hash = sha256Of(png);
-  for (const p of named) {
+  return inOrder(named, async (p) => {
     // A hash the server sent settles it either way; only a shot without one is fetched.
-    if (typeof p.sha256 === "string") {
-      if (p.sha256 !== hash) return false;
-      continue;
-    }
+    if (typeof p.sha256 === "string") return p.sha256 === hash;
     const main = mains.get(p.id) ?? (await baselinePng(client, p));
     mains.set(p.id, main);
-    if (!main.equals(png)) return false;
-  }
-  return true;
+    return main.equals(png);
+  });
 }
 
 /**

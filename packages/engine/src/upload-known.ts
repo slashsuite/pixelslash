@@ -3,6 +3,7 @@ import { type SnapshotEntry } from "./snapshot.ts";
 import { pngPath } from "./manifest.ts";
 import { type Client, isObj, send } from "./upload-client.ts";
 import { sha256Of } from "./upload-form.ts";
+import { inOrder } from "./in-order.ts";
 
 /**
  * Which of a directory's PNGs the server already holds (PS-424): each is hashed, the hashes go to
@@ -16,8 +17,10 @@ export const MAX_KNOWN = 1000;
 /** The hashes of `entries`' PNGs, each once. */
 async function hashesOf(dir: string, entries: SnapshotEntry[]): Promise<string[]> {
   const hashes = new Set<string>();
-  for (const e of entries)
+  await inOrder(entries, async (e) => {
     hashes.add(sha256Of(new Uint8Array(await Bun.file(pngPath(dir, e)).arrayBuffer())));
+    return true;
+  });
   return [...hashes];
 }
 

@@ -11,6 +11,7 @@ import type { IgnoreRect } from "./diff.ts";
 import { esc } from "./report.ts";
 import { CROP_CSS, slabStyle } from "./report-crop.ts";
 import type { SnapshotManifest } from "./snapshot.ts";
+import { inOrder } from "./in-order.ts";
 
 /**
  * The gap list of a composition-only capture (ob 1850), as `gaps.json` and `gaps.html` beside the
@@ -205,7 +206,10 @@ export async function writeGapsReport(
 ): Promise<string> {
   const list = gapsList(manifest, library);
   const sizes: Sizes = new Map();
-  for (const e of manifest.snapshots) sizes.set(e.file, await pngSize(join(out, e.file)));
+  await inOrder(manifest.snapshots, async (e) => {
+    sizes.set(e.file, await pngSize(join(out, e.file)));
+    return true;
+  });
   await Bun.write(join(out, "gaps.json"), `${JSON.stringify(list, null, 2)}\n`);
   const path = join(out, "gaps.html");
   await Bun.write(path, renderGaps(list, sizes));

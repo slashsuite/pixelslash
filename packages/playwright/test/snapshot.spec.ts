@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
 import { PNG } from "pngjs";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { keepNativeRaf, snapshot } from "../src/index.ts";
 import { portOf, type ShotMeta, uploadStub } from "./upload-stub.ts";
 
@@ -15,13 +16,19 @@ const exec = promisify(execFile);
 /** This spec runs under Node, as a user's suite does; only the CLI it uploads with runs on Bun. */
 type Manifest = { snapshots: { name: string }[] };
 
+const isNamed = (e: unknown): e is { name: string } =>
+  typeof e === "object" && e !== null && "name" in e && typeof e.name === "string";
+
 async function readManifest(dir: string): Promise<Manifest> {
   const parsed: unknown = JSON.parse(await readFile(join(dir, "manifest.json"), "utf8"));
   if (typeof parsed !== "object" || parsed === null || !("snapshots" in parsed))
     throw new Error(`${dir}/manifest.json has no snapshots`);
   const { snapshots } = parsed;
   if (!Array.isArray(snapshots)) throw new Error(`${dir}/manifest.json: snapshots is not a list`);
-  return { snapshots };
+  const named = snapshots.filter(isNamed);
+  if (named.length !== snapshots.length)
+    throw new Error(`${dir}/manifest.json: a snapshot has no name`);
+  return { snapshots: named };
 }
 
 /** Two PNGs' decoded pixels differ (the bytes alone could differ by compression). */
@@ -93,10 +100,11 @@ async function uploadEach(dirs: string[]): Promise<ShotMeta[]> {
   const url = await stub.ready();
   try {
     const env = { PIXELSLASH_TOKEN: "psci_test", HOME: work };
-    for (const dir of dirs) {
+    await inOrder(dirs, async (dir) => {
       const flags = ["--server", url, "--branch", "e2e", "--flake-retries", "0"];
       await run("bun", [CLI, "upload", dir, ...flags], repo, env);
-    }
+      return true;
+    });
   } finally {
     await stub.stop();
   }
@@ -111,7 +119,7 @@ test.describe("a device scale factor of 2", () => {
   }) => {
     const dirs = [join(work, "run1"), join(work, "run2")];
 
-    for (const dir of dirs) {
+    await inOrder(dirs, async (dir) => {
       await page.goto(`${siteUrl}watch`);
       await page.evaluate(() => window.scrollTo(0, 400));
       const entry = await snapshot(page, "watch", { ignore: [".player"], dir, tags: ["video"] });
@@ -126,7 +134,8 @@ test.describe("a device scale factor of 2", () => {
       });
       const manifest = await readManifest(dir);
       expect(manifest.snapshots).toEqual([entry]);
-    }
+      return true;
+    });
 
     // The video really changed between the runs: without the ignore box the diff says so.
     const [first, second] = dirs.map((d) => join(d, "watch/640x480-light.png"));
@@ -201,7 +210,10 @@ test("with a pinned clock the video stops and the settle still ends", async ({ p
   await page.clock.pauseAt(time);
   await page.goto(`${siteUrl}watch`);
   const dirs = [join(work, "pinned1"), join(work, "pinned2")];
-  for (const dir of dirs) await snapshot(page, "watch", { dir });
+  await inOrder(dirs, async (dir) => {
+    await snapshot(page, "watch", { dir });
+    return true;
+  });
   const [first, second] = dirs.map((d) => join(d, "watch/1280x720-light.png"));
   expect(await pixelsDiffer(first!, second!)).toBe(false);
 });

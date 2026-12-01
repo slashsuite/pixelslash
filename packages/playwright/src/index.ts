@@ -185,10 +185,10 @@ async function shoot(page: Page, selectors: string[], fullPage: boolean) {
 async function locked<T>(dir: string, work: () => Promise<T>): Promise<T> {
   const lock = join(dir, ".manifest.lock");
   const until = Date.now() + LOCK_WAIT_MS;
-  for (;;) {
+  // Try every 10 ms until the lock is ours or the wait runs out.
+  const take = async (): Promise<void> => {
     try {
       await mkdir(lock);
-      break;
     } catch (e) {
       if (!(e instanceof Error && "code" in e && e.code === "EEXIST")) throw e;
       if (Date.now() > until)
@@ -196,13 +196,37 @@ async function locked<T>(dir: string, work: () => Promise<T>): Promise<T> {
           cause: e,
         });
       await sleep(10);
+      return take();
     }
-  }
+  };
+  await take();
   try {
     return await work();
   } finally {
     await rm(lock, { recursive: true, force: true });
   }
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+
+/** An entry as this helper writes one: the fields `identity` and the file name are read from. */
+function isOwnEntry(v: unknown): v is SnapshotEntry {
+  if (!isObject(v) || typeof v["name"] !== "string" || typeof v["file"] !== "string") return false;
+  const variant = v["variant"];
+  if (!isObject(variant) || !isObject(variant["viewport"])) return false;
+  return (
+    typeof variant["viewport"]["width"] === "number" &&
+    typeof variant["viewport"]["height"] === "number"
+  );
+}
+
+/** The manifest an earlier shot of this run wrote, read back; a file not of that shape is refused. */
+function readOwnManifest(path: string, text: string): SnapshotManifest {
+  const parsed: unknown = JSON.parse(text);
+  const snapshots: unknown = isObject(parsed) ? parsed["snapshots"] : undefined;
+  if (!Array.isArray(snapshots) || !snapshots.every(isOwnEntry))
+    throw new Error(`pixelslash: ${path} is not a manifest this helper wrote; clear its dir`);
+  return { version: 1, snapshots };
 }
 
 /** Add `entry` to the dir's manifest, replacing one with its identity; sorted, so reruns match. */
@@ -213,7 +237,7 @@ async function addEntry(dir: string, entry: SnapshotEntry): Promise<void> {
     throw e;
   });
   const manifest: SnapshotManifest =
-    text !== undefined ? JSON.parse(text) : { version: 1, snapshots: [] };
+    text !== undefined ? readOwnManifest(path, text) : { version: 1, snapshots: [] };
   const id = identity(entry);
   const clash = manifest.snapshots.find((e) => identity(e) === id && e.file !== entry.file);
   if (clash)

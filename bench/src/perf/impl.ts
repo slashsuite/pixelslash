@@ -102,12 +102,21 @@ export async function measureImpls(
     command,
     steps: new Map<StepId, ImplStep>(steps.map((s) => [s, empty()])),
   }));
-  for (let round = 0; round <= opts.rounds; round += 1) {
+  // Each round samples every step of every command, in that order; round 0 is the warm-up.
+  const pairs = steps.flatMap((step) => measured.map((m) => ({ step, m })));
+  const sampleFrom = async (round: number, at: number): Promise<void> => {
+    const pair = pairs[at];
+    if (pair === undefined) return;
+    await sampleOnce(pair.m, pair.step, opts, round > 0);
+    return sampleFrom(round, at + 1);
+  };
+  const roundFrom = async (round: number): Promise<void> => {
+    if (round > opts.rounds) return;
     opts.progress?.(round === 0 ? "warm-up round" : `round ${round}/${opts.rounds}`);
-    for (const step of steps) {
-      for (const m of measured) await sampleOnce(m, step, opts, round > 0);
-    }
-  }
+    await sampleFrom(round, 0);
+    return roundFrom(round + 1);
+  };
+  await roundFrom(0);
   return measured;
 }
 

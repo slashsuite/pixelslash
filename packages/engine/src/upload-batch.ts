@@ -73,13 +73,24 @@ export function heldBatch(
     // The shots the server stored count at once, so a resend that fails leaves progress true.
     const resend = missing ? shots.filter((s) => missing.has(s.hash)) : shots;
     for (let i = 0; i < shots.length - resend.length; i++) sent();
-    for (let i = 0; i < resend.length; i += RESEND_AT_ONCE)
+    // RESEND_AT_ONCE at a time, one group after another, from offset `i`.
+    const resendFrom = async (i: number): Promise<void> => {
+      if (i >= resend.length) return;
       await Promise.all(
         resend.slice(i, i + RESEND_AT_ONCE).map(async (shot) => {
           await put(shot, missing === undefined);
           sent();
         }),
       );
+      return resendFrom(i + RESEND_AT_ONCE);
+    };
+    await resendFrom(0);
+  }
+  /** Register the queue MAX_BATCH at a time until it is empty. */
+  async function drain(): Promise<void> {
+    if (queue.length === 0) return;
+    await register(queue.splice(0, MAX_BATCH));
+    return drain();
   }
   return {
     /** Whether a shot with these extras may be registered here: it sends nothing but its meta. */
@@ -89,7 +100,7 @@ export function heldBatch(
       if (queue.length >= MAX_BATCH) await register(queue.splice(0, MAX_BATCH));
     },
     async flush(): Promise<void> {
-      while (queue.length > 0) await register(queue.splice(0, MAX_BATCH));
+      await drain();
       queue = [];
     },
   };

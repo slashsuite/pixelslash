@@ -75,7 +75,12 @@ function server() {
       return Response.json({
         api_version: 1,
         diff_location: "server",
-        baselines: keys.map((key) => ({ key, baseline: picked, carry: null, accepted: null })),
+        baselines: keys.map((key: unknown) => ({
+          key,
+          baseline: picked,
+          carry: null,
+          accepted: null,
+        })),
       });
     }
     if (c.method === "GET" && c.url.includes("/images/")) return new Response(white());

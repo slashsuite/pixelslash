@@ -85,14 +85,12 @@ describe("a variant's browser", { timeout: 60_000 }, () => {
     const config = parseConfig({ ...base, routes: ["/"] });
     const fake = fakeSession(config, ["chromium", "firefox"]);
     await captureInto(fake, dir);
-    const file = Bun.file(join(dir, "manifest.json"));
-    const manifest = await file.json();
-    expect((await readManifest(dir)).snapshots.map((e) => e.variant.browser)).toEqual([
-      "chromium",
-      "firefox",
-    ]);
-    manifest.snapshots[0].variant.browser = "edge";
-    await Bun.write(join(dir, "manifest.json"), JSON.stringify(manifest));
+    const manifest = await readManifest(dir);
+    expect(manifest.snapshots.map((e) => e.variant.browser)).toEqual(["chromium", "firefox"]);
+    const snapshots = manifest.snapshots.map((e, i) =>
+      i === 0 ? { ...e, variant: { ...e.variant, browser: "edge" } } : e,
+    );
+    await Bun.write(join(dir, "manifest.json"), JSON.stringify({ ...manifest, snapshots }));
     await expect(readManifest(dir)).rejects.toThrow(/variant\.browser must be one of chromium/);
   });
 });

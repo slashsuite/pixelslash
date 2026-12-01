@@ -48,7 +48,7 @@ function server(reportsRemoved = true) {
       return Response.json({
         api_version: 1,
         diff_location: "ci",
-        baselines: keys.map((key) => ({
+        baselines: keys.map((key: unknown) => ({
           key,
           ...(PICKS[String(Reflect.get(Object(key), "name"))] ?? {
             baseline: null,
@@ -138,7 +138,8 @@ describe("checkAgainstServer", () => {
     const sent = calls.map((c) => `${c.method} ${new URL(c.url).pathname}`);
     expect(sent[0]).toBe("POST /api/v1/baselines");
     expect(sent.slice(1).every((s) => s.startsWith("GET /images/"))).toBe(true);
-    expect(calls[0]?.body).toMatchObject({ branch: "feat", keys: expect.any(Array) });
+    const anArray: unknown = expect.any(Array);
+    expect(calls[0]?.body).toMatchObject({ branch: "feat", keys: anArray });
   });
 
   test("a baseline from another environment is said per shot, and diffed anyway", async () => {

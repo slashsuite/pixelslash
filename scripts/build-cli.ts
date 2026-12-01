@@ -10,10 +10,16 @@ import { join } from "node:path";
 const root = join(import.meta.dirname, "..");
 const pkg = join(root, "packages/cli");
 
-const pkgJson: {
-  dependencies: Record<string, string>;
-  peerDependencies: Record<string, string>;
-} = await Bun.file(join(pkg, "package.json")).json();
+const pkgJson: unknown = await Bun.file(join(pkg, "package.json")).json();
+
+/** The package names under `field` of the CLI's package.json; throws when it has none. */
+function namesIn(field: string): string[] {
+  const deps: unknown =
+    typeof pkgJson === "object" && pkgJson !== null ? Reflect.get(pkgJson, field) : undefined;
+  if (typeof deps !== "object" || deps === null)
+    throw new Error(`packages/cli/package.json has no ${field}`);
+  return Object.keys(deps);
+}
 
 rmSync(join(pkg, "dist"), { recursive: true, force: true });
 const result = await Bun.build({
@@ -25,7 +31,7 @@ const result = await Bun.build({
   target: "bun",
   // Everything packages/cli/package.json lists as a dependency or peer stays an import (the MCP SDK
   // and Sentry are loaded on demand); `@slashsuite/pixelslash-engine` is the one thing that is inlined.
-  external: [...Object.keys(pkgJson.dependencies), ...Object.keys(pkgJson.peerDependencies)],
+  external: [...namesIn("dependencies"), ...namesIn("peerDependencies")],
 });
 if (!result.success) {
   for (const log of result.logs) console.error(log.message);

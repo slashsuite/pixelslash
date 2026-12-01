@@ -108,7 +108,9 @@ export async function claimSession(
   lock: DevLock,
   deps: LockDeps = {},
 ): Promise<Claim> {
-  for (let attempt = 0; attempt < 2; attempt++) {
+  // Two tries: the second follows the removal of a stale lock.
+  const attempt = async (left: number): Promise<Claim> => {
+    if (left === 0) return lostRace(store, lock);
     if (await create(store, lock)) {
       const release = async () => {
         if ((await readLock(store))?.pid === lock.pid) await rm(lockFile(store), { force: true });
@@ -119,8 +121,9 @@ export async function claimSession(
     if (owner && (await lockLive(owner, deps))) return { held: false, owner };
     // Another claimant may have taken the stale lock meanwhile: remove only the dead owner's.
     if ((await readLock(store))?.pid === owner?.pid) await rm(lockFile(store), { force: true });
-  }
-  return lostRace(store, lock);
+    return attempt(left - 1);
+  };
+  return attempt(2);
 }
 
 /** The worktree's top directory, or `cwd` outside git. */

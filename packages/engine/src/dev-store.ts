@@ -1,6 +1,7 @@
 import { mkdir, open, readdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { Region } from "./regions.ts";
+import { inOrder } from "./in-order.ts";
 
 /**
  * `pixelslash dev`'s iterations and pins (ob 1740), in the worktree's `.pixelslash/dev/`. Each run
@@ -157,11 +158,15 @@ export async function latestIteration(
   store: DevStore,
   target?: string,
 ): Promise<DevIteration | undefined> {
-  for (const id of (await listIterations(store)).toReversed()) {
+  let found: DevIteration | undefined;
+  await inOrder((await listIterations(store)).toReversed(), async (id) => {
     const it = await readIteration(store, id);
-    if (it && it.error === undefined && (target === undefined || it.target === target)) return it;
-  }
-  return undefined;
+    if (!it || it.error !== undefined || (target !== undefined && it.target !== target))
+      return true;
+    found = it;
+    return false;
+  });
+  return found;
 }
 
 export async function readPins(store: DevStore): Promise<string[]> {
@@ -212,7 +217,8 @@ async function takePinsLock(
   { waitMs = 5000, staleMs = 10_000, stepMs = 20 }: PinsLockOptions,
 ): Promise<void> {
   const deadline = Date.now() + waitMs;
-  for (;;) {
+  // Try to create the lock; a stale one is removed and tried again at once, a live one waited on.
+  const take = async (): Promise<void> => {
     try {
       await (await open(lock, "wx")).close();
       return;
@@ -225,14 +231,16 @@ async function takePinsLock(
     );
     if (age > staleMs) {
       await rm(lock, { force: true });
-      continue;
+      return take();
     }
     if (Date.now() >= deadline)
       throw new Error(
         `pins.json is locked by another pixelslash; remove ${lock} if none is running`,
       );
     await Bun.sleep(stepMs);
-  }
+    return take();
+  };
+  return take();
 }
 
 /** Pin `id` (default: the latest iteration) as the comparison point; returns the pinned id. */
@@ -266,9 +274,13 @@ export async function unpinIteration(store: DevStore, id?: string): Promise<stri
  * iteration of it, else nothing (the first run).
  */
 export async function comparisonPoint(store: DevStore, target: string): Promise<DevAgainst> {
-  for (const id of (await readPins(store)).toReversed()) {
-    if ((await readIteration(store, id))?.target === target) return { kind: "pin", iteration: id };
-  }
+  let pinned: string | undefined;
+  await inOrder((await readPins(store)).toReversed(), async (id) => {
+    if ((await readIteration(store, id))?.target !== target) return true;
+    pinned = id;
+    return false;
+  });
+  if (pinned !== undefined) return { kind: "pin", iteration: pinned };
   const previous = await latestIteration(store, target);
   return previous
     ? { kind: "previous", iteration: previous.id }
@@ -277,9 +289,10 @@ export async function comparisonPoint(store: DevStore, target: string): Promise<
 
 async function sizeOf(dir: string): Promise<number> {
   let total = 0;
-  for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) {
+  await inOrder(await readdir(dir, { recursive: true, withFileTypes: true }), async (entry) => {
     if (entry.isFile()) total += (await stat(join(entry.parentPath, entry.name))).size;
-  }
+    return true;
+  });
   return total;
 }
 
@@ -293,15 +306,19 @@ export async function pruneIterations(store: DevStore, maxBytes: number): Promis
   const newest = await latestIteration(store);
   const keep = new Set([...(await readPins(store)), ids.at(-1), newest?.against.iteration]);
   const sizes = new Map<string, number>();
-  for (const id of ids) sizes.set(id, await sizeOf(iterationDir(store, id)));
+  await inOrder(ids, async (id) => {
+    sizes.set(id, await sizeOf(iterationDir(store, id)));
+    return true;
+  });
   let total = [...sizes.values()].reduce((a, b) => a + b, 0);
   const removed: string[] = [];
-  for (const id of ids) {
-    if (total <= maxBytes) break;
-    if (keep.has(id)) continue;
+  await inOrder(ids, async (id) => {
+    if (total <= maxBytes) return false;
+    if (keep.has(id)) return true;
     await rm(iterationDir(store, id), { recursive: true, force: true });
     total -= sizes.get(id) ?? 0;
     removed.push(id);
-  }
+    return true;
+  });
   return removed;
 }

@@ -21,6 +21,7 @@ import { type CaptureSession, type SnapshotEntry, captureInto, recapture } from 
 import { withTimings } from "./report-timings.ts";
 import { buildTimings, captureFacts, mergeShots } from "./timings.ts";
 import { type Client, isObj } from "./upload-client.ts";
+import { inOrder } from "./in-order.ts";
 
 /** `measureShot` in the run's diff pool. */
 const measurePooled = measureShotWith(pooledMeasure);
@@ -137,12 +138,12 @@ async function writeBaselines(
   const snapshots: SnapshotEntry[] = [];
   // One diff pool for every settle, rather than one per shot.
   await withDiffPool(async () => {
-    for (const [i, e] of entries.entries()) {
+    await inOrder(entries, async (e, i) => {
       const pick = picks[i];
-      if (!pick) continue;
+      if (!pick) return true;
       const png = Buffer.from(await Bun.file(pngPath(dirs.branch, e)).arrayBuffer());
       const chosen = await settle(e, png, pick, fetchPng);
-      if (!chosen) continue;
+      if (!chosen) return true;
       const dest = join(dirs.main, e.file);
       await mkdir(dirname(dest), { recursive: true });
       await Bun.write(dest, await fetchPng(chosen));
@@ -151,7 +152,8 @@ async function writeBaselines(
         ignore: chosen.ignore,
         fingerprint: fingerprintOf(chosen.fingerprint, identity(e)),
       });
-    }
+      return true;
+    });
   });
   const manifest = { version: 1, snapshots };
   await Bun.write(join(dirs.main, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
@@ -196,14 +198,15 @@ async function flakeRows(
   const flakes = flakePass({ ...opts, recapture: (e) => recapture(session, e) });
   for (let i = result.changed.length + result.unchanged.length; i > 0; i--) flakes.measured();
   const byKey = new Map(entries.map((e) => [identity(e), e]));
-  for (const row of result.changed) {
+  await inOrder(result.changed, async (row) => {
     const e = byKey.get(row.key);
-    if (!e) continue;
+    if (!e) return true;
     const png = Buffer.from(await Bun.file(pngPath(opts.dir, e)).arrayBuffer());
     const flake = await flakes.check(e, png);
     if (flake?.flaky)
       row.flaky = { runs: flake.record.runs, differed: flake.record.differed.length };
-  }
+    return true;
+  });
   return flakes.finish(entries);
 }
 

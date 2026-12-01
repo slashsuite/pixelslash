@@ -43,8 +43,8 @@ describe("a run of identical bytes", () => {
     });
     expect(written.main).toEqual({ width: 12, height: 10 });
     expect(existsSync(join(dest, "diff.png"))).toBe(false);
-    const stored = await Bun.file(join(dest, "manifest.json")).json();
-    expect(stored.settledBy).toBe("identical-bytes");
+    const stored: unknown = await Bun.file(join(dest, "manifest.json")).json();
+    expect(stored).toHaveProperty("settledBy", "identical-bytes");
   });
 
   test("a changed pair still writes its diff image and no settledBy", async () => {

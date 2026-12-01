@@ -22,6 +22,19 @@ export function outDir(argv: string[] = process.argv.slice(2)): string {
 type Region = { x: number; y: number; w: number; h: number; changedPixels: number; kind?: string };
 type Manifest = { changedPixels: number; regions: Region[] };
 
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+
+const isRegion = (v: unknown): v is Region =>
+  isRecord(v) &&
+  ["x", "y", "w", "h", "changedPixels"].every((k) => typeof v[k] === "number") &&
+  (v["kind"] === undefined || typeof v["kind"] === "string");
+
+const isManifest = (v: unknown): v is Manifest =>
+  isRecord(v) &&
+  typeof v["changedPixels"] === "number" &&
+  Array.isArray(v["regions"]) &&
+  v["regions"].every(isRegion);
+
 /** Runs `pixelslash <args>` from the repo root and returns the `manifest.json` it wrote to `out`. */
 export async function pixelslash(args: string[], out: string): Promise<Manifest> {
   // Not spawnSync: that would block a server in this process while the CLI shoots it.
@@ -31,7 +44,9 @@ export async function pixelslash(args: string[], out: string): Promise<Manifest>
     stderr: "inherit",
   });
   if ((await run.exited) !== 0) throw new Error(`pixelslash exited ${run.exitCode}`);
-  const manifest: Manifest = JSON.parse(await readFile(join(out, "manifest.json"), "utf8"));
+  const manifest: unknown = JSON.parse(await readFile(join(out, "manifest.json"), "utf8"));
+  if (!isManifest(manifest))
+    throw new Error(`${out}/manifest.json has no changedPixels and regions`);
   return manifest;
 }
 

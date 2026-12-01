@@ -18,9 +18,8 @@ try {
   const base = `http://localhost:${server.port}/`;
   const manifest = await pixelslash(["--live", base, "--local", `${base}?branch`], out);
   await mkdir(join(dest, "public/hero"), { recursive: true });
-  for (const shot of ["main.png", "branch.png"]) {
-    await cp(join(out, shot), join(dest, "public/hero", shot));
-  }
+  await cp(join(out, "main.png"), join(dest, "public/hero", "main.png"));
+  await cp(join(out, "branch.png"), join(dest, "public/hero", "branch.png"));
   const result = measured(await pngSize(join(out, "main.png")), manifest);
   await mkdir(join(dest, "src/content"), { recursive: true });
   await writeFile(join(dest, "src/content/hero.json"), json(result));

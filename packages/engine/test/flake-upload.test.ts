@@ -6,6 +6,7 @@ import type { Shoot, SnapshotEntry } from "../src/snapshot.ts";
 import { uploadSnapshots } from "../src/upload.ts";
 import { type Call, fakeServer, metaOf } from "./fake-server.ts";
 import { FP, cleanup, entry, gitOpts, repo, snapshotDir } from "./upload-fixtures.ts";
+import { inOrder } from "../src/in-order.ts";
 
 afterAll(cleanup);
 
@@ -38,7 +39,12 @@ function server(where: "ci" | "server") {
       return Response.json({
         api_version: 1,
         diff_location: where,
-        baselines: keys.map((key) => ({ key, baseline: picked, carry: null, accepted: null })),
+        baselines: keys.map((key: unknown) => ({
+          key,
+          baseline: picked,
+          carry: null,
+          accepted: null,
+        })),
       });
     }
     if (c.method === "GET" && c.url.includes("/images/")) return new Response(png());
@@ -70,7 +76,10 @@ async function upload(
     flicker,
     ...extra.map((n) => entry(n)),
   ]);
-  for (const n of extra) await Bun.write(join(dir, `${n}/desktop.png`), png(4));
+  await inOrder(extra, async (n) => {
+    await Bun.write(join(dir, `${n}/desktop.png`), png(4));
+    return true;
+  });
   await Bun.write(join(dir, "same/desktop.png"), png());
   await Bun.write(join(dir, "real/desktop.png"), png(4));
   await Bun.write(join(dir, "flicker/desktop.png"), png(4));

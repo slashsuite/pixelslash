@@ -134,9 +134,8 @@ async function finalise(
   timings: Timings | undefined,
 ): Promise<unknown> {
   const started = Date.now();
-  let left = Infinity;
-  let stalls = 0;
-  for (;;) {
+  // `left` is the fewest shots still to measure so far, `stalls` the replies in a row that did not lower it.
+  const tryFinalise = async (left: number, stalls: number): Promise<unknown> => {
     const reply = await send(client, {
       step: "finalize",
       method: "POST",
@@ -146,11 +145,12 @@ async function finalise(
     if (!isObj(reply) || reply.status !== "errored") return reply;
     const now = reply.unmeasured;
     if (typeof now !== "number" || now <= 0) return reply;
-    stalls = now < left ? 0 : stalls + 1;
-    left = Math.min(left, now);
-    if (stalls >= FINALISE_STALLS || Date.now() - started >= FINALISE_BUDGET_MS) return reply;
+    const stalled = now < left ? 0 : stalls + 1;
+    if (stalled >= FINALISE_STALLS || Date.now() - started >= FINALISE_BUDGET_MS) return reply;
     client.warn(`upload: ${now} of ${count} shots still to measure on the server; continuing`);
-  }
+    return tryFinalise(Math.min(left, now), stalled);
+  };
+  return tryFinalise(Infinity, 0);
 }
 
 /**
@@ -300,12 +300,14 @@ async function sendShots(
   const measuring = needsMeasure(ci, flakes.retries, deps.describe);
   const sender = shotSender(client, id, { dir: opts.dir, known, sent: () => progress.sent++ });
   const run = { flakes, describe: deps.describe, warn };
-  const worker = async () => {
-    for (let next = queue.shift(); next && !stop.on; next = queue.shift()) {
-      const shot = await measureOne(client, { ...next, dir: opts.dir, ci, measuring }, run);
-      timed.push(shot.timing);
-      await sender.send(shot);
-    }
+  // Takes the next shot off the shared queue until it is empty or the run stops.
+  const worker = async (): Promise<void> => {
+    const next = queue.shift();
+    if (!next || stop.on) return;
+    const shot = await measureOne(client, { ...next, dir: opts.dir, ci, measuring }, run);
+    timed.push(shot.timing);
+    await sender.send(shot);
+    return worker();
   };
   // One diff pool across the workers, so the cap holds over every shot they measure at once.
   await withDiffPool(() => runWorkers(worker, stop));

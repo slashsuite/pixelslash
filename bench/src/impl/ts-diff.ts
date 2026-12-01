@@ -33,9 +33,9 @@ const USAGE =
 
 type Args = { basePath: string; headPath: string; tiles: boolean };
 
-const SWITCHES = ["--decode", "--engine"];
+const SWITCHES = new Set(["--decode", "--engine"]);
 /** Switches that take no value. */
-const FLAGS = ["--no-tiles"];
+const FLAGS = new Set(["--no-tiles"]);
 
 /** The switches and the operands apart; null when a switch has no value or comes twice. */
 function splitSwitches(argv: string[]): { seen: Map<string, string>; operands: string[] } | null {
@@ -43,12 +43,12 @@ function splitSwitches(argv: string[]): { seen: Map<string, string>; operands: s
   const operands: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const name = argv[i] ?? "";
-    if (FLAGS.includes(name)) {
+    if (FLAGS.has(name)) {
       if (seen.has(name)) return null;
       seen.set(name, "");
       continue;
     }
-    if (!SWITCHES.includes(name)) {
+    if (!SWITCHES.has(name)) {
       operands.push(name);
       continue;
     }

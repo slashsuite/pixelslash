@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { FigmaError, UsageError } from "./errors.ts";
+import { inOrder } from "./in-order.ts";
 
 const FIGMA_API = "https://api.figma.com/v1";
 
@@ -96,13 +97,14 @@ export async function fetchFigmaRasters(opts: {
   const images = imageUrls(await imgRes.json());
 
   await mkdir(opts.dest, { recursive: true });
-  for (const c of components) {
+  await inOrder(components, async (c) => {
     const pngUrl = images.get(c.id);
-    if (!pngUrl) continue;
+    if (!pngUrl) return true;
     const pngRes = await opts.fetch(pngUrl);
     if (!pngRes.ok) throw new FigmaError(`figma raster ${pngRes.status} for ${c.name}`);
     await Bun.write(join(opts.dest, pngFile(c.name)), new Uint8Array(await pngRes.arrayBuffer()));
-  }
+    return true;
+  });
 }
 
 /** A frame's width in Figma's own units, from `/files/:key/nodes`. */

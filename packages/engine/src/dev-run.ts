@@ -15,6 +15,7 @@ import {
   saveIteration,
 } from "./dev-store.ts";
 import { type CaptureSession, type SnapshotEntry, captureInto } from "./snapshot.ts";
+import { inOrder } from "./in-order.ts";
 
 /**
  * One `pixelslash dev` iteration (ob 1740): capture the target through the open session, compare it
@@ -145,7 +146,7 @@ async function runInto({ opts, timed, id, dir, started }: Run): Promise<DevItera
   const rows = shotsOf(result, manifest.snapshots, { branch: shots, main: side.dir, report });
   const variantOf = new Map(manifest.snapshots.map((e) => [join(shots, e.file), e.variant.name]));
   const devShots: DevShot[] = [];
-  for (const { files, ...row } of rows)
+  await inOrder(rows, async ({ files, ...row }) => {
     devShots.push({
       name: row.name,
       shot: row.shot,
@@ -156,6 +157,8 @@ async function runInto({ opts, timed, id, dir, started }: Run): Promise<DevItera
       size: files.branch ? ((await pngSize(files.branch)) ?? undefined) : undefined,
       files: { shot: files.branch, against: files.main, diff: files.diff, report: files.report },
     });
+    return true;
+  });
   const totalMs = performance.now() - started;
   const settleMs = timed.settled();
   const it: DevIteration = {

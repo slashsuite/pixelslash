@@ -5,6 +5,7 @@ import { deflateSync, inflateSync } from "node:zlib";
 import { PNG } from "pngjs";
 import { describe, expect, test } from "vitest";
 import { diffPngs, measurePngs } from "../src/diff.ts";
+import { golden } from "./golden.ts";
 
 const wasmPath = join(import.meta.dirname, "../wasm/diff.wasm");
 const sha256 = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
@@ -32,9 +33,6 @@ describe("diff.wasm is what engines/wasm builds (PS-204)", () => {
 });
 
 const corpusRoot = join(import.meta.dirname, "../../../bench");
-const golden: Record<string, Golden> = JSON.parse(
-  readFileSync(join(import.meta.dirname, "fixtures/pngjs-golden.json"), "utf8"),
-);
 const hashOf = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 16);
 const overlaySha = (overlay: Buffer | null) =>
@@ -43,22 +41,6 @@ const pairOf = (name: string): [Buffer, Buffer] => [
   readFileSync(join(corpusRoot, name, "base.png")),
   readFileSync(join(corpusRoot, name, "head.png")),
 ];
-
-/**
- * What pngjs's `diffPngs` and `measurePngs` returned for each corpus pair before PS-210, from
- * `packages/engine/test/fixtures/pngjs-golden.json`: the whole result hashed (the overlay as its
- * sha256), and the counts and the overlay's sha256 in the clear so a mismatch says what moved.
- * The pairs with a block that moved intact were refreshed when moved regions came in: their red
- * and their counts no longer hold the moved pixels.
- */
-type Golden = {
-  changedPixels: number;
-  antialiased: number;
-  regions: number;
-  overlay: string;
-  diff: string;
-  measure: string;
-};
 
 /** The corpus tests diff whole page pairs: headroom for a loaded machine, as the other corpus tests have. */
 const CORPUS_TIMEOUT = 30_000;

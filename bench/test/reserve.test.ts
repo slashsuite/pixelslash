@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { formatCpus, parseCpus } from "../env/cpulist.ts";
 import {
   DEFAULT_CPUS,
@@ -204,28 +205,31 @@ describe("on / off", () => {
   });
 });
 
+/** What a refusal whose message holds `text` equals: nothing was touched. */
+function refused(text: string): unknown {
+  const message: unknown = expect.stringContaining(text);
+  return { message, untouched: true };
+}
+
 describe("what on refuses before touching anything", () => {
   test("half a core", async () => {
     const r = await refusal(fake(), ["on", "--cpus", "4,5,10", "--pid", "5"]);
-    expect(r).toEqual({ message: expect.stringContaining("reserve whole cores"), untouched: true });
+    expect(r).toEqual(refused("reserve whole cores"));
   });
 
   test("more memory than half the machine has", async () => {
     const r = await refusal(fake(), ["on", "--cpus", "4,5,10,11", "--mem", "9G", "--pid", "5"]);
-    expect(r).toEqual({ message: expect.stringContaining("at most half"), untouched: true });
+    expect(r).toEqual(refused("at most half"));
   });
 
   test("a CPU that is not online", async () => {
     const r = await refusal(fake(), ["on", "--cpus", "12-13", "--pid", "5"]);
-    expect(r).toEqual({ message: expect.stringContaining("not online"), untouched: true });
+    expect(r).toEqual(refused("not online"));
   });
 
   test("every CPU, which would leave the host none", async () => {
     const r = await refusal(fake(), ["on", "--cpus", "0-11", "--pid", "5"]);
-    expect(r).toEqual({
-      message: expect.stringContaining("at least 4 CPUs; --cpus 0-11 leaves 0"),
-      untouched: true,
-    });
+    expect(r).toEqual(refused("at least 4 CPUs; --cpus 0-11 leaves 0"));
   });
 
   test("a list that leaves the host two CPUs, and nothing is run or written", async () => {
@@ -252,18 +256,16 @@ describe("what on refuses before touching anything", () => {
   );
 
   test("a pid that is not the caller's", async () => {
-    for (const pidOwner of [0, null]) {
+    await inOrder([0, null], async (pidOwner) => {
       const r = await refusal(fake({ pidOwner }), ON);
-      expect(r).toEqual({
-        message: expect.stringContaining("not a process of the user"),
-        untouched: true,
-      });
-    }
+      expect(r).toEqual(refused("not a process of the user"));
+      return true;
+    });
   });
 
   test("not run through sudo", async () => {
     const r = await refusal(fake({ uid: null }), ON);
-    expect(r).toEqual({ message: expect.stringContaining("run through sudo"), untouched: true });
+    expect(r).toEqual(refused("run through sudo"));
   });
 
   test("bad arguments are a HelperError the entry point can tell from a crash", () => {

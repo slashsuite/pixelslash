@@ -4,12 +4,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CaptureError } from "../src/errors.ts";
 import { startApp } from "../src/start.ts";
+import { inOrder } from "../src/in-order.ts";
 
 const dirs: string[] = [];
 const servers: { stop(force?: boolean): unknown }[] = [];
 afterAll(async () => {
-  for (const s of servers) await s.stop(true);
-  for (const d of dirs) await rm(d, { recursive: true, force: true });
+  await inOrder(servers, async (s) => {
+    await s.stop(true);
+    return true;
+  });
+  await inOrder(dirs, async (d) => {
+    await rm(d, { recursive: true, force: true });
+    return true;
+  });
 });
 
 async function marker(): Promise<string> {

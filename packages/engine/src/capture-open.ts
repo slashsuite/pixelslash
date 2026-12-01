@@ -6,6 +6,7 @@ import type { Session } from "./setup.ts";
 import { CaptureError } from "./errors.ts";
 import type { CaptureSteps, SettleSteps } from "./timings.ts";
 import { awaitStory } from "./storybook.ts";
+import { inOrder } from "./in-order.ts";
 
 /** `storyMs` is the Storybook render wait, which is inside `settleMs`; absent on a route that is not a story. */
 export type Opened = {
@@ -128,7 +129,7 @@ function describe(a: Action): string {
  * `advance`, never by a wall-clock wait.
  */
 async function runActions(page: Page, actions: Action[], deadline: number): Promise<void> {
-  for (const a of actions) {
+  await inOrder(actions, async (a) => {
     const timeoutMs = Math.max(1, deadline - Date.now());
     try {
       if ("click" in a) await page.locator(a.click).click({ timeout: timeoutMs });
@@ -140,5 +141,6 @@ async function runActions(page: Page, actions: Action[], deadline: number): Prom
       const msg = e instanceof Error ? e.message.split("\n")[0] : String(e);
       throw new Error(`action "${describe(a)}" failed: ${msg}`, { cause: e });
     }
-  }
+    return true;
+  });
 }

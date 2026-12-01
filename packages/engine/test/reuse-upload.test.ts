@@ -9,6 +9,7 @@ import { uploadSnapshots } from "../src/upload.ts";
 import { sha256Of } from "../src/upload-form.ts";
 import { type Call, fakeServer, metaOf } from "./fake-server.ts";
 import { FP, cleanup, entry, gitOpts, repo, snapshotDir } from "./upload-fixtures.ts";
+import { inOrder } from "../src/in-order.ts";
 
 afterAll(cleanup);
 
@@ -47,7 +48,7 @@ function server() {
       return Response.json({
         api_version: 1,
         diff_location: "server",
-        baselines: keys.map((key) => ({
+        baselines: keys.map((key: unknown) => ({
           key,
           baseline: JSON.stringify(key).includes("fresh-story") ? null : picked,
           carry: null,
@@ -86,7 +87,10 @@ async function upload(
   const { dir: cwd } = await repo(1, 1);
   const names = Object.keys(SHOTS);
   const dir = await snapshotDir(names.map((n) => entry(n)));
-  for (const n of names) await Bun.write(join(dir, `${n}/desktop.png`), SHOTS[n]!.reused);
+  await inOrder(names, async (n) => {
+    await Bun.write(join(dir, `${n}/desktop.png`), SHOTS[n]!.reused);
+    return true;
+  });
   const asked: string[] = [];
   const recapture = async (e: SnapshotEntry): Promise<Shoot> => {
     asked.push(e.name);
@@ -111,11 +115,15 @@ async function upload(
     },
   );
   const sent = new Map<string, Buffer>();
-  for (const put of fake.calls.filter((c) => c.method === "PUT")) {
-    const file = put.body instanceof FormData ? put.body.get("file") : null;
-    if (file instanceof Blob)
-      sent.set(metaOf(put.body).name, Buffer.from(await file.arrayBuffer()));
-  }
+  await inOrder(
+    fake.calls.filter((c) => c.method === "PUT"),
+    async (put) => {
+      const file = put.body instanceof FormData ? put.body.get("file") : null;
+      if (file instanceof Blob)
+        sent.set(metaOf(put.body).name, Buffer.from(await file.arrayBuffer()));
+      return true;
+    },
+  );
   const onDisk = async (n: string) =>
     Buffer.from(await Bun.file(join(dir, `${n}/desktop.png`)).bytes());
   return { result, asked, sent, onDisk };

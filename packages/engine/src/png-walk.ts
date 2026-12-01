@@ -22,7 +22,7 @@ export type Png = {
 
 /** pngjs's colour types and their channel counts (`COLORTYPE_TO_BPP_MAP`). */
 const CHANNELS: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
-const DEPTHS = [1, 2, 4, 8, 16];
+const DEPTHS = new Set([1, 2, 4, 8, 16]);
 /** The chunks pngjs reads, and checks the CRC of; any other is skipped, or refused if critical. */
 const KNOWN = new Set(["IHDR", "IEND", "IDAT", "PLTE", "tRNS", "gAMA"]);
 
@@ -65,8 +65,7 @@ type Walk = { reader: Reader; crc: (at: number, len: number) => number; png: Png
 /** The IHDR fields, or the error pngjs gives for the first one it does not support. */
 function headerOf(data: Buffer): Png {
   const [depth, colour, compression, filter, interlace] = [8, 9, 10, 11, 12].map((i) => data[i]);
-  if (depth === undefined || !DEPTHS.includes(depth))
-    throw new Stop(`Unsupported bit depth ${depth}`);
+  if (depth === undefined || !DEPTHS.has(depth)) throw new Stop(`Unsupported bit depth ${depth}`);
   if (colour === undefined || !(colour in CHANNELS)) throw new Stop("Unsupported color type");
   if (compression !== 0) throw new Stop("Unsupported compression method");
   if (filter !== 0) throw new Stop("Unsupported filter method");

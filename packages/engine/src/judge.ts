@@ -1,5 +1,6 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { inOrder } from "./in-order.ts";
 
 const MLX_BIN = "mlx_vlm.generate";
 const MLX_MODEL = "mlx-community/Qwen2.5-VL-7B-Instruct-4bit";
@@ -78,12 +79,13 @@ type JudgeInput = { dsDir: string; components: string[]; spawn: SpawnProc; kind:
 /** Ask the vision model whether `pageShot` violates each DS component raster. */
 export async function judgePage(pageShot: string, input: JudgeInput): Promise<Violation[]> {
   const hits: Violation[] = [];
-  for (const name of input.components) {
+  await inOrder(input.components, async (name) => {
     const component = stem(name);
     const images = [pageShot, join(input.dsDir, name)];
     const parsed = parseJudge(await askVision(judgePrompt(component), images, input));
     if (parsed) hits.push({ component, reason: parsed });
-  }
+    return true;
+  });
   return hits;
 }
 

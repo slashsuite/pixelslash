@@ -8,13 +8,19 @@ import { captureInto } from "../src/capture-into.ts";
 import { captureSnapshots, openCaptureSession } from "../src/snapshot.ts";
 import { storybookRoutes } from "../src/storybook.ts";
 
-const entry = (id: string, title: string, name: string, type = "story") => [
+/** One entry of a Storybook index, by its id. */
+type IndexEntry = [
+  string,
+  { type: string; id: string; title: string; name: string; importPath: string; tags: string[] },
+];
+
+const entry = (id: string, title: string, name: string, type = "story"): IndexEntry => [
   id,
   { type, id, title, name, importPath: "./x.stories.tsx", tags: [] },
 ];
 
 /** An index entry that carries Storybook tags. */
-const tagged = (id: string, title: string, name: string, tags: string[]) => [
+const tagged = (id: string, title: string, name: string, tags: string[]): IndexEntry => [
   id,
   { type: "story", id, title, name, importPath: "./x.stories.tsx", tags },
 ];

@@ -1,6 +1,7 @@
 import type { Locator, Page } from "playwright";
 import type { MaskRect } from "./config.ts";
 import type { IgnoreRect } from "./diff.ts";
+import { inOrder } from "./in-order.ts";
 
 /** Masked regions are painted this colour, by Playwright for selectors and by us for rectangles. */
 export const MASK_COLOR = "#FF00FF";
@@ -49,14 +50,15 @@ export async function measureIgnore(
   unmatched: (selector: string) => void,
 ): Promise<MaskRect[]> {
   const boxes: MaskRect[] = [];
-  for (const selector of [...selectors, `[${IGNORE_ATTRIBUTE}]`]) {
+  await inOrder([...selectors, `[${IGNORE_ATTRIBUTE}]`], async (selector) => {
     const loc = page.locator(selector);
     if ((await loc.count()) === 0) {
       if (!selector.startsWith(`[${IGNORE_ATTRIBUTE}`)) unmatched(selector);
-      continue;
+      return true;
     }
     boxes.push(...(await loc.evaluateAll(boxesOf, fullPage)));
-  }
+    return true;
+  });
   return boxes;
 }
 
@@ -149,9 +151,10 @@ export async function maskLocators(
   unmatched: (selector: string) => void,
 ): Promise<Locator[]> {
   const locators = selectors.map((s) => page.locator(s));
-  for (const [i, loc] of locators.entries()) {
+  await inOrder(locators, async (loc, i) => {
     if ((await loc.count()) === 0) unmatched(selectors[i] ?? "");
-  }
+    return true;
+  });
   return locators;
 }
 

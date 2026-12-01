@@ -73,10 +73,12 @@ describe("the lapse", () => {
     expect(armCalls(f)).toHaveLength(before + 1);
     expect(f.timers.has(LAPSE_UNIT)).toBe(true);
     expect(f.files.has(ON_FILE)).toBe(false);
-    const status = JSON.parse(await runHelper(f, ["status"]));
-    expect(status.started).toBe(new Date(START).toISOString());
-    expect(status.lapses).toBe(new Date(START + 600_000 + 1_800_000).toISOString());
-    expect(status.age_s).toBe(600);
+    const status: unknown = JSON.parse(await runHelper(f, ["status"]));
+    expect(status).toMatchObject({
+      started: new Date(START).toISOString(),
+      lapses: new Date(START + 600_000 + 1_800_000).toISOString(),
+      age_s: 600,
+    });
   });
 
   test("renew refuses with nothing reserved, an unusable record, or an older helper's record", async () => {

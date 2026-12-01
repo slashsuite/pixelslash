@@ -26,7 +26,7 @@ import {
   HOST_UNITS,
   JOURNAL_VERSION,
   readJournal,
-  show,
+  showUnits,
   snapshot,
   STATE_DIR,
   STATE_FILE,
@@ -162,8 +162,13 @@ async function apply(
   rest: number[],
   before: Journal,
 ): Promise<void> {
-  for (const unit of HOST_UNITS)
+  const allow = async (units: readonly string[]): Promise<void> => {
+    const [unit, ...left] = units;
+    if (unit === undefined) return;
     await systemctl(host, ["set-property", "--runtime", unit, `AllowedCPUs=${formatCpus(rest)}`]);
+    await allow(left);
+  };
+  await allow(HOST_UNITS);
   if (before.boost !== null) host.write(BOOST, "0");
   for (const cpu of req.cpus)
     if (!["", "performance"].includes(before.governors[String(cpu)] ?? ""))
@@ -314,8 +319,7 @@ function stamp(active: boolean, ms: number | undefined): string | null {
 
 export async function reserveStatus(host: Host): Promise<string> {
   const journal = readJournal(host);
-  const live: Record<string, string> = {};
-  for (const unit of HOST_UNITS) live[unit] = await show(host, unit);
+  const live = await showUnits(host);
   const active = host.read(STATE_FILE) !== null;
   // A record this helper did not write can hold a timestamp no Date can represent: report it as unknown, not a throw.
   const start = knownMs(journal?.started);

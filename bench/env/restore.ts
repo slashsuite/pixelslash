@@ -41,15 +41,24 @@ export async function restore(host: Host, journal: Journal): Promise<string[]> {
       return undefined;
     }
   };
-  let dropped = false;
-  for (const unit of HOST_UNITS)
-    dropped =
-      (await step(() => restoreUnit(host, unit, journal.allowed[unit] ?? ""))) === true || dropped;
+  const restoreUnits = async (units: readonly string[], dropped: boolean): Promise<boolean> => {
+    const [unit, ...rest] = units;
+    if (unit === undefined) return dropped;
+    const gone = (await step(() => restoreUnit(host, unit, journal.allowed[unit] ?? ""))) === true;
+    return restoreUnits(rest, gone || dropped);
+  };
+  const dropped = await restoreUnits(HOST_UNITS, false);
   if (dropped) await step(() => systemctl(host, ["daemon-reload"]));
   if (journal.boost !== null) await step(() => host.write(BOOST, journal.boost ?? ""));
-  for (const [cpu, governor] of Object.entries(journal.governors))
+  const restoreGovernors = async (left: [string, string][]): Promise<void> => {
+    const [first, ...rest] = left;
+    if (first === undefined) return;
+    const [cpu, governor] = first;
     if (governor !== "" && /^[0-9]+$/.test(cpu))
       await step(() => host.write(cpuFile(Number(cpu), "cpufreq/scaling_governor"), governor));
+    await restoreGovernors(rest);
+  };
+  await restoreGovernors(Object.entries(journal.governors));
   return failures;
 }
 
