@@ -148,7 +148,7 @@ describe("an upload against the orphan sweep", () => {
   test("held shots registered in a batch, between the re-read and the delete, come back as missing", async () => {
     const ctx = await context();
     const png = pngOf(2);
-    const { build: old, row } = await stored(ctx, png);
+    const { row } = await stored(ctx, png);
     await renameImage(ctx, row.id, "builds/elsewhere.png");
     const plan = await planOrphans(ctx.db, storeFor(ctx), { now: NOW });
     const sha256 = await sha256Bytes(png.buffer);

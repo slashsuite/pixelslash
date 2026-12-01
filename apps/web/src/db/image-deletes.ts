@@ -43,7 +43,7 @@ const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(reso
  * Called by an upload that wrote a row naming `imageKey` without putting the image (it found the
  * blob stored). True when a sweep has marked that image: the row may now name a deleted blob.
  */
-export async function markedAfterRow(
+async function markedAfterRow(
   db: Db,
   projectId: string,
   keys: readonly string[],
@@ -57,7 +57,7 @@ export async function markedAfterRow(
  * Wait for a sweep's mark on `imageKey` to go (polling, at most `SWEEP_WAIT_MS`), so the put that
  * follows lands after the sweep's delete, not before it.
  */
-export async function waitForSweep(
+async function waitForSweep(
   db: Db,
   projectId: string,
   imageKey: string,
@@ -96,7 +96,7 @@ export async function clearDeleting(db: Db, orgId: string, keys: string[]): Prom
 }
 
 /** Which of `keys`, in the org of `projectId`, a sweep has marked within `DELETING_FRESH_MS` of `now`. */
-export async function deletingOf(
+async function deletingOf(
   db: Db,
   projectId: string,
   keys: readonly string[],
