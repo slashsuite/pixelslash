@@ -11,7 +11,7 @@ import { must } from "#/test/must";
 function counted(db: Db, fail = false) {
   const batches: number[] = [];
   const spy = new Proxy(db, {
-    get(target, prop) {
+    get(target, prop): unknown {
       if (prop !== "batch") return Reflect.get(target, prop, target);
       const batch: Db["batch"] = async (items) => {
         batches.push(items.length);

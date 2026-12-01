@@ -18,7 +18,8 @@ describe("the Server-Timing header on /api/v1", () => {
     const id = await openBuild(deps, acme.token);
     const put = await call(deps, `PUT /api/v1/builds/${id}/snapshots`, acme.token, snapshotForm());
     expect(put.status).toBe(200);
-    expect(await put.json()).toEqual({ id: expect.any(String) });
+    const anId: unknown = expect.any(String);
+    expect(await put.json()).toEqual({ id: anId });
     const got = parts(put);
     expect(Object.keys(got)).toEqual(
       expect.arrayContaining(["auth", "build", "form", "digest", "blob", "db", "flake", "total"]),

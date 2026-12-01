@@ -1,14 +1,14 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 import { builds } from "#/db/schema";
 import { sha } from "#/diff/test-builds";
-import type { StatusBody } from "./check-run";
-import { type Call, TEST_TOKEN } from "./test-github";
+import { type Call, TEST_TOKEN, statusBody } from "./test-github";
 import { PLAIN, world } from "./test-world";
 
 /** The commit status a token-only server posts (PS-235); the App posts the same (check-run.test.ts). */
 
-const statusBodies = (calls: Call[]) => calls.map((c): StatusBody => JSON.parse(c.raw));
+const statusBodies = (calls: Call[]) => calls.map((c) => statusBody(c.raw));
 const statusStates = (calls: Call[]) =>
   statusBodies(calls).map((b) => `${b.state} ${b.description}`);
 
@@ -52,11 +52,12 @@ describe("the PixelSlash commit status (token, no App)", () => {
   });
 
   test("with neither configured, or no repo, GitHub is not called", async () => {
-    for (const setting of [{ app: false, token: false }, { repo: null }]) {
+    await inOrder([{ app: false, token: false }, { repo: null }], async (setting) => {
       const w = await world({ app: false, token: true, ...setting });
       const main = await w.finalise({ commit: sha(1), branch: "main", png: PLAIN });
       expect(main.body.status).toBe("passed");
       expect(w.github.calls).toEqual([]);
-    }
+      return true;
+    });
   });
 });

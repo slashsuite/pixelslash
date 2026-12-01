@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, test } from "vitest";
 import { createOrg, createProject } from "#/db/orgs";
 import { builds, projects } from "#/db/schema";
@@ -45,9 +46,10 @@ describe("org CI tokens on the API (ob 1787)", () => {
   test("an org token uploads to two projects of its org, named in the request", async () => {
     const { db, deps, acme, acmeOrg } = await orgs();
     const docs = await createProject(db, acme.user.id, acme.org.id, "docs");
-    for (const project of [acme.project, docs]) {
+    await inOrder([acme.project, docs], async (project) => {
       expect((await upload(deps, acmeOrg.token, project.id)).status).toBe(200);
-    }
+      return true;
+    });
     const rows = await db.select().from(builds);
     expect(rows.map((b) => b.projectId).toSorted()).toEqual([acme.project.id, docs.id].toSorted());
   });

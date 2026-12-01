@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, test } from "vitest";
@@ -29,12 +30,13 @@ async function d1(): Promise<D1Database> {
 }
 
 async function apply(db: D1Database, files: string[]): Promise<void> {
-  for (const file of files) {
+  await inOrder(files, async (file) => {
     const statements = readFileSync(new URL(file, MIGRATIONS), "utf8")
       .split("--> statement-breakpoint")
       .filter((s) => s.trim());
     await db.batch(statements.map((s) => db.prepare(s)));
-  }
+    return true;
+  });
 }
 
 const indexes = async (db: D1Database) =>

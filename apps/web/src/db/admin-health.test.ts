@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { sql } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 import { STALE_PROCESSING_MS } from "#/diff/claim";
@@ -170,7 +171,7 @@ describe("operatorHealth", () => {
       "one two three four five six seven eight",
       null,
     ];
-    for (const error of reasons)
+    await inOrder(reasons, async (error) => {
       await build(db, {
         projectId: project.id,
         status: "errored",
@@ -178,6 +179,8 @@ describe("operatorHealth", () => {
         createdAt: ago(HOUR),
         finishedAt: ago(HOUR - 1000),
       });
+      return true;
+    });
     await build(db, {
       projectId: project.id,
       status: "errored",

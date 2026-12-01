@@ -1,4 +1,5 @@
 import { and, eq } from "drizzle-orm";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, test } from "vitest";
 import { snapshotDiffOptions } from "#/db/builds";
 import { builds, snapshots } from "#/db/schema";
@@ -105,9 +106,10 @@ describe("upload API", () => {
 
   test("a missing, wrong or revoked token is refused before anything is written", async () => {
     const { db, deps, blobs, acme } = await setup();
-    for (const token of [null, "psci_nope", "not-a-token"]) {
+    await inOrder([null, "psci_nope", "not-a-token"], async (token) => {
       expect((await call(deps, `POST /api/v1/builds`, token, newBuild())).status).toBe(401);
-    }
+      return true;
+    });
     const id = await openBuild(deps, acme.token);
     await revokeCiToken(db, acme.user.id, acme.tokenId);
     const put = await call(deps, `PUT /api/v1/builds/${id}/snapshots`, acme.token, snapshotForm());

@@ -5,8 +5,7 @@ import { decideAll } from "#/db/review";
 import { builds } from "#/db/schema";
 import { sha } from "#/diff/test-builds";
 import * as Sentry from "@sentry/cloudflare";
-import type { StatusBody } from "./check-run";
-import { type Call, TEST_TOKEN } from "./test-github";
+import { type Call, TEST_TOKEN, statusBody } from "./test-github";
 import { CHANGED, PLAIN, world } from "./test-world";
 
 // The SDK is not ours: its capture is faked so a test can see what the app reported.
@@ -17,7 +16,8 @@ vi.mock("@sentry/cloudflare", async (original) => ({
 
 /** The commit status the App posts on a build's commit (PS-23), against a stand-in for GitHub's API. */
 
-const bodies = (calls: Call[]) => calls.map((c): StatusBody => JSON.parse(c.raw));
+const bodies = (calls: Call[]) => calls.map((c) => statusBody(c.raw));
+
 const states = (calls: Call[]) => bodies(calls).map((b) => `${b.state} ${b.description}`);
 
 afterEach(() => {

@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, onTestFinished, test } from "vitest";
 import { memoryStore } from "#/api/test-support";
 import { rediffShots } from "#/diff/rerun";
@@ -88,11 +89,15 @@ describe(`a build of ${SHOTS} shots on a local D1 (ob 1773)`, () => {
 
     // The shot pages: the first, a middle and the last shot.
     const picked = [view.snapshots[0], view.snapshots[SHOTS >> 1], view.snapshots.at(-1)];
-    for (const snapshot of picked.map((s) => must(s, "a picked shot"))) {
-      await snapshotDiffOptions(ctx.db, snapshot.id);
-      await snapshotOverrides(ctx.db, ctx.userId, ctx.projectId, snapshot);
-      await snapshotIgnoreBoxes(ctx.db, ctx.userId, ctx.projectId, snapshot);
-    }
+    await inOrder(
+      picked.map((s) => must(s, "a picked shot")),
+      async (snapshot) => {
+        await snapshotDiffOptions(ctx.db, snapshot.id);
+        await snapshotOverrides(ctx.db, ctx.userId, ctx.projectId, snapshot);
+        await snapshotIgnoreBoxes(ctx.db, ctx.userId, ctx.projectId, snapshot);
+        return true;
+      },
+    );
 
     // The project and organizations pages count every build's shots.
     expect(await listBuilds(ctx.db, ctx.projectId)).toHaveLength(3);

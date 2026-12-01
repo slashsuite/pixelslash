@@ -61,8 +61,16 @@ test("the public URL is seen as its origin, and a URL that is not one stops the 
   );
 });
 
-const miniflarePin = async (path: string): Promise<string | undefined> =>
-  (await Bun.file(new URL(path, import.meta.url)).json()).dependencies.miniflare;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const miniflarePin = async (path: string): Promise<string | undefined> => {
+  const pkg: unknown = await Bun.file(new URL(path, import.meta.url)).json();
+  if (!isRecord(pkg) || !isRecord(pkg["dependencies"]))
+    throw new Error(`${path} has no dependencies`);
+  const pin = pkg["dependencies"]["miniflare"];
+  return typeof pin === "string" ? pin : undefined;
+};
 
 test("the image installs the Miniflare the app builds and tests against", async () => {
   expect(await miniflarePin("../../../../docker/self-host/package.json")).toBe(

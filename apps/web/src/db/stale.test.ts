@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, test } from "vitest";
 import { holdsChange } from "#/lib/snapshot-groups";
@@ -139,14 +140,15 @@ describe("projectStale: a linked twin project", () => {
   test("a web change makes the native project's twin stale, read from either project", async () => {
     await build(native, 1, [{ platform: "android", by: true }], { age: 60 });
     const w = await build(web, 2, [CHANGED], { age: 30 });
-    for (const from of [web, native]) {
+    await inOrder([web, native], async (from) => {
       const [item] = await projectStale(db, from);
       expect(item).toMatchObject({
         platform: "android",
         cause: { buildId: w, projectName: "web" },
       });
       expect(item?.shots[0]?.projectId).toBe(native);
-    }
+      return true;
+    });
     expect(await keys(web, { crossProject: false })).toEqual([]);
   });
 

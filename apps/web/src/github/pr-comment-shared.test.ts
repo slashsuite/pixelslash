@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, test } from "vitest";
 import { setGithubComment } from "#/db/github-comment";
 import { setGithubRepo } from "#/db/orgs";
@@ -21,8 +22,10 @@ const commentBodies = (w: World) => [...w.github.comments().values()];
 async function threeProjects(w: World) {
   const docs = await w.linkProject("docs", "Acme/Web");
   const site = await w.linkProject("site", "acme/web");
-  for (const token of [undefined, docs, site])
+  await inOrder([undefined, docs, site], async (token) => {
     await w.finalise({ commit: sha(1), branch: "main", png: PLAIN, ...(token && { token }) });
+    return true;
+  });
   return { docs, site };
 }
 

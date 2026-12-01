@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 import { type Ctx, context, onlyShot, rows, sha, uploadLegacy as upload } from "#/diff/test-builds";
@@ -270,11 +271,12 @@ describe("running a sweep", () => {
     const ctx = await context();
     const chain: Build[] = [];
     // Aged as they go, so each one's baseline is the one before it.
-    for (const seed of [2, 3, 4]) {
+    await inOrder([2, 3, 4], async (seed) => {
       const next = await alone(ctx, "feature", seed);
       await age(ctx, next, 80 - seed * 10);
       chain.push(next);
-    }
+      return true;
+    });
     const { plan } = await sweep(ctx, { limit: 2 });
     expect(plan.expired.map((b) => b.id)).toEqual([chain[0]!.id, chain[1]!.id]);
     expect(await buildIds(ctx)).toEqual([chain[2]!.id]);

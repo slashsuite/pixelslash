@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, test } from "vitest";
 import { MAX_PARAMS } from "#/db/chunks";
 import { markFlaky } from "#/db/flakes";
@@ -26,13 +27,18 @@ const finalize = (deps: Deps, build: string, token: string, n: number) =>
 /** A finished build holding shots `0..n-1`, each with its own PNG, so the project holds those images. */
 async function finishedWith(s: Setup, n: number) {
   const id = await openBuild(s.deps, s.acme.token);
-  for (let i = 0; i < n; i++)
-    await call(
-      s.deps,
-      `PUT /api/v1/builds/${id}/snapshots`,
-      s.acme.token,
-      snapshotForm(metaOf(i), bytesOf(i)),
-    );
+  await inOrder(
+    Array.from({ length: n }, (_, i) => i),
+    async (i) => {
+      await call(
+        s.deps,
+        `PUT /api/v1/builds/${id}/snapshots`,
+        s.acme.token,
+        snapshotForm(metaOf(i), bytesOf(i)),
+      );
+      return true;
+    },
+  );
   expect((await finalize(s.deps, id, s.acme.token, n)).status).toBe(200);
   return id;
 }
@@ -96,7 +102,7 @@ describe("the batch endpoint", () => {
     ).toBe(200);
 
     const viaPut = await openBuild(s.deps, s.acme.token);
-    for (const i of unchanged)
+    await inOrder(unchanged, async (i) => {
       expect(
         (
           await call(
@@ -107,6 +113,8 @@ describe("the batch endpoint", () => {
           )
         ).status,
       ).toBe(200);
+      return true;
+    });
     await call(
       s.deps,
       `PUT /api/v1/builds/${viaPut}/snapshots`,
@@ -201,7 +209,8 @@ describe("the batch endpoint", () => {
     const reply = await batch(s.deps, build, s.acme.token, { snapshots: [good, bad] });
     expect(reply.status).toBe(400);
     // The message names the item, so a client can find the shot in a batch of a thousand.
-    expect(await reply.json()).toEqual({ error: expect.stringContaining("snapshots[1]") });
+    const namesItem: unknown = expect.stringContaining("snapshots[1]");
+    expect(await reply.json()).toEqual({ error: namesItem });
     expect(await rowsOf(s, build)).toEqual([]);
   });
 

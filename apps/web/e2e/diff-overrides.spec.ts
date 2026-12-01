@@ -55,7 +55,9 @@ test("an override set on the snapshot screen flips the verdict and exports as co
     .getByTestId("override-export")
     .getByRole("button", { name: "Export as config" })
     .click();
-  const exported = JSON.parse((await page.getByTestId("override-export-json").textContent()) ?? "");
+  const exported: unknown = JSON.parse(
+    (await page.getByTestId("override-export-json").textContent()) ?? "",
+  );
   expect(exported).toEqual({
     variants: [
       {

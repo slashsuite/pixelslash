@@ -4,7 +4,7 @@ import { ABANDONED_AFTER_MS, ABANDONED_REASON } from "#/db/abandoned";
 import { setGithubRepo } from "#/db/orgs";
 import { builds, snapshots } from "#/db/schema";
 import type { StatusBody } from "#/github/check-run";
-import { fakeGithub } from "#/github/test-github";
+import { fakeGithub, statusBody } from "#/github/test-github";
 import { syncEnded } from "./abandoned";
 import { call, idOf, newBuild, openBuild, setup, snapshotForm } from "./test-support";
 
@@ -111,7 +111,7 @@ describe("syncing ended builds' check runs (PS-324)", () => {
     // Each status links the build it is from: "old" never posted over "new".
     const linked = github
       .statusCalls()
-      .map((c) => `${c.path} ${linkOf(JSON.parse(c.raw))}`)
+      .map((c) => `${c.path} ${linkOf(statusBody(c.raw))}`)
       .toSorted();
     const page = `https://pixelslash.test/projects/${acme.project.id}/builds`;
     expect(linked).toEqual([

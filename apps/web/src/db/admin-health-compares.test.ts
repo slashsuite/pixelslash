@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, test } from "vitest";
 import { operatorHealth } from "./admin-health";
 import { P99_MIN_COMPARES, percentile } from "#/lib/timings";
@@ -22,11 +23,13 @@ describe("the operator page's compares (PS-336)", () => {
     const { db, projectId } = await setup();
     const done = await build(db, projectId, { createdAt: ago(HOUR), finishedAt: ago(HOUR - 1000) });
     const flying = await build(db, projectId, { status: "processing", createdAt: ago(MIN) });
-    for (const id of [done, flying])
+    await inOrder([done, flying], async (id) => {
       await shots(db, id, [
         { measuredBy: "server", diffStatus: "unchanged", diffMs: 0 },
         { measuredBy: "server", diffStatus: "changed", diffMs: 40 },
       ]);
+      return true;
+    });
     const read = await health(db);
     const counted = { snapshots: 2, compared: 1, cacheHits: 1, times: { p50: 40, n: 1 } };
     expect(read.now.flying).toMatchObject([{ id: flying, ...counted }]);
@@ -52,12 +55,17 @@ describe("the operator page's compares (PS-336)", () => {
 
   test("the steps gain p99 at 100 builds and each window lists at most the newest 50", async () => {
     const { db, projectId } = await setup();
-    for (let i = 0; i < 100; i++)
-      await build(db, projectId, {
-        diffMs: i + 1,
-        createdAt: ago(HOUR),
-        finishedAt: ago(HOUR - i * 1000),
-      });
+    await inOrder(
+      Array.from({ length: 100 }, (_, i) => i),
+      async (i) => {
+        await build(db, projectId, {
+          diffMs: i + 1,
+          createdAt: ago(HOUR),
+          finishedAt: ago(HOUR - i * 1000),
+        });
+        return true;
+      },
+    );
     for (const w of (await health(db)).windows) {
       expect(w.diff).toMatchObject({ n: 100, p99: 99 });
       expect(w.builds).toHaveLength(50);
@@ -80,7 +88,7 @@ async function ended(
   counts: number[],
   over: Partial<Parameters<typeof build>[2]> = {},
 ) {
-  for (const count of counts) {
+  await inOrder(counts, async (count) => {
     const id = await build(db, projectId, {
       createdAt: ago(HOUR),
       finishedAt: ago(HOUR - 1000),
@@ -91,7 +99,8 @@ async function ended(
       id,
       Array.from({ length: count }, () => server(10)),
     );
-  }
+    return true;
+  });
 }
 
 /** `n` builds of one held shot each. */

@@ -172,12 +172,9 @@ describe("review-UI ignore boxes (ob 1499)", () => {
 
     const { active, trail } = await listIgnoreBoxes(ctx.db, ctx.userId, ctx.projectId);
     expect(active).toEqual([]);
+    const clearedByAda: unknown = expect.objectContaining({ by: "ada" });
     expect(trail).toEqual([
-      expect.objectContaining({
-        id: box.id,
-        by: "ada",
-        cleared: expect.objectContaining({ by: "ada" }),
-      }),
+      expect.objectContaining({ id: box.id, by: "ada", cleared: clearedByAda }),
     ]);
     // Clearing it again changes nothing.
     expect(
@@ -230,9 +227,8 @@ describe("review-UI ignore boxes (ob 1499)", () => {
     ).toMatchObject({ changed: true, rediffed: 0 });
     const { active, trail } = await listIgnoreBoxes(ctx.db, ctx.userId, ctx.projectId);
     expect(active).toEqual([]);
-    expect(trail).toEqual([
-      expect.objectContaining({ id: box.id, cleared: expect.objectContaining({ by: "ada" }) }),
-    ]);
+    const clearedByAda: unknown = expect.objectContaining({ by: "ada" });
+    expect(trail).toEqual([expect.objectContaining({ id: box.id, cleared: clearedByAda })]);
 
     await setDiffLocation(ctx.db, ctx.userId, ctx.projectId, "server");
     const later = await upload(ctx, {

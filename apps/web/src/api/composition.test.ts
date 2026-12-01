@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, test } from "vitest";
 import { buildView } from "#/db/review";
 import { snapshots } from "#/db/schema";
@@ -55,15 +56,19 @@ describe("a shot's composition findings (ob 1850)", () => {
     const id = await openBuild(deps, acme.token);
     const path = `PUT /api/v1/builds/${id}/snapshots`;
     const many = Array.from({ length: MAX_FINDINGS + 1 }, () => FOUND.special[0]);
-    for (const [composition, message] of [
-      [{ ...FOUND, gaps: [{ ...FOUND.gaps[0], kind: "nope" }] }, "composition.gaps[0].kind"],
-      [{ ...FOUND, special: many }, `at most ${MAX_FINDINGS}`],
-      ["yes", "composition"],
-    ] as const) {
-      const res = await call(deps, path, acme.token, snapshotForm({ ...META, composition }));
-      expect(res.status).toBe(400);
-      expect(await res.text()).toContain(message);
-    }
+    await inOrder(
+      [
+        [{ ...FOUND, gaps: [{ ...FOUND.gaps[0], kind: "nope" }] }, "composition.gaps[0].kind"],
+        [{ ...FOUND, special: many }, `at most ${MAX_FINDINGS}`],
+        ["yes", "composition"],
+      ] as const,
+      async ([composition, message]) => {
+        const res = await call(deps, path, acme.token, snapshotForm({ ...META, composition }));
+        expect(res.status).toBe(400);
+        expect(await res.text()).toContain(message);
+        return true;
+      },
+    );
     expect(await db.select().from(snapshots)).toHaveLength(0);
   });
 });

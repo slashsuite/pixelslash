@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, test } from "vitest";
 import { sha } from "#/diff/test-builds";
 import { CHANGED, PLAIN, world } from "#/github/test-world";
@@ -15,13 +16,18 @@ import { must } from "#/test/must";
 async function changeSet(subs: string[], changed: string[]) {
   const w = await world();
   const ids = new Map<string, string>();
-  for (const name of subs) ids.set(name, (await w.addSubproject(name)).id);
+  await inOrder(subs, async (name) => {
+    ids.set(name, (await w.addSubproject(name)).id);
+    return true;
+  });
   await w.finalise({ commit: sha(1), branch: "main", png: PLAIN });
-  for (const subproject of subs)
+  await inOrder(subs, async (subproject) => {
     await w.finalise({ commit: sha(1), branch: "main", png: PLAIN, subproject });
+    return true;
+  });
   await w.finalise({ commit: sha(2), branch: "feat/x", mergeBase: sha(1), png: PLAIN });
   const builds = new Map<string, string>();
-  for (const subproject of changed) {
+  await inOrder(changed, async (subproject) => {
     const made = await w.finalise({
       commit: sha(2),
       branch: "feat/x",
@@ -30,7 +36,8 @@ async function changeSet(subs: string[], changed: string[]) {
       subproject,
     });
     builds.set(subproject, made.id);
-  }
+    return true;
+  });
   const at = (name: string) => {
     const projectId = ids.get(name);
     const buildId = builds.get(name);

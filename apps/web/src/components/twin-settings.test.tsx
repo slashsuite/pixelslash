@@ -64,7 +64,7 @@ async function openSettings(seed: World, projectId: string) {
 }
 
 /** The card's save button, by its name: while a save runs it reads "Saving…" instead. */
-const saveButton = (card: ReturnType<typeof within>) =>
+const saveButton = (card: Awaited<ReturnType<typeof openSettings>>["card"]) =>
   card.getByRole("button", { name: "Save twin project" });
 
 const twinOf = async (seed: World, projectId: string) =>

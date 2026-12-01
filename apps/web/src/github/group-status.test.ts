@@ -1,8 +1,8 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, test } from "vitest";
 import { sha } from "#/diff/test-builds";
 import { call, newBuild } from "#/api/test-support";
-import type { StatusBody } from "./check-run";
-import type { Call } from "./test-github";
+import { type Call, statusBody } from "./test-github";
 import { CHANGED, PLAIN, world } from "./test-world";
 
 /**
@@ -10,7 +10,8 @@ import { CHANGED, PLAIN, world } from "./test-world";
  * PS-570): every build of the group syncs the same context, from each project's newest build there.
  */
 
-const bodies = (calls: Call[]) => calls.map((c): StatusBody => JSON.parse(c.raw));
+const bodies = (calls: Call[]) => calls.map((c) => statusBody(c.raw));
+
 const last = (w: Awaited<ReturnType<typeof world>>) => bodies(w.github.statusCalls()).at(-1);
 
 /** P (acme's `web` on acme/web) with subprojects `a` and `b`, and main's first builds of each. */
@@ -18,13 +19,15 @@ async function group() {
   const w = await world();
   const a = await w.addSubproject("a");
   const b = await w.addSubproject("b");
-  for (const subproject of [undefined, "a", "b"])
+  await inOrder([undefined, "a", "b"], async (subproject) => {
     await w.finalise({
       commit: sha(1),
       branch: "main",
       png: PLAIN,
       ...(subproject ? { subproject } : {}),
     });
+    return true;
+  });
   const before = w.github.statusCalls().length;
   const on = (subproject?: string, png = PLAIN) =>
     w.finalise({

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { CHANGED, SHA_MAIN, SHA_WORK, WHITE, uploadBuild } from "./api-upload";
 import { sql } from "./d1";
 import { expect, open, test } from "./fixtures";
@@ -120,8 +121,10 @@ test("the commit page leaves the parent out of not run", async ({ page, provisio
     mergeBaseSha: SHA_MAIN,
     ancestorShas: [SHA_MAIN],
   };
-  for (const subproject of ["e2e", "storybook"])
+  await inOrder(["e2e", "storybook"], async (subproject) => {
     await uploadBuild(token, { ...main, subproject }, shots(WHITE));
+    return true;
+  });
   await uploadBuild(token, { ...work, subproject: "e2e" }, shots(CHANGED));
 
   await open(page, `/projects/${projectId}/commits/${SHA_WORK}`);
@@ -154,8 +157,10 @@ test("accepting shot after shot walks every subproject of the commit, then the c
     mergeBaseSha: SHA_MAIN,
     ancestorShas: [SHA_MAIN],
   };
-  for (const subproject of [undefined, "e2e", "storybook"])
+  await inOrder([undefined, "e2e", "storybook"], async (subproject) => {
     await uploadBuild(token, { ...main, ...(subproject ? { subproject } : {}) }, shots(WHITE));
+    return true;
+  });
   await uploadBuild(token, work, shots(WHITE));
   const e2eWork = await uploadBuild(token, { ...work, subproject: "e2e" }, shots(CHANGED));
   const storybookWork = await uploadBuild(

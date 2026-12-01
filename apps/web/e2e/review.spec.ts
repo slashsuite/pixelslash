@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Browser, Page } from "@playwright/test";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { expect, open, test } from "./fixtures";
 import { expectApprovedEarlier } from "./approved-earlier";
 import { JUDGE_SAYS, expectBranchPage } from "./branch-page";
@@ -46,8 +47,8 @@ async function tempDir(prefix: string): Promise<string> {
 /** The same shape the CLI's manifest reader wants; the viewport is metadata, the PNG is truth. */
 async function snapshotDir(shots: Fixture[]): Promise<string> {
   const dir = await tempDir("ps-review-");
-  const entries = [];
-  for (const shot of shots) {
+  const entries: Record<string, unknown>[] = [];
+  await inOrder(shots, async (shot) => {
     await writeFile(join(dir, `${shot.name}.png`), shot.png);
     entries.push({
       name: shot.name,
@@ -63,7 +64,8 @@ async function snapshotDir(shots: Fixture[]): Promise<string> {
       file: `${shot.name}.png`,
       fingerprint: { image: "version:e2e", browser: "chromium 1", fonts: "sha256:f" },
     });
-  }
+    return true;
+  });
   await writeFile(join(dir, "manifest.json"), JSON.stringify({ version: 1, snapshots: entries }));
   return dir;
 }

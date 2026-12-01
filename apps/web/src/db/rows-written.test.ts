@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, onTestFinished, test } from "vitest";
 import { memoryStore } from "#/api/test-support";
@@ -39,6 +40,10 @@ function inner(s: D1PreparedStatement): Inner | undefined {
   return isInner(found) ? found : undefined;
 }
 
+/** A method read off a statement or the binding, called with its own receiver. */
+type Member = (...args: unknown[]) => unknown;
+const isMember = (member: unknown): member is Member => typeof member === "function";
+
 /**
  * The binding with every statement's `rows_written` added to `tally`. `raw()` returns no meta, so
  * a write sent through it (a `returning`) runs as `all()`, mapped to rows the way drizzle maps a
@@ -69,8 +74,8 @@ function counting(d1: D1Database, tally: Tally): D1Database {
             return result.results.map((row) => Object.values(row));
           };
         if (prop === "first") throw new Error("first() is not counted");
-        const member = Reflect.get(target, prop, target);
-        return typeof member === "function" ? member.bind(target) : member;
+        const member: unknown = Reflect.get(target, prop, target);
+        return isMember(member) ? member.bind(target) : member;
       },
     });
     return proxy;
@@ -86,8 +91,8 @@ function counting(d1: D1Database, tally: Tally): D1Database {
           results.forEach((result, i) => add(found[i]?.sql ?? "batch", result.meta));
           return results;
         };
-      const member = Reflect.get(target, prop, target);
-      return typeof member === "function" ? member.bind(target) : member;
+      const member: unknown = Reflect.get(target, prop, target);
+      return isMember(member) ? member.bind(target) : member;
     },
   });
 }
@@ -211,10 +216,11 @@ describe(`rows written per build of ${SHOTS} shots, on a local D1`, () => {
       [b.build, [["update snapshots (review_state)", 10]]],
       [c.build, []],
     ]);
-    for (const [build, writes] of expected) {
+    await inOrder([...expected], async ([build, writes]) => {
       const run = await again(build);
       expect(run.value.status).toBe(build.status);
       expect(shotUpdates(run.byStatement)).toEqual(writes);
-    }
+      return true;
+    });
   }, 120_000);
 });

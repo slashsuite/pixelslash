@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 import { NotFoundError } from "./db";
@@ -49,8 +50,10 @@ async function finished(
 describe("orgTimings", () => {
   test("lists every project with p50/p95 of its builds, a project without builds has none", async () => {
     const { db, ada, org, web, docs } = await setup();
-    for (const diffMs of [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000])
+    await inOrder([100, 200, 300, 400, 500, 600, 700, 800, 900, 1000], async (diffMs) => {
       await finished(db, web.id, { diffMs });
+      return true;
+    });
     const result = await orgTimings(db, ada.id, org.id, now);
     expect(result.map((p) => p.name)).toEqual(["docs", "web"]);
     const [emptyDocs, fullWeb] = result;

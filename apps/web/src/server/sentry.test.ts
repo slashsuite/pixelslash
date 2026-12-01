@@ -58,7 +58,16 @@ function callFetch(
   env: { SENTRY_DSN: string; SENTRY_RELEASE: string; SENTRY_ENVIRONMENT: string },
   ctx: TestContext,
 ): Response | Promise<Response> {
-  return Reflect.apply(handler.fetch, handler, [request(), env, ctx]);
+  const out: unknown = Reflect.apply(handler.fetch, handler, [request(), env, ctx]);
+  if (out instanceof Response) return out;
+  if (out instanceof Promise) return out.then(asResponse);
+  throw new Error("fetch answered neither a Response nor a promise of one");
+}
+
+/** What a promise from `fetch` settled to, which must be a Response. */
+function asResponse(value: unknown): Response {
+  if (value instanceof Response) return value;
+  throw new Error("fetch settled to something other than a Response");
 }
 
 const throwing = () =>

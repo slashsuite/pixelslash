@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 
 /** Opens one of the side panel's disclosures ("Details" or "Tools") unless it is open already. */
 export async function openSection(page: Page, name: "Details" | "Tools") {
@@ -53,11 +54,12 @@ export async function checkSnapshotViewer(page: Page) {
 
   const accept = page.getByRole("button", { name: "Accept", exact: true });
   const reject = page.getByRole("button", { name: "Reject", exact: true });
-  for (const mode of ["Overlay", "Slider", "Side by side"]) {
+  await inOrder(["Overlay", "Slider", "Side by side"], async (mode) => {
     await page.getByRole("radio", { name: mode, exact: true }).click();
     await expect(accept).toBeInViewport();
     await expect(reject).toBeInViewport();
-  }
+    return true;
+  });
 
   // The highlight is one switch for every mode.
   await expect(highlightToggle(page)).toHaveAttribute("aria-pressed", "false");

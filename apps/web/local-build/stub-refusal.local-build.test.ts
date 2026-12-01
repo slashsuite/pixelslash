@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync 
 import { join, relative, resolve } from "node:path";
 import { Log, LogLevel, Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 
 /**
  * A production build pointed at the GitHub stand-in does not start (PS-250): the stand-in lets
@@ -23,6 +24,28 @@ type BuiltConfig = {
   compatibility_flags?: string[];
   vars?: Record<string, string>;
 };
+
+const isStrings = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((v) => typeof v === "string");
+
+const isStringRecord = (value: unknown): value is Record<string, string> =>
+  typeof value === "object" &&
+  value !== null &&
+  Object.values(value).every((v) => typeof v === "string");
+
+/** The fields of the built `wrangler.json` this reads; anything else in it is a malformed build. */
+function isBuiltConfig(value: unknown): value is BuiltConfig {
+  if (typeof value !== "object" || value === null) return false;
+  const field = (key: string): unknown => Object.getOwnPropertyDescriptor(value, key)?.value;
+  const flags = field("compatibility_flags");
+  const vars = field("vars");
+  return (
+    typeof field("main") === "string" &&
+    typeof field("compatibility_date") === "string" &&
+    (flags === undefined || isStrings(flags)) &&
+    (vars === undefined || isStringRecord(vars))
+  );
+}
 
 function modules(dir: string, main: string) {
   const found: { type: "ESModule" | "CompiledWasm"; path: string }[] = [];
@@ -51,7 +74,8 @@ async function start(
   paths: string[] = [],
 ): Promise<{ why: string | null; pages: Record<string, Page> }> {
   const serverDir = join(OUT, "server");
-  const config: BuiltConfig = JSON.parse(readFileSync(join(serverDir, "wrangler.json"), "utf8"));
+  const config: unknown = JSON.parse(readFileSync(join(serverDir, "wrangler.json"), "utf8"));
+  if (!isBuiltConfig(config)) throw new Error(`not a built wrangler.json in ${serverDir}`);
   const logged: string[] = [];
   const log = new (class extends Log {
     override logWithLevel(_level: LogLevel, message: string) {
@@ -65,7 +89,7 @@ async function start(
           name: "pixelslash-web",
           modulesRoot: serverDir,
           modules: modules(serverDir, config.main).map((m) => ({
-            ...m,
+            type: m.type,
             path: join(serverDir, m.path),
           })),
           compatibilityDate: config.compatibility_date,
@@ -82,10 +106,11 @@ async function start(
     const res = await mf.dispatchFetch("http://localhost/");
     await res.arrayBuffer();
     if (res.status >= 500) return { why: `answered ${res.status}: ${logged.join("\n")}`, pages };
-    for (const path of paths) {
+    await inOrder(paths, async (path) => {
       const page = await mf.dispatchFetch(`http://localhost${path}`, { redirect: "manual" });
       pages[path] = { status: page.status, body: await page.text() };
-    }
+      return true;
+    });
     return { why: null, pages };
   } catch (e) {
     return { why: `${e instanceof Error ? e.message : String(e)}\n${logged.join("\n")}`, pages };

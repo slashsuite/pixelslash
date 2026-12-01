@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 import { type Ctx, context, onlyShot, rows, sha, upload } from "#/diff/test-builds";
@@ -262,10 +263,11 @@ describe("the flaky policy decides the verdict (ob 1724)", () => {
         { name: "home", png: shot() },
       ],
     });
-    for (const [n, policy, status] of [
+    const runs = [
       [2, "skip", "passed"],
       [3, "review", "changes"],
-    ] as const) {
+    ] as const;
+    await inOrder(runs, async ([n, policy, status]) => {
       const build = await upload(ctx, {
         branch: "main",
         commit: sha(n),
@@ -279,7 +281,8 @@ describe("the flaky policy decides the verdict (ob 1724)", () => {
       expect(byName.get("home")?.reviewState).toBe("accepted");
       expect(byName.get("about")?.reviewState).toBe("pending");
       expect(build.status).toBe(status);
-    }
+      return true;
+    });
     // The flaky change never became main's baseline.
     const [flake] = await ctx.db.select().from(flakes).where(eq(flakes.name, "about"));
     expect(flake?.evidence).toHaveLength(2);

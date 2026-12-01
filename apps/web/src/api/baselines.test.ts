@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { BaselinePick } from "@slashsuite/pixelslash-engine/ci-diff";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, test } from "vitest";
 import { createProject, diffLocationOf } from "#/db/orgs";
 import { builds } from "#/db/schema";
@@ -95,7 +96,7 @@ describe("the baselines endpoints", () => {
     // It reaches a shot's baseline only when it gets to that shot: here half an hour in, as for a
     // build of a few thousand shots. Every image the reply named is still served.
     const later = Date.now() + 30 * 60 * 1000;
-    for (const p of named) {
+    await inOrder(named, async (p) => {
       const got = await serveSignedImage(new URL(p.image_url), {
         secret: deps.imageSecret(),
         store: held.blobs.store,
@@ -103,7 +104,8 @@ describe("the baselines endpoints", () => {
       });
       expect({ url: p.image_url, status: got.status }).toEqual({ url: p.image_url, status: 200 });
       expect(Buffer.from(await got.arrayBuffer()).equals(Buffer.from(white))).toBe(true);
-    }
+      return true;
+    });
   });
 
   test("another org's build is a 404 and a bad key is a 400", async () => {

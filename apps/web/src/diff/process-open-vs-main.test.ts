@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 import { baselineBuildOf } from "#/db/baseline-build";
@@ -9,7 +10,7 @@ import { counts as apiCounts } from "#/api/read";
 import { tabCounts } from "#/lib/build-tabs";
 import { awaitsDecision, reviewGroupOf } from "#/lib/snapshot-groups";
 import { builds, snapshots } from "#/db/schema";
-import { fakeGithub } from "#/github/test-github";
+import { fakeGithub, statusBody } from "#/github/test-github";
 import { type StatusBody, syncCheckRuns } from "#/github/check-run";
 import { rediffShots } from "./rerun";
 import { type BuildSpec, type Ctx, type Shot, context, rows, sha, upload } from "./test-builds";
@@ -89,13 +90,14 @@ async function theChain() {
   await leftPassed(ctx, passedOnIt, false);
   // `leftPassed` wrote a baseline-less state; the third build compared with the second's shots.
   const secondShots = await rows(ctx, measuredNothing);
-  for (const row of await rows(ctx, passedOnIt)) {
+  await inOrder(await rows(ctx, passedOnIt), async (row) => {
     const base = secondShots.find((s) => s.name === row.name);
     await ctx.db
       .update(snapshots)
       .set({ baselineSnapshotId: base?.id ?? null })
       .where(eq(snapshots.id, row.id));
-  }
+    return true;
+  });
   return { ctx, first, measuredNothing, passedOnIt };
 }
 
@@ -118,7 +120,7 @@ async function statusOf(ctx: Ctx, buildId: string): Promise<StatusBody> {
   );
   const body = github.statusCalls().at(-1);
   if (!body) throw new Error("no commit status was sent");
-  return JSON.parse(body.raw);
+  return statusBody(body.raw);
 }
 
 describe("open changes against main (PS-284)", () => {

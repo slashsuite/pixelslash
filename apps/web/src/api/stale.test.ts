@@ -49,7 +49,15 @@ type ApiStale = {
   baselines?: { platform: string; linked: ApiTwinEntry[] };
 };
 
-const staleBody = (res: { body: unknown }): ApiStale => JSON.parse(JSON.stringify(res.body));
+/** The stale list's shape, checked as far as a test reads it before its own expects. */
+const isApiStale = (v: unknown): v is ApiStale =>
+  typeof v === "object" && v !== null && "stale" in v && Array.isArray(v.stale);
+
+const staleBody = (res: { body: unknown }): ApiStale => {
+  const body: unknown = JSON.parse(JSON.stringify(res.body));
+  if (!isApiStale(body)) throw new Error(`not a stale list: ${JSON.stringify(body)}`);
+  return body;
+};
 
 async function staleWorld() {
   const w = await world();
@@ -82,21 +90,24 @@ describe("stale twins (PS-297)", () => {
     const res = await get(deps, `/api/v1/projects/${acme.project.id}/stale`, ada);
     expect(res.status).toBe(200);
     const body = staleBody(res);
+    const sentence: unknown = expect.stringMatching(
+      /^Button\/primary dark on android is stale: web changed in build http\S+\/builds\/\S+, accepted by ada \d{4}-\d\d-\d\d$/,
+    );
+    const acceptedAt: unknown = expect.any(String);
+    const cause: unknown = expect.objectContaining({
+      build_id: first,
+      project_id: acme.project.id,
+      project_name: "web",
+      accepted_by: "ada",
+      accepted_at: acceptedAt,
+    });
     expect(body.stale).toEqual([
       expect.objectContaining({
         name: "Button/primary",
         theme: "dark",
         platform: "android",
-        sentence: expect.stringMatching(
-          /^Button\/primary dark on android is stale: web changed in build http\S+\/builds\/\S+, accepted by ada \d{4}-\d\d-\d\d$/,
-        ),
-        cause: expect.objectContaining({
-          build_id: first,
-          project_id: acme.project.id,
-          project_name: "web",
-          accepted_by: "ada",
-          accepted_at: expect.any(String),
-        }),
+        sentence,
+        cause,
         shots: [expect.objectContaining({ build_id: first, device: "Pixel 8 API 35" })],
       }),
     ]);

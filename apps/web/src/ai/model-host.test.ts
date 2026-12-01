@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, test, vi } from "vitest";
 import { ModelError, explainRegion, guardedFetch } from "./model";
 import { type HostResolver, ModelHostError, checkModelHost, refusedAddress } from "./model-host";
@@ -119,16 +120,21 @@ describe("checkModelHost", () => {
 
   test("PIXELSLASH_ALLOW_PRIVATE_MODEL_HOSTS lets every private form through, with no lookup", async () => {
     const resolve = vi.fn<HostResolver>(async () => ["10.0.0.7"]);
-    for (const url of [
-      "http://localhost:11434/v1",
-      "http://10.0.0.9:4180/v1",
-      "http://[::1]:8080/v1",
-      "http://ollama.local/v1",
-      "http://model.example/v1",
-    ])
-      await expect(checkModelHost(url, { allowPrivate: true, resolve })).resolves.toBeInstanceOf(
-        URL,
-      );
+    await inOrder(
+      [
+        "http://localhost:11434/v1",
+        "http://10.0.0.9:4180/v1",
+        "http://[::1]:8080/v1",
+        "http://ollama.local/v1",
+        "http://model.example/v1",
+      ],
+      async (url) => {
+        await expect(checkModelHost(url, { allowPrivate: true, resolve })).resolves.toBeInstanceOf(
+          URL,
+        );
+        return true;
+      },
+    );
     expect(resolve).not.toHaveBeenCalled();
   });
 });

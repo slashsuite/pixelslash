@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { CHANGED, SHA_MAIN, SHA_WORK, WHITE, uploadBuild } from "./api-upload";
 import { expect, open, test } from "./fixtures";
 
@@ -23,12 +24,13 @@ test("a two-viewport build lists each shot with its viewport", async ({ page, pr
 
   const expectOneEach = async (rows: ReturnType<typeof page.getByTestId>) => {
     await expect(rows).toHaveCount(2);
-    for (const label of ["Desktop 1280x800", "Phone 390x844"]) {
+    await inOrder(["Desktop 1280x800", "Phone 390x844"], async (label) => {
       const row = rows.filter({ hasText: label });
       await expect(row).toHaveCount(1);
       // The card reads the name as words ("Button primary"), the review row shows the key.
       await expect(row).toContainText(/button.primary/i);
-    }
+      return true;
+    });
   };
 
   // The build page's changed shots.

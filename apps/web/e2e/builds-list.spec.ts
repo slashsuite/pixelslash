@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { expect, open, test } from "./fixtures";
 import { CHANGED, SHA_MAIN, SHA_WORK, WHITE, uploadBuild } from "./api-upload";
 
@@ -32,8 +33,10 @@ test("a run of auto-accepted main builds folds behind one line, and opens in pla
     [{ name: "hero", png: CHANGED }, ...SHOTS.slice(1)],
   );
   // Three more main builds, newest last, each the same as main's accepted shots.
-  for (const sha of ["c", "d", "e"])
+  await inOrder(["c", "d", "e"], async (sha) => {
     await uploadBuild(token, { branch: "main", commitSha: sha.repeat(40) }, SHOTS);
+    return true;
+  });
 
   await page.setViewportSize({ width: 1280, height: 800 });
   const table = page.getByRole("table", { name: "Builds" });

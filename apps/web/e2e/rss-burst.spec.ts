@@ -79,7 +79,9 @@ function probeHome(): { stop: () => Promise<number[]> } {
 /** Finalise again until the server has measured every shot: what the CLI does after a budget stop. */
 async function finaliseUntilMeasured(token: string, id: string, count: number): Promise<number> {
   // Each round measures at least one more shot, so `count` rounds are enough; more is a stuck build.
-  for (let rounds = 1; rounds <= count; rounds++) {
+  const round = async (rounds: number): Promise<number> => {
+    if (rounds > count)
+      throw new Error(`build ${id} still has unmeasured shots after ${count} finalises`);
     const res = await fetch(`${SERVER}/api/v1/builds/${id}/finalize`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
@@ -87,8 +89,9 @@ async function finaliseUntilMeasured(token: string, id: string, count: number): 
     });
     const { status, unmeasured }: { status: string; unmeasured?: number } = await res.json();
     if (status !== "errored" || !unmeasured) return rounds;
-  }
-  throw new Error(`build ${id} still has unmeasured shots after ${count} finalises`);
+    return round(rounds + 1);
+  };
+  return round(1);
 }
 
 function block(n: number, at: number): Block {

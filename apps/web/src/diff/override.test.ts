@@ -289,7 +289,12 @@ describe("review-UI diff overrides (ob 1495)", () => {
       variants: exported.variants,
       routes: config.routes.map((r) => {
         const e = exported.routes.find((x) => x.name === r.name);
-        return { ...r, diff: { ...r.diff, ...e?.diff }, variants: e?.variants };
+        return {
+          path: r.path,
+          name: r.name,
+          diff: { ...r.diff, ...e?.diff },
+          variants: e?.variants,
+        };
       }),
     };
     const withConfig = await context();

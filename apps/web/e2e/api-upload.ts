@@ -1,4 +1,5 @@
 import { type Page, expect } from "@playwright/test";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { png } from "./png";
 import { SERVER } from "./ports";
 
@@ -76,14 +77,15 @@ export async function uploadBuild(token: string, build: object, shots: Shot[]) {
   });
   expect(opened.status).toBe(201);
   const { id }: { id: string } = await opened.json();
-  for (const shot of shots) {
+  await inOrder(shots, async (shot) => {
     const put = await fetch(`${SERVER}/api/v1/builds/${id}/snapshots`, {
       method: "PUT",
       headers,
       body: shotForm(shot),
     });
     expect(put.status).toBe(200);
-  }
+    return true;
+  });
   const done = await fetch(`${SERVER}/api/v1/builds/${id}/finalize`, {
     method: "POST",
     headers: { ...headers, "content-type": "application/json" },

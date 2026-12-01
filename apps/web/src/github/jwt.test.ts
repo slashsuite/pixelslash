@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { generateKeyPairSync, verify } from "node:crypto";
 import { describe, expect, test } from "vitest";
 import { JWT_LIFETIME_S, JWT_SKEW_S, importAppKey, pemOf, signAppJwt } from "./jwt";
@@ -38,15 +39,17 @@ describe("the App JWT", () => {
 
   test("the key is read as a PEM, a PEM with \\n for its newlines, or base64 of either", async () => {
     const escaped = PKCS1.trim().replaceAll("\n", "\\n");
-    for (const raw of [
+    const raws = [
       PKCS1,
       escaped,
       Buffer.from(PKCS1).toString("base64"),
       Buffer.from(escaped).toString("base64"),
-    ]) {
+    ];
+    await inOrder(raws, async (raw) => {
       expect(pemOf(raw)).toBe(PKCS1.trim());
       expect(verified(await signAppJwt("1", await importAppKey(raw), NOW))).toBe(true);
-    }
+      return true;
+    });
   });
 
   test("a value that is not a private key is refused by name", async () => {

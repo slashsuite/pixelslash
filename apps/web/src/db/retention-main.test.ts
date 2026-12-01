@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 import { type Ctx, context, onlyShot, sha, uploadLegacy as upload } from "#/diff/test-builds";
@@ -84,7 +85,10 @@ describe("the default branch's own window", () => {
 
   test("with the window unset, no main build is a candidate, however old", async () => {
     const ctx = await context();
-    for (const n of [1, 2, 3]) await age(ctx, await onMain(ctx, n), 900 - n);
+    await inOrder([1, 2, 3], async (n) => {
+      await age(ctx, await onMain(ctx, n), 900 - n);
+      return true;
+    });
     const { plan } = await sweepMain(ctx, null);
     expect(plan.main).toBeNull();
     expect(plan.expired).toEqual([]);

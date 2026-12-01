@@ -1,6 +1,7 @@
 import { generateKeyPairSync } from "node:crypto";
 import { type GithubTokenConfig, createGithubToken } from "./token";
 import { type GithubAppConfig, type GithubAppDeps, type GithubFetch, createGithubApp } from "./app";
+import type { StatusBody } from "./check-run";
 
 /** A stand-in for GitHub's REST API, for the App's tests: no network. Tests only. */
 
@@ -23,6 +24,23 @@ const TEST_APP_CONFIG: GithubAppConfig = {
 
 /** One call GitHub got; `raw` is the JSON body as sent, empty for none. */
 export type Call = { method: string; path: string; auth: string; raw: string };
+
+const STATES: ReadonlySet<unknown> = new Set(["pending", "success", "failure"]);
+const field = (x: object, key: string): unknown => Reflect.get(x, key);
+const isStatusBody = (x: unknown): x is StatusBody =>
+  typeof x === "object" &&
+  x !== null &&
+  STATES.has(field(x, "state")) &&
+  typeof field(x, "context") === "string" &&
+  typeof field(x, "description") === "string" &&
+  ["string", "undefined"].includes(typeof field(x, "target_url"));
+
+/** The commit status a call sent, read from its `raw` JSON; throws on a body that is not one. */
+export function statusBody(raw: string): StatusBody {
+  const sent: unknown = JSON.parse(raw);
+  if (!isStatusBody(sent)) throw new Error(`not a commit status: ${raw}`);
+  return sent;
+}
 
 /** What the stand-in does with the next calls: answer, fail with a status, or never answer. */
 export type Mode = "ok" | { status: number } | "hang";

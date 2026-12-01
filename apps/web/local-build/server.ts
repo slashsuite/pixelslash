@@ -51,7 +51,7 @@ async function freePort(): Promise<number> {
 }
 
 async function waitUntilUp(child: ChildProcess, url: string) {
-  for (let tries = 0; ; tries++) {
+  const poll = async (tries: number): Promise<void> => {
     try {
       if ((await fetch(url)).status < 500) return;
     } catch {
@@ -62,7 +62,9 @@ async function waitUntilUp(child: ChildProcess, url: string) {
       throw new Error(`the local-build server did not come up; see ${join(STATE, "preview.log")}`);
     }
     await new Promise((r) => setTimeout(r, 250));
-  }
+    return poll(tries + 1);
+  };
+  await poll(0);
 }
 
 /** Vitest `globalSetup`: build, migrate a fresh D1, serve; the returned function stops the server. */

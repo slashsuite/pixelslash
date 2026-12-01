@@ -1,9 +1,11 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, test } from "vitest";
 import { call, newBuild } from "#/api/test-support";
 import { commitReview } from "#/db/commit-review";
 import { buildView } from "#/db/review";
 import { sha } from "#/diff/test-builds";
 import type { StatusBody } from "./check-run";
+import { statusBody } from "./test-github";
 import { CHANGED, PLAIN, world } from "./test-world";
 
 /**
@@ -16,17 +18,22 @@ type World = Awaited<ReturnType<typeof world>>;
 const names = (n: number) => Array.from({ length: n }, (_, i) => `s${String(i).padStart(2, "0")}`);
 const lastStatus = (w: World): StatusBody | undefined => {
   const raw = w.github.statusCalls().at(-1)?.raw;
-  return raw ? JSON.parse(raw) : undefined;
+  return raw ? statusBody(raw) : undefined;
 };
 
 /** P with `subs` subprojects, a main build of each, then PR 7's head on sha(2) with `png` for each. */
 async function group(subs: string[], png = CHANGED) {
   const w = await world();
   const made = new Map<string, string>();
-  for (const name of subs) made.set(name, (await w.addSubproject(name)).id);
+  await inOrder(subs, async (name) => {
+    made.set(name, (await w.addSubproject(name)).id);
+    return true;
+  });
   await w.finalise({ commit: sha(1), branch: "main", png: PLAIN });
-  for (const subproject of subs)
+  await inOrder(subs, async (subproject) => {
     await w.finalise({ commit: sha(1), branch: "main", png: PLAIN, subproject });
+    return true;
+  });
   const on = (subproject?: string, shot = png) =>
     w.finalise({
       commit: sha(2),
@@ -44,7 +51,10 @@ describe("the combined review of a commit", () => {
     const subs = names(20);
     const w = await group(subs);
     await w.on(undefined, PLAIN);
-    for (const name of subs) await w.on(name);
+    await inOrder(subs, async (name) => {
+      await w.on(name);
+      return true;
+    });
 
     const review = await w.review();
     expect(review.totals).toEqual({ changes: 20, waiting: 20, accepted: 0, rejected: 0 });
@@ -103,10 +113,11 @@ describe("the combined review of a commit", () => {
 
   test("a commit where every member skipped opens with them all not run, not a 404", async () => {
     const w = await group(["a"]);
-    for (const subproject of [undefined, "a"]) {
+    await inOrder([undefined, "a"], async (subproject) => {
       const skip = newBuild({ commitSha: sha(2), branch: "feat/x", subproject, skipped: true });
       expect((await call(w.deps, "POST /api/v1/builds", w.acme.token, skip)).status).toBe(201);
-    }
+      return true;
+    });
     const review = await w.review();
     expect(review.head).toMatchObject({ branch: "feat/x" });
     expect(review.groups.map((g) => g.build)).toEqual([null, null]);
@@ -130,7 +141,10 @@ describe("one PR comment for the group", () => {
     ["subprojects only", ["a", "b"], "- web: not run on this commit"],
   ])("names each subproject and links the commit's review, %s", async (_, order, webLine) => {
     const w = await group(["a", "b"]);
-    for (const subproject of order) await w.on(subproject);
+    await inOrder(order, async (subproject) => {
+      await w.on(subproject);
+      return true;
+    });
     const comments = [...w.github.comments().values()];
     expect(comments).toHaveLength(1);
     const [body] = comments;
