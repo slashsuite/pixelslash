@@ -4,7 +4,11 @@
 import { createServer } from "node:http";
 import type { Socket } from "node:net";
 import { resolve } from "node:path";
-import { freshConnectionPreview, miniflareUndici } from "./fresh-connection.ts";
+import {
+  freshConnectionPerRequest,
+  freshConnectionPreview,
+  miniflareUndici,
+} from "./fresh-connection.ts";
 
 const HOLD_MS = 200;
 
@@ -49,6 +53,8 @@ const root = resolve(import.meta.dirname, "../..");
 const { Pool } = miniflareUndici(root);
 if (!isPoolClass(Pool)) throw new Error("fresh-connection: miniflare's undici Pool is not a class");
 // the plugin's own preview hook, as `vite preview` calls it
+if (freshConnectionPerRequest().configurePreviewServer !== freshConnectionPreview)
+  throw new Error("fresh-connection: the plugin's preview hook is not freshConnectionPreview");
 if (process.argv[2] === "fresh") freshConnectionPreview({ config: { root } });
 
 const address = workerd.address();
