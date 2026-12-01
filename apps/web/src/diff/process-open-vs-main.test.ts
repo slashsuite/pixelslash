@@ -10,7 +10,7 @@ import { counts as apiCounts } from "#/api/read";
 import { tabCounts } from "#/lib/build-tabs";
 import { awaitsDecision, reviewGroupOf } from "#/lib/snapshot-groups";
 import { builds, snapshots } from "#/db/schema";
-import { fakeGithub } from "#/github/test-github";
+import { fakeGithub, statusBody } from "#/github/test-github";
 import { type StatusBody, syncCheckRuns } from "#/github/check-run";
 import { rediffShots } from "./rerun";
 import { type BuildSpec, type Ctx, type Shot, context, rows, sha, upload } from "./test-builds";
@@ -122,23 +122,6 @@ async function statusOf(ctx: Ctx, buildId: string): Promise<StatusBody> {
   if (!body) throw new Error("no commit status was sent");
   return statusBody(body.raw);
 }
-
-/** A commit status as it was sent to GitHub; a body that is not one fails the test. */
-function statusBody(raw: string): StatusBody {
-  const sent: unknown = JSON.parse(raw);
-  if (!isStatusBody(sent)) throw new Error(`not a commit status: ${raw}`);
-  return sent;
-}
-
-const STATES: ReadonlySet<unknown> = new Set(["pending", "success", "failure"]);
-const field = (x: object, key: string): unknown => Reflect.get(x, key);
-const isStatusBody = (x: unknown): x is StatusBody =>
-  typeof x === "object" &&
-  x !== null &&
-  STATES.has(field(x, "state")) &&
-  typeof field(x, "context") === "string" &&
-  typeof field(x, "description") === "string" &&
-  ["string", "undefined"].includes(typeof field(x, "target_url"));
 
 describe("open changes against main (PS-284)", () => {
   test("a build after the chain ends at changes, and its status waits on the changed and new shots", async () => {

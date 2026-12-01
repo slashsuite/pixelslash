@@ -4,27 +4,11 @@ import { ABANDONED_AFTER_MS, ABANDONED_REASON } from "#/db/abandoned";
 import { setGithubRepo } from "#/db/orgs";
 import { builds, snapshots } from "#/db/schema";
 import type { StatusBody } from "#/github/check-run";
-import { fakeGithub } from "#/github/test-github";
+import { fakeGithub, statusBody } from "#/github/test-github";
 import { syncEnded } from "./abandoned";
 import { call, idOf, newBuild, openBuild, setup, snapshotForm } from "./test-support";
 
 afterEach(() => vi.restoreAllMocks());
-
-/** A commit status GitHub was sent, read back from its JSON body. */
-function statusBody(raw: string): StatusBody {
-  const parsed: unknown = JSON.parse(raw);
-  if (!isStatusBody(parsed)) throw new Error(`not a commit status: ${raw}`);
-  return parsed;
-}
-
-const isStatusBody = (v: unknown): v is StatusBody =>
-  typeof v === "object" &&
-  v !== null &&
-  "state" in v &&
-  typeof v.state === "string" &&
-  "context" in v &&
-  typeof v.context === "string" &&
-  (!("target_url" in v) || typeof v.target_url === "string");
 
 /** The build page a commit status links. */
 const linkOf = (status: StatusBody) => status.target_url;

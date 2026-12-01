@@ -2,8 +2,7 @@ import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, test } from "vitest";
 import { sha } from "#/diff/test-builds";
 import { call, newBuild } from "#/api/test-support";
-import type { StatusBody } from "./check-run";
-import type { Call } from "./test-github";
+import { type Call, statusBody } from "./test-github";
 import { CHANGED, PLAIN, world } from "./test-world";
 
 /**
@@ -13,22 +12,6 @@ import { CHANGED, PLAIN, world } from "./test-world";
 
 const bodies = (calls: Call[]) => calls.map((c) => statusBody(c.raw));
 
-/** A commit status as it was sent to GitHub; a body that is not one fails the test. */
-function statusBody(raw: string): StatusBody {
-  const sent: unknown = JSON.parse(raw);
-  if (!isStatusBody(sent)) throw new Error(`not a commit status: ${raw}`);
-  return sent;
-}
-
-const STATES: ReadonlySet<unknown> = new Set(["pending", "success", "failure"]);
-const field = (x: object, key: string): unknown => Reflect.get(x, key);
-const isStatusBody = (x: unknown): x is StatusBody =>
-  typeof x === "object" &&
-  x !== null &&
-  STATES.has(field(x, "state")) &&
-  typeof field(x, "context") === "string" &&
-  typeof field(x, "description") === "string" &&
-  ["string", "undefined"].includes(typeof field(x, "target_url"));
 const last = (w: Awaited<ReturnType<typeof world>>) => bodies(w.github.statusCalls()).at(-1);
 
 /** P (acme's `web` on acme/web) with subprojects `a` and `b`, and main's first builds of each. */

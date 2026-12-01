@@ -5,6 +5,7 @@ import { commitReview } from "#/db/commit-review";
 import { buildView } from "#/db/review";
 import { sha } from "#/diff/test-builds";
 import type { StatusBody } from "./check-run";
+import { statusBody } from "./test-github";
 import { CHANGED, PLAIN, world } from "./test-world";
 
 /**
@@ -19,23 +20,6 @@ const lastStatus = (w: World): StatusBody | undefined => {
   const raw = w.github.statusCalls().at(-1)?.raw;
   return raw ? statusBody(raw) : undefined;
 };
-
-/** A commit status as it was sent to GitHub; a body that is not one fails the test. */
-function statusBody(raw: string): StatusBody {
-  const sent: unknown = JSON.parse(raw);
-  if (!isStatusBody(sent)) throw new Error(`not a commit status: ${raw}`);
-  return sent;
-}
-
-const STATES: ReadonlySet<unknown> = new Set(["pending", "success", "failure"]);
-const field = (x: object, key: string): unknown => Reflect.get(x, key);
-const isStatusBody = (x: unknown): x is StatusBody =>
-  typeof x === "object" &&
-  x !== null &&
-  STATES.has(field(x, "state")) &&
-  typeof field(x, "context") === "string" &&
-  typeof field(x, "description") === "string" &&
-  ["string", "undefined"].includes(typeof field(x, "target_url"));
 
 /** P with `subs` subprojects, a main build of each, then PR 7's head on sha(2) with `png` for each. */
 async function group(subs: string[], png = CHANGED) {

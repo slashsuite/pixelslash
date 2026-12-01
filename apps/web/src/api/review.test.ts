@@ -8,7 +8,7 @@ import { signInGithubUser } from "#/db/users";
 import { context, sha, upload } from "#/diff/test-builds";
 import { RED, shot } from "#/diff/test-shots";
 import type { StatusBody } from "#/github/check-run";
-import { fakeGithub } from "#/github/test-github";
+import { fakeGithub, statusBody } from "#/github/test-github";
 import { call, idOf } from "./test-support";
 
 /** Review over API v1: a person's token decides, with the web app's effect. */
@@ -58,22 +58,6 @@ async function changed() {
   };
   return { ctx, feature, about, ada, synced };
 }
-
-/** A commit status GitHub was sent, read back from its JSON body. */
-function statusBody(raw: string): StatusBody {
-  const parsed: unknown = JSON.parse(raw);
-  if (!isStatusBody(parsed)) throw new Error(`not a commit status: ${raw}`);
-  return parsed;
-}
-
-const isStatusBody = (v: unknown): v is StatusBody =>
-  typeof v === "object" &&
-  v !== null &&
-  "state" in v &&
-  typeof v.state === "string" &&
-  "context" in v &&
-  typeof v.context === "string" &&
-  (!("target_url" in v) || typeof v.target_url === "string");
 
 /** The build id at the end of a status's Details link. */
 const buildOf = (status: StatusBody) => status.target_url?.split("/builds/")[1];
