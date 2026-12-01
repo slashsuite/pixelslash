@@ -9,8 +9,7 @@ import { run } from "../src/run.ts";
 import { capture, cleanup, solidPng } from "./support.ts";
 import { FIGMA, featureProject, keyboard, project, stepLog, until } from "./dev-support.ts";
 import { gitRepo } from "./upload-support.ts";
-import { jsonObject } from "./json-support.ts";
-import { at } from "./json-support.ts";
+import { at, jsonObject } from "./json-support.ts";
 
 afterAll(cleanup);
 

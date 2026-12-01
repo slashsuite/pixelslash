@@ -201,11 +201,12 @@ describe("pixelslash capture, media (PS-230)", () => {
 describe("pixelslash capture, composition-only (ob 1850)", () => {
   test("prints the gap list's counts and link, puts the findings in --json, and still exits 0", async () => {
     const project = await libraryProject();
+    const pages = new Map(Object.entries(PAGES));
     const server = Bun.serve({
       port: 0,
       hostname: "127.0.0.1",
       fetch: (req) =>
-        new Response(new Map(Object.entries(PAGES)).get(new URL(req.url).pathname.slice(1)) ?? "", {
+        new Response(pages.get(new URL(req.url).pathname.slice(1)) ?? "", {
           headers: { "content-type": "text/html" },
         }),
     });

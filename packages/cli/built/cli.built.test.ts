@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PNG } from "pngjs";
+import { at, jsonArray } from "../test/json-support.ts";
 
 /**
  * Integration on the built artifact (PS-15): the BUILT CLI, `packages/cli/dist/index.js` (`moon run cli:build`), as a child
@@ -137,8 +138,7 @@ describe("the built CLI", () => {
     expect(run.stdout).toMatch(/pixelslash: [1-9]\d* changed pixels/);
     const found = await manifest(out);
     expect(found).toMatchObject({ changed: true });
-    // At least one region.
-    expect(found).toHaveProperty("regions.0");
+    expect(jsonArray(at(found, "regions")).length).toBeGreaterThan(0);
     for (const name of ["live.png", "local.png", "diff.png", "report.html"])
       expect(existsSync(join(out, name))).toBe(true);
   }, 60_000);

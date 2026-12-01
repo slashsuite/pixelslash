@@ -10,18 +10,12 @@ import { DRIFT_EXIT } from "../src/parity-pairs.ts";
 import { REMOTE_EXIT } from "../src/api.ts";
 import { SERVER, USER_TOKEN, build, fakeApi } from "./remote-support.ts";
 import { android, deps as parityDeps, parityApi, web } from "./parity-support.ts";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 
 afterAll(cleanup);
 
 const CHILD = fileURLToPath(new URL("./exit-child.ts", import.meta.url));
 const ENTRY = fileURLToPath(new URL("../src/index.ts", import.meta.url));
-
-/** Run `step` `times` times, one after the other. */
-async function repeat(times: number, step: () => Promise<void>): Promise<void> {
-  if (times === 0) return;
-  await step();
-  return repeat(times - 1, step);
-}
 
 /** Run `cmd` with both streams as pipes, read to the end, and return what the parent saw. */
 async function piped(cmd: string[], env: Record<string, string> = {}) {
@@ -36,13 +30,14 @@ async function piped(cmd: string[], env: Record<string, string> = {}) {
 
 describe("exitAfterFlush", () => {
   test("a child that writes over 1 MB to a pipe and exits through the helper is read whole", async () => {
-    await repeat(3, async () => {
+    await inOrder([1, 2, 3], async () => {
       const out = await piped([process.execPath, CHILD]);
       expect(out.code).toBe(3);
       expect(out.stdout.length).toBeGreaterThan(1_000_000);
       const parsed: unknown = JSON.parse(out.stdout);
       expect(parsed).toHaveProperty("rows.length", 20000);
       expect(out.stderr.trim()).toHaveLength(300_000);
+      return true;
     });
   });
 
@@ -63,7 +58,7 @@ describe("exitAfterFlush", () => {
     });
     try {
       const url = `http://127.0.0.1:${server.port}`;
-      await repeat(3, async () => {
+      await inOrder([1, 2, 3], async () => {
         const out = await piped(
           [process.execPath, ENTRY, "status", "--build", "b2", "--json", "--server", url],
           { PIXELSLASH_TOKEN: USER_TOKEN },
@@ -72,6 +67,7 @@ describe("exitAfterFlush", () => {
         const parsed: unknown = JSON.parse(out.stdout);
         expect(parsed).toHaveProperty("build.snapshots.length", 6000);
         expect(out.code).toBe(WAITING_EXIT);
+        return true;
       });
     } finally {
       await server.stop(true);
