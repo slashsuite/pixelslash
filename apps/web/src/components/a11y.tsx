@@ -4,6 +4,7 @@ import {
   type A11yDiff,
   type A11yViolation,
 } from "@slashsuite/pixelslash-engine/a11y-entry";
+import { keyed } from "#/lib/keyed";
 
 /**
  * A shot's accessibility scan against its baseline's (PS-238): the violations new on Branch first,
@@ -14,9 +15,8 @@ import {
 function ViolationList({ label, violations }: { label: string; violations: A11yViolation[] }) {
   return (
     <Stack as="ul" gap="sm" aria-label={label}>
-      {violations.map((v, i) => (
-        // Scan order, fixed for one page load.
-        <li key={i}>
+      {keyed(violations, (v) => `${v.rule} ${v.selector}`).map(({ item: v, key }) => (
+        <li key={key}>
           <Stack gap="xs">
             <Text>
               <Text as="span" strong>

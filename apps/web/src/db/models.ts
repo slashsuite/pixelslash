@@ -157,7 +157,7 @@ export async function listOrgModelViews(
     })
     .from(orgModels)
     .where(inArray(orgModels.orgId, orgIds));
-  return rows.map((row) => ({ ...row, keySet: true as const }));
+  return rows.map((row) => Object.assign(row, { keySet: true as const }));
 }
 
 /** Which model a project's builds use, for its settings page: its own, else its org's, else none. */

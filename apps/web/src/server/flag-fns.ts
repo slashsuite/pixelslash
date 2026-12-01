@@ -12,7 +12,8 @@ const isFlagKind = (v: unknown): v is FlagKind => FLAG_KINDS.some((kind) => kind
 
 /** The flag's kind, its optional one-line note and its optional rect, from a server-fn payload. */
 function flagInput(d: unknown): { kind: FlagKind; note: string | null; rect: IgnoreRect | null } {
-  const get = (key: string) => (typeof d === "object" && d !== null ? Reflect.get(d, key) : null);
+  const get = (key: string): unknown =>
+    typeof d === "object" && d !== null ? Reflect.get(d, key) : null;
   const kind = get("kind");
   if (!isFlagKind(kind)) throw new Error(`kind is one of ${FLAG_KINDS.join(", ")}`);
   const note = noteInput(d);

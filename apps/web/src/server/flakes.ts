@@ -42,7 +42,7 @@ export const getFlakesPage = createServerFn()
 /** Resolve a flaky shot with an optional note, or reopen it. */
 export const saveFlakeStatus = createServerFn({ method: "POST" })
   .validator((d: unknown) => {
-    const open = typeof d === "object" && d !== null ? Reflect.get(d, "open") : null;
+    const open: unknown = typeof d === "object" && d !== null ? Reflect.get(d, "open") : null;
     if (typeof open !== "boolean") throw new Error("open is required");
     return {
       projectId: field(d, "projectId"),

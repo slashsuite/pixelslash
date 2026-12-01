@@ -174,7 +174,8 @@ export async function uploadedIgnoreSource(db: Db, snapshotId: string): Promise<
   if (!row) throw new NotFoundError("snapshot");
   try {
     const parsed: unknown = JSON.parse(row.fingerprint);
-    const image = typeof parsed === "object" && parsed ? Reflect.get(parsed, "image") : null;
+    const image: unknown =
+      typeof parsed === "object" && parsed ? Reflect.get(parsed, "image") : null;
     return image === "external" ? "manifest" : "config";
   } catch {
     return "config";

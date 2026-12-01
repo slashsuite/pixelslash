@@ -119,7 +119,7 @@ export async function snapshotIgnoreBoxes(
   shot: SnapshotKey,
 ) {
   const boxes = await shotIgnoreBoxes(db, userId, projectId, shot);
-  return boxes.map((b) => ({ ...b, snippet: boxSnippet(b) }));
+  return boxes.map((b) => Object.assign(b, { snippet: boxSnippet(b) }));
 }
 
 /**

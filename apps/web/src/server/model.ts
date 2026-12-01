@@ -9,7 +9,8 @@ import { requireViewer } from "./session";
 
 /** An optional string of at most 500 chars; empty is none. */
 function optionalText(input: unknown, key: string): string {
-  const value = typeof input === "object" && input !== null ? Reflect.get(input, key) : null;
+  const value: unknown =
+    typeof input === "object" && input !== null ? Reflect.get(input, key) : null;
   const text = typeof value === "string" ? value.trim() : "";
   if (text.length > 500) throw new Error(`${key} is too long`);
   return text;

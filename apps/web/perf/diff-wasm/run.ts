@@ -16,6 +16,7 @@ import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { wasmDiff } from "@slashsuite/pixelslash-engine/diff-wasm";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { DIFF_SIZES, page } from "../../../../bench/src/perf/fixtures.ts";
 
 const here = import.meta.dirname;
@@ -36,15 +37,18 @@ const PAGES = Object.entries(DIFF_SIZES).map(([name, { width, height }], i) => (
 }));
 
 async function ready(): Promise<void> {
-  for (let i = 0; i < 300; i++) {
+  /** Try every 200 ms, at most 300 times, until workerd answers. */
+  const poll = async (i: number): Promise<void> => {
+    if (i >= 300) throw new Error(`workerd did not start on :${PORT}`);
     try {
       await fetch(`http://127.0.0.1:${PORT}/`);
       return;
     } catch {
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
-  }
-  throw new Error(`workerd did not start on :${PORT}`);
+    return poll(i + 1);
+  };
+  return poll(0);
 }
 
 /** VmRSS and VmHWM in MB of the workerd this run started. */
@@ -71,19 +75,20 @@ async function request(impl: string, name: string, check = false): Promise<strin
 }
 
 async function load(): Promise<void> {
-  for (const { name, main, branch } of PAGES) {
+  await inOrder(PAGES, async ({ name, main, branch }) => {
     const response = await fetch(`http://127.0.0.1:${PORT}/load?page=${name}`, {
       method: "POST",
       headers: { "x-main-length": String(main.length) },
       body: Buffer.concat([main, branch]),
     });
     if (!response.ok) throw new Error(`load ${name}: ${response.status}`);
-  }
+    return true;
+  });
 }
 
 /** The same answer in workerd as in Bun before any time is taken. */
 async function checkEqual(): Promise<void> {
-  for (const { name, main, branch } of PAGES) {
+  await inOrder(PAGES, async ({ name, main, branch }) => {
     const { overlay, ...result } = wasmDiff([main, branch]);
     const want = JSON.stringify({
       result,
@@ -91,19 +96,21 @@ async function checkEqual(): Promise<void> {
     });
     const got = JSON.stringify(JSON.parse(await request("wasm", name, true)));
     if (got !== want) throw new Error(`${name}: workerd and Bun differ`);
-  }
+    return true;
+  });
 }
 
 /** One round: every page, the wasm diff and the no-op in turn, the order flipped each round. */
 async function time(round: number, samples: Record<string, number[]>): Promise<void> {
-  for (const { name } of PAGES) {
-    for (const impl of round % 2 ? ["noop", "wasm"] : ["wasm", "noop"]) {
+  await inOrder(PAGES, async ({ name }) =>
+    inOrder(round % 2 ? ["noop", "wasm"] : ["wasm", "noop"], async (impl) => {
       const start = performance.now();
       await request(impl, name);
       const ms = performance.now() - start;
       if (round >= WARMUP) (samples[`${impl} ${name}`] ??= []).push(ms);
-    }
-  }
+      return true;
+    }),
+  );
 }
 
 const median = (samples: number[] = []) => {
@@ -135,7 +142,13 @@ try {
   const idle = memory();
   await checkEqual();
   const samples: Record<string, number[]> = {};
-  for (let round = 0; round < WARMUP + ROUNDS; round++) await time(round, samples);
+  /** Round after round, the warm-ups first, one at a time. */
+  const rounds = async (round: number): Promise<void> => {
+    if (round >= WARMUP + ROUNDS) return;
+    await time(round, samples);
+    return rounds(round + 1);
+  };
+  await rounds(0);
   const peak = memory();
   const rows = PAGES.map(({ name }) => ({
     page: name,

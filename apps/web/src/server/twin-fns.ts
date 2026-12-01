@@ -24,7 +24,8 @@ export const getTwinOptions = createServerFn()
   .handler(async ({ data }) => twinOptions(database(), await requireViewer(), data));
 
 export function twinProjectInput(d: unknown) {
-  const twin = typeof d === "object" && d !== null ? Reflect.get(d, "twinProjectId") : null;
+  const twin: unknown =
+    typeof d === "object" && d !== null ? Reflect.get(d, "twinProjectId") : null;
   if (twin !== null && typeof twin !== "string") throw new Error("twinProjectId is required");
   return { projectId: field(d, "projectId"), twinProjectId: twin === "" ? null : twin };
 }

@@ -29,7 +29,7 @@ export const Route = createFileRoute("/projects/$projectId/builds/$buildId")({
   component: BuildPage,
 });
 
-type Loaded = ReturnType<typeof Route.useLoaderData>;
+type Loaded = Awaited<ReturnType<typeof getBuildPage>>;
 
 /** Accept every shot of the build, and why it could not be. */
 function useAcceptAll(projectId: string, buildId: string) {

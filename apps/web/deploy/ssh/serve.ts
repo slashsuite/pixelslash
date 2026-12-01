@@ -89,7 +89,20 @@ export function readConfig(): BuiltConfig {
   const configPath = join(SERVER_DIR, "wrangler.json");
   if (!existsSync(configPath))
     throw new Error(`${configPath} is missing: run CLOUDFLARE_ENV=e2e bun run build first`);
-  return JSON.parse(readFileSync(configPath, "utf8"));
+  const config: unknown = JSON.parse(readFileSync(configPath, "utf8"));
+  if (!isBuiltConfig(config)) throw new Error(`${configPath} is not a Worker build's config`);
+  return config;
+}
+
+function isBuiltConfig(value: unknown): value is BuiltConfig {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "main" in value &&
+    typeof value.main === "string" &&
+    "compatibility_date" in value &&
+    typeof value.compatibility_date === "string"
+  );
 }
 
 function readDevVars(): Record<string, string> {

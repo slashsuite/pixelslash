@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { type SQL, and, eq, inArray, sql } from "drizzle-orm";
 import { awaitsDecision } from "#/lib/snapshot-groups";
 import type { Db } from "./db";
@@ -109,17 +110,18 @@ export async function recomputeVerdicts(
     .from(builds)
     .where(inArray(builds.status, VERDICT_STATUSES));
   const stale: StaleVerdict[] = [];
-  for (const build of finished) {
+  await inOrder(finished, async (build) => {
     const from = VERDICT_STATUSES.find((status) => status === build.status);
-    if (!from) continue;
+    if (!from) return true;
     const to = await verdictOfBuild(db, build.id);
-    if (to === from) continue;
+    if (to === from) return true;
     stale.push({ buildId: build.id, from, to });
     if (options.apply)
       await db
         .update(builds)
         .set({ status: to })
         .where(and(eq(builds.id, build.id), eq(builds.status, from)));
-  }
+    return true;
+  });
   return stale;
 }

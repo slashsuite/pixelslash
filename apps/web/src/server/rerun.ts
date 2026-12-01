@@ -8,7 +8,8 @@ import { requireViewer } from "./session";
 
 /** The picked shot's id; absent means every errored shot of the build. */
 function pickedInput(d: unknown): string | null {
-  const raw = typeof d === "object" && d !== null ? Reflect.get(d, "snapshotId") : undefined;
+  const raw: unknown =
+    typeof d === "object" && d !== null ? Reflect.get(d, "snapshotId") : undefined;
   return raw === undefined || raw === null ? null : field(d, "snapshotId");
 }
 

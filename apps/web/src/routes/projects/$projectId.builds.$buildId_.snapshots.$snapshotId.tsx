@@ -30,6 +30,8 @@ import { basesOf } from "#/lib/viewer-bases";
 import { getSnapshotPage, reviewShot } from "#/server/fns";
 import { titled } from "#/lib/page-title";
 
+type ShotPage = Awaited<ReturnType<typeof getSnapshotPage>>;
+
 export const Route = createFileRoute("/projects/$projectId/builds/$buildId_/snapshots/$snapshotId")(
   {
     loader: ({ params }) =>
@@ -46,7 +48,7 @@ export const Route = createFileRoute("/projects/$projectId/builds/$buildId_/snap
 );
 
 /** The decision hook, wired to this shot's server call and routes. */
-function useShotDecision(data: ReturnType<typeof Route.useLoaderData>, reviewable: boolean) {
+function useShotDecision(data: ShotPage, reviewable: boolean) {
   const projectId = data.project.id;
   const buildId = data.build.id;
   const snapshotId = data.snapshot.id;
@@ -90,7 +92,7 @@ function DecisionError({ error }: { error: string | null }) {
  * Mark flaky shows while no flaky shot is open; the others need a server diff of a shot still there
  * (the guards at the top of RerunShot, DiffOverride and IgnoreBoxes: keep this in step with them).
  */
-const hasTools = ({ flake, project, snapshot }: ReturnType<typeof Route.useLoaderData>) =>
+const hasTools = ({ flake, project, snapshot }: ShotPage) =>
   !flake || (project.diffLocation === "server" && snapshot.diffStatus !== "removed");
 
 /** The side panel's tools: re-run, mark flaky (when no flaky shot is open), thresholds and ignore areas. */
@@ -98,7 +100,7 @@ function ShotTools({
   data,
   ignore,
 }: {
-  data: ReturnType<typeof Route.useLoaderData>;
+  data: ShotPage;
   ignore: ReturnType<typeof useIgnoreDraft>;
 }) {
   const { project, build, snapshot } = data;
@@ -112,7 +114,7 @@ function ShotTools({
   );
 }
 
-function Flake({ data }: { data: ReturnType<typeof Route.useLoaderData> }) {
+function Flake({ data }: { data: ShotPage }) {
   return (
     <FlakePanel
       projectId={data.project.id}
@@ -130,7 +132,7 @@ function SideColumn({
   ignore,
   reviewable,
 }: {
-  data: ReturnType<typeof Route.useLoaderData>;
+  data: ShotPage;
   flag: ReturnType<typeof useFlagDraft>;
   ignore: ReturnType<typeof useIgnoreDraft>;
   reviewable: boolean;
@@ -161,7 +163,7 @@ function SideColumn({
   );
 }
 
-function ShotCrumbs({ data }: { data: ReturnType<typeof Route.useLoaderData> }) {
+function ShotCrumbs({ data }: { data: ShotPage }) {
   const { org, project, build, snapshot } = data;
   return (
     <Breadcrumbs
@@ -185,7 +187,7 @@ function ViewerStage({
   view,
   panel,
 }: {
-  data: ReturnType<typeof Route.useLoaderData>;
+  data: ShotPage;
   error: string | null;
   flag: ReturnType<typeof useFlagDraft>;
   ignore: ReturnType<typeof useIgnoreDraft>;

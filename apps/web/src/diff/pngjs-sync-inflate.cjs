@@ -17,10 +17,12 @@
  */
 const { inflateSync } = require("node:zlib");
 
+/** @param {Buffer} buffer @returns {Buffer} */
 module.exports = (buffer) => {
   const inflated = inflateSync(buffer);
   const store = inflated.buffer;
   if (
+    store instanceof ArrayBuffer &&
     store.byteLength >= 1 << 20 &&
     inflated.byteOffset === 0 &&
     inflated.byteLength === store.byteLength

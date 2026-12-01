@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { BlobStore } from "#/storage/blobs";
@@ -161,11 +162,12 @@ export async function labelOpenFlakes(
     .from(flakes)
     .where(and(eq(flakes.projectId, projectId), eq(flakes.status, "open")));
   const byKey = new Map(open.map((f) => [snapshotKeyOf(f), f.id]));
-  for (const shot of shots) {
+  await inOrder(shots, async (shot) => {
     const flakeId = byKey.get(snapshotKeyOf(shot.key)) ?? null;
     if (flakeId !== shot.flakeId)
       await db.update(snapshots).set({ flakeId }).where(eq(snapshots.id, shot.id));
-  }
+    return true;
+  });
 }
 
 /**

@@ -47,7 +47,15 @@ export async function applyMigrations(db: D1Database, dir: string): Promise<stri
   try {
     await db.batch(pending.flatMap((name) => batchOf(db, dir, name)));
   } catch {
-    for (const name of pending) await db.batch(batchOf(db, dir, name));
+    // A local walk, not the engine's `inOrder`: the runtime image ships apps/web/deploy without the engine.
+    /** Apply `pending[i]` as a batch of its own, then the next, in name order. */
+    const applyEach = async (i: number): Promise<void> => {
+      const name = pending[i];
+      if (name === undefined) return;
+      await db.batch(batchOf(db, dir, name));
+      return applyEach(i + 1);
+    };
+    await applyEach(0);
   }
   return pending;
 }

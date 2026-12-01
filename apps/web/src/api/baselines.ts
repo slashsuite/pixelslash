@@ -42,22 +42,23 @@ function keysOf(body: unknown): AskedKey[] {
   return keys.map((k: unknown, i) => {
     const at = `keys[${i}].`;
     const sent = object(k, at).fingerprint;
-    return {
-      ...parseSnapshotKey(k, at),
+    return Object.assign(parseSnapshotKey(k, at), {
       // Stored as finalise stores it, so the two compare as strings.
       envFingerprint:
         sent === undefined ? null : JSON.stringify(fingerprint(object(sent, `${at}fingerprint`))),
-    };
+    });
   });
 }
 
 async function shotOf(ctx: BaselinesCtx, orgId: string, shot: BaselineSnapshot | undefined) {
   if (!shot) return null;
+  // Fetched when the run reaches this shot, which can be long after this reply.
+  const url = await imageUrl(ctx, orgId, shot.imageKey, BASELINE_URL_TTL_MS);
+  const shotFingerprint: unknown = JSON.parse(shot.envFingerprint);
   return {
     id: shot.id,
-    // Fetched when the run reaches this shot, which can be long after this reply.
-    image_url: await imageUrl(ctx, orgId, shot.imageKey, BASELINE_URL_TTL_MS),
-    fingerprint: JSON.parse(shot.envFingerprint),
+    image_url: url,
+    fingerprint: shotFingerprint,
     ignore: shot.ignore,
     // The sha256 of the baseline's PNG, so a CLI holding the same bytes skips the download;
     // null for a shot stored before the server hashed uploads.

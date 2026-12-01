@@ -138,11 +138,15 @@ export async function answers(server: string, ms: number): Promise<boolean> {
 }
 
 async function waitUp(web: WebUnit): Promise<void> {
-  for (let i = 0; i < 120; i++) {
+  /** Ask every 500 ms, at most 120 times, until GET / answers. */
+  const poll = async (i: number): Promise<void> => {
+    if (i >= 120)
+      throw new Error(`${web.server} did not come up: journalctl --user -u ${web.unit}`);
     if (await answers(web.server, 3000)) return;
     await Bun.sleep(500);
-  }
-  throw new Error(`${web.server} did not come up: journalctl --user -u ${web.unit}`);
+    return poll(i + 1);
+  };
+  return poll(0);
 }
 
 const cgroupOf = (unit: string) => `/sys/fs/cgroup${unitShow(unit, "ControlGroup")}`;
@@ -241,14 +245,17 @@ export class Client {
 
   async putAll(id: string, list: Shot[]): Promise<void> {
     const queue = [...list];
-    const worker = async () => {
-      for (let shot = queue.shift(); shot; shot = queue.shift())
-        await send(this.api, {
-          step: `upload ${shot.name}`,
-          method: "PUT",
-          path: `/api/v1/builds/${id}/snapshots`,
-          body: form(shot),
-        });
+    /** Take the next shot off the shared queue and upload it, until the queue is empty. */
+    const worker = async (): Promise<void> => {
+      const shot = queue.shift();
+      if (!shot) return;
+      await send(this.api, {
+        step: `upload ${shot.name}`,
+        method: "PUT",
+        path: `/api/v1/builds/${id}/snapshots`,
+        body: form(shot),
+      });
+      return worker();
     };
     await Promise.all(Array.from({ length: this.concurrency }, worker));
   }
@@ -256,8 +263,8 @@ export class Client {
   /** Finalise again only while the count left falls, as the CLI does. */
   async finalise(id: string, count: number): Promise<Finalise[]> {
     const rounds: Finalise[] = [];
-    let left = Infinity;
-    for (;;) {
+    /** One finalise; another while `left`, the count still unmeasured, falls. */
+    const round = async (left: number): Promise<Finalise[]> => {
       const started = Date.now();
       const reply = await send(this.api, {
         step: "finalize",
@@ -270,7 +277,8 @@ export class Client {
       const now = typeof reply["unmeasured"] === "number" ? reply["unmeasured"] : null;
       rounds.push({ ms: Date.now() - started, status: reply["status"], unmeasured: now });
       if (reply["status"] !== "errored" || now === null || now <= 0 || now >= left) return rounds;
-      left = now;
-    }
+      return round(now);
+    };
+    return round(Infinity);
   }
 }

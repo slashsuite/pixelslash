@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { Param, SQL, getTableColumns, inArray, is, sql } from "drizzle-orm";
 import { timeIf, type PartTimer } from "#/server/server-timing";
 import { type SnapshotKey, snapshotKeyOf } from "./baselines";
@@ -24,7 +25,7 @@ import { snapshots } from "./schema";
 /** One shot registered by hash: its meta, and the hash of an image the project holds. */
 export type HeldShot = { input: SnapshotInput; sha256: string };
 
-const IDENTITY = ["id", "buildId", "name", "platform", "browser", "viewport", "theme"];
+const IDENTITY = new Set(["id", "buildId", "name", "platform", "browser", "viewport", "theme"]);
 
 /** Pack rows into statements that each bind at most `MAX_PARAMS` parameters (D1's limit). */
 function statementsOf(buildId: string, rows: (typeof snapshots.$inferInsert)[]): SQL[] {
@@ -89,11 +90,11 @@ export async function putHeldSnapshots(
   const columns = getTableColumns(snapshots);
   const set = Object.fromEntries(
     Object.entries(columns)
-      .filter(([key]) => !IDENTITY.includes(key) && rows.some((r) => key in r))
+      .filter(([key]) => !IDENTITY.has(key) && rows.some((r) => key in r))
       .map(([key, col]) => [key, sql.raw(`excluded."${col.name}"`)]),
   );
   const stored: { id: string; flakeId: string | null; key: SnapshotKey }[] = [];
-  for (const select of statementsOf(build.id, rows)) {
+  await inOrder(statementsOf(build.id, rows), async (select) => {
     const out = await timeIf(timer, "db", () =>
       db
         .insert(snapshots)
@@ -120,18 +121,19 @@ export async function putHeldSnapshots(
         }),
     );
     for (const { id, flakeId, ...key } of out) stored.push({ id, flakeId, key });
-  }
+    return true;
+  });
   // A finalise between the check above and a statement leaves that statement's rows unwritten.
   if (stored.length !== rows.length) throw new BuildFinalisedError();
   const images = [...held].map(([sha256, { imageKey }]) => ({ imageKey, sha256 }));
   const marked = await timeIf(timer, "db", () => refusedByHash(db, build.projectId, images, hooks));
   const imageOfRow = (key: SnapshotKey) => byKey.get(snapshotKeyOf(key));
   const refused = stored.filter((s) => marked.has(imageOfRow(s.key)?.imageKey ?? ""));
-  for (const part of chunk(
-    refused.map((s) => s.id),
-    0,
-  ))
+  const refusedIds = refused.map((s) => s.id);
+  await inOrder(chunk(refusedIds, 0), async (part) => {
     await timeIf(timer, "db", () => db.delete(snapshots).where(inArray(snapshots.id, part)));
+    return true;
+  });
   const kept = stored.filter((s) => !refused.includes(s));
   const refusedHashes = refused.map((s) => imageOfRow(s.key)?.imageSha256 ?? "");
   await timeIf(timer, "flake", () => labelOpenFlakes(db, build.projectId, kept));

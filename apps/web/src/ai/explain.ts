@@ -49,12 +49,15 @@ async function settleLimited<T, R>(
   const results: PromiseSettledResult<R>[] = [];
   // One iterator for every lane: each takes the next item when its last call settles.
   const queue = items.entries();
-  const lane = async () => {
-    for (const [i, item] of queue)
-      results[i] = await work(item, i).then(
-        (value) => ({ status: "fulfilled" as const, value }),
-        (reason: unknown) => ({ status: "rejected" as const, reason }),
-      );
+  const lane = async (): Promise<void> => {
+    const next = queue.next();
+    if (next.done === true) return;
+    const [i, item] = next.value;
+    results[i] = await work(item, i).then(
+      (value) => ({ status: "fulfilled" as const, value }),
+      (reason: unknown) => ({ status: "rejected" as const, reason }),
+    );
+    await lane();
   };
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
   return results;

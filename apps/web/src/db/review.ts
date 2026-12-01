@@ -1,5 +1,6 @@
 import type { A11yDiff } from "@slashsuite/pixelslash-engine/a11y-entry";
 import type { Composition } from "@slashsuite/pixelslash-engine/composition-entry";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { and, eq, ne } from "drizzle-orm";
 import { nextToReviewId } from "#/lib/build-tabs";
 import { SNAPSHOT_GROUPS, reviewGroupOf } from "#/lib/snapshot-groups";
@@ -29,7 +30,10 @@ import {
 
 /** The builds a decision moved besides the decided one: one that is not at a verdict is left as it is. */
 async function refreshBuilds(db: Db, buildIds: string[]): Promise<void> {
-  for (const buildId of buildIds) await refreshBuildStatus(db, buildId);
+  await inOrder(buildIds, async (buildId) => {
+    await refreshBuildStatus(db, buildId);
+    return true;
+  });
 }
 
 /** The decided build's verdict. A build that left its verdict since the decision began is not reviewable. */
@@ -153,12 +157,61 @@ export function inReviewOrder(a: Ordered, b: Ordered): number {
 /** The device pixel ratio a native upload's fingerprint recorded (PS-293); null for web and for anything unreadable. */
 export function scaleOf(fingerprint: string): number | null {
   try {
-    const scale: unknown = JSON.parse(fingerprint)?.scale;
+    const parsed: unknown = JSON.parse(fingerprint);
+    const scale =
+      typeof parsed === "object" && parsed !== null && "scale" in parsed ? parsed.scale : undefined;
     const n = typeof scale === "string" ? Number(scale) : NaN;
     return Number.isFinite(n) && n > 0 ? n : null;
   } catch {
     return null;
   }
+}
+
+/** The columns of each shot the build page draws, the reviewer's login among them. */
+function viewColumns() {
+  return {
+    id: snapshots.id,
+    name: snapshots.name,
+    platform: snapshots.platform,
+    browser: snapshots.browser,
+    envFingerprint: snapshots.envFingerprint,
+    viewport: snapshots.viewport,
+    theme: snapshots.theme,
+    tags: snapshots.tags,
+    diffStatus: snapshots.diffStatus,
+    reviewState: snapshots.reviewState,
+    reviewedAt: snapshots.reviewedAt,
+    reviewer: users.login,
+    diffOptions: snapshots.diffOptions,
+    resolvedDiff: snapshots.resolvedDiff,
+    ignore: snapshots.ignore,
+    imageKey: snapshots.imageKey,
+    metricsKey: snapshots.metricsKey,
+    baselineKey: snapshots.baselineKey,
+    diffKey: snapshots.diffKey,
+    diffResult: snapshots.diffResult,
+    rebaselineNeeded: snapshots.rebaselineNeeded,
+    carriedFrom: snapshots.carriedFrom,
+    staleOf: snapshots.staleOf,
+    measuredBy: snapshots.measuredBy,
+    engineVersion: snapshots.engineVersion,
+    diffMs: snapshots.diffMs,
+    cacheHit: cacheHit(),
+    diffError: snapshots.diffError,
+    flakeId: snapshots.flakeId,
+    flakyPolicy: snapshots.flakyPolicy,
+    mainBaselineKey: snapshots.mainBaselineKey,
+    mainDiffStatus: snapshots.mainDiffStatus,
+    mainDiffResult: snapshots.mainDiffResult,
+    changeNote: snapshots.changeNote,
+    composition: snapshots.composition,
+    a11y: snapshots.a11y,
+    baselineSnapshotId: snapshots.baselineSnapshotId,
+    aiReview: snapshots.aiReview,
+    aiQueuedAt: snapshots.aiQueuedAt,
+    aiError: snapshots.aiError,
+    createdAt: snapshots.createdAt,
+  };
 }
 
 /**
@@ -172,49 +225,7 @@ export async function buildView(db: Db, projectId: string, buildId: string): Pro
     .where(and(eq(builds.id, buildId), eq(builds.projectId, projectId)));
   if (!build) throw new NotFoundError("build");
   const rows = await db
-    .select({
-      id: snapshots.id,
-      name: snapshots.name,
-      platform: snapshots.platform,
-      browser: snapshots.browser,
-      envFingerprint: snapshots.envFingerprint,
-      viewport: snapshots.viewport,
-      theme: snapshots.theme,
-      tags: snapshots.tags,
-      diffStatus: snapshots.diffStatus,
-      reviewState: snapshots.reviewState,
-      reviewedAt: snapshots.reviewedAt,
-      reviewer: users.login,
-      diffOptions: snapshots.diffOptions,
-      resolvedDiff: snapshots.resolvedDiff,
-      ignore: snapshots.ignore,
-      imageKey: snapshots.imageKey,
-      metricsKey: snapshots.metricsKey,
-      baselineKey: snapshots.baselineKey,
-      diffKey: snapshots.diffKey,
-      diffResult: snapshots.diffResult,
-      rebaselineNeeded: snapshots.rebaselineNeeded,
-      carriedFrom: snapshots.carriedFrom,
-      staleOf: snapshots.staleOf,
-      measuredBy: snapshots.measuredBy,
-      engineVersion: snapshots.engineVersion,
-      diffMs: snapshots.diffMs,
-      cacheHit: cacheHit(),
-      diffError: snapshots.diffError,
-      flakeId: snapshots.flakeId,
-      flakyPolicy: snapshots.flakyPolicy,
-      mainBaselineKey: snapshots.mainBaselineKey,
-      mainDiffStatus: snapshots.mainDiffStatus,
-      mainDiffResult: snapshots.mainDiffResult,
-      changeNote: snapshots.changeNote,
-      composition: snapshots.composition,
-      a11y: snapshots.a11y,
-      baselineSnapshotId: snapshots.baselineSnapshotId,
-      aiReview: snapshots.aiReview,
-      aiQueuedAt: snapshots.aiQueuedAt,
-      aiError: snapshots.aiError,
-      createdAt: snapshots.createdAt,
-    })
+    .select(viewColumns())
     .from(snapshots)
     .leftJoin(users, eq(users.id, snapshots.reviewedBy))
     .where(eq(snapshots.buildId, buildId));
@@ -231,17 +242,18 @@ export async function buildView(db: Db, projectId: string, buildId: string): Pro
         baselineSnapshotId: _baseline,
         envFingerprint,
         ...row
-      }) => ({
-        ...row,
-        scale: scaleOf(envFingerprint),
-        a11yDiff: a11yDiffs.get(row.id) ?? { state: "off" as const },
-        aiPending: explaining(aiQueuedAt, now),
-        // Queued so long ago that its consumer died: named, not left explaining.
-        aiError: row.aiError ?? (aiQueuedAt && !explaining(aiQueuedAt, now) ? STALE_FAILURE : null),
-        reviewedBy: reviewer,
-        carriedFromBuild: (row.carriedFrom && roots.get(row.carriedFrom)) ?? null,
-        approvedEarlier: approved.get(row.id) ?? null,
-      }),
+      }) =>
+        Object.assign(row, {
+          scale: scaleOf(envFingerprint),
+          a11yDiff: a11yDiffs.get(row.id) ?? { state: "off" as const },
+          aiPending: explaining(aiQueuedAt, now),
+          // Queued so long ago that its consumer died: named, not left explaining.
+          aiError:
+            row.aiError ?? (aiQueuedAt && !explaining(aiQueuedAt, now) ? STALE_FAILURE : null),
+          reviewedBy: reviewer,
+          carriedFromBuild: (row.carriedFrom && roots.get(row.carriedFrom)) ?? null,
+          approvedEarlier: approved.get(row.id) ?? null,
+        }),
     )
     .toSorted(inReviewOrder);
   return { build, snapshots: ordered, summaryPending: explaining(build.aiSummaryQueuedAt, now) };

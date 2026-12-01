@@ -16,6 +16,7 @@ import {
   type Gap,
   type SpecialCase,
 } from "@slashsuite/pixelslash-engine/composition-entry";
+import { keyed } from "#/lib/keyed";
 
 export type { Composition };
 
@@ -99,10 +100,9 @@ export function CompositionBoxes({
   });
   return (
     <>
-      {composition.gaps.map((gap, i) => (
+      {keyed(composition.gaps, (gap) => `g:${gap.selector}`).map(({ item: gap, key }, i) => (
         <div
-          // Findings are stored in walk order: the index is a stable key.
-          key={`g${i}`}
+          key={key}
           data-testid="gap-box"
           title={`${gap.selector}: ${gapReason(gap, composition.library)}`}
           className="pointer-events-auto absolute border-2"
@@ -111,9 +111,9 @@ export function CompositionBoxes({
           onMouseLeave={() => setFocus(null)}
         />
       ))}
-      {composition.special.map((s, i) => (
+      {keyed(composition.special, (s) => `s:${s.selector}`).map(({ item: s, key }, i) => (
         <div
-          key={`s${i}`}
+          key={key}
           data-testid="special-box"
           title={`${s.selector}: ${s.reason}`}
           className="pointer-events-auto absolute border-2"
@@ -188,9 +188,8 @@ export function CompositionPanel({ composition }: { composition: Composition | n
           <Text tone="muted">Everything styled here comes from {library}.</Text>
         ) : (
           <Stack as="ul" divided aria-label={`${library} gaps`}>
-            {gaps.map((gap, i) => (
-              // Walk order, fixed for one page load.
-              <GapItem key={i} gap={gap} index={i} library={library} />
+            {keyed(gaps, (gap) => gap.selector).map(({ item: gap, key }, i) => (
+              <GapItem key={key} gap={gap} index={i} library={library} />
             ))}
           </Stack>
         )}
@@ -203,8 +202,8 @@ export function CompositionPanel({ composition }: { composition: Composition | n
           <Text tone="muted">Nothing on this shot is declared custom.</Text>
         ) : (
           <Stack as="ul" divided aria-label="Special cases">
-            {special.map((s, i) => (
-              <SpecialItem key={i} special={s} index={i} />
+            {keyed(special, (s) => s.selector).map(({ item: s, key }, i) => (
+              <SpecialItem key={key} special={s} index={i} />
             ))}
           </Stack>
         )}

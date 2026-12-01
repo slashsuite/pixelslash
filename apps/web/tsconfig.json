@@ -1,12 +1,18 @@
 {
   "extends": "../../tsconfig.base.json",
-  "include": ["**/*.ts", "**/*.tsx"],
+  "include": [
+    "**/*.ts",
+    "**/*.tsx",
+    "src/preview/fresh-connection.repro.mts",
+    "src/diff/pngjs-sync-inflate.cjs"
+  ],
   "exclude": ["node_modules", "dist", ".wrangler", "test-results", "playwright-report"],
   "compilerOptions": {
     "target": "ES2023",
     "jsx": "react-jsx",
-    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "lib": ["ES2023", "ES2024.ArrayBuffer", "DOM", "DOM.Iterable"],
     "types": ["./worker-configuration.d.ts", "node", "bun", "vite/client"],
+    "allowJs": true,
     "paths": { "#/*": ["./src/*"] }
   }
 }

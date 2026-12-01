@@ -9,7 +9,8 @@ import { requireViewer } from "./session";
 /* The signed-in user's own settings: personal API tokens (ob 1728). */
 
 function expiryDays(input: unknown): number | null {
-  const value = typeof input === "object" && input !== null ? Reflect.get(input, "days") : null;
+  const value: unknown =
+    typeof input === "object" && input !== null ? Reflect.get(input, "days") : null;
   if (value === null || value === undefined) return null;
   if (!TOKEN_EXPIRY_DAYS.some((days) => days === value))
     throw new Error(`days must be one of ${TOKEN_EXPIRY_DAYS.join(", ")} or never`);

@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { and, eq, isNull, ne } from "drizzle-orm";
 import type { BaselineSnapshot } from "#/db/baselines";
 import type { Build } from "#/db/builds";
@@ -16,7 +17,7 @@ import { effectiveDefaultBranch, parentJoin, parentProjects } from "#/db/effecti
 
 /** A shot the baseline build had and this one does not: a marker row, so reviewers can see it. */
 export async function markRemoved(deps: ProcessDeps, build: Build, removed: BaselineSnapshot[]) {
-  for (const shot of removed) {
+  await inOrder(removed, async (shot) => {
     await deps.db
       .insert(snapshots)
       .values({
@@ -34,7 +35,8 @@ export async function markRemoved(deps: ProcessDeps, build: Build, removed: Base
         diffStatus: "removed",
       })
       .onConflictDoNothing();
-  }
+    return true;
+  });
 }
 
 export type ProjectOfBuild = { defaultBranch: string; diffLocation: DiffLocation };

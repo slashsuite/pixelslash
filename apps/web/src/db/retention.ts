@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { and, asc, desc, eq, inArray, isNotNull, lt, ne, or, sql } from "drizzle-orm";
 import type { SweepBlobStore } from "#/storage/blobs";
 import { DAY_MS } from "#/lib/retention";
@@ -109,13 +110,13 @@ async function pastWindow(db: Db, window: Window, cutoff: Date): Promise<Candida
       ),
     )
     .orderBy(asc(builds.createdAt), asc(builds.id));
-  return rows.map((row) => ({ ...row, window }));
+  return rows.map((row) => Object.assign(row, { window }));
 }
 
 /** Each project's newest default-branch build, of `projectIds`. */
 async function newestMainBuilds(db: Db, projectIds: string[]): Promise<Set<string>> {
   const newest = new Set<string>();
-  for (const projectId of projectIds) {
+  await inOrder(projectIds, async (projectId) => {
     const [row] = await db
       .select({ id: builds.id })
       .from(builds)
@@ -125,7 +126,8 @@ async function newestMainBuilds(db: Db, projectIds: string[]): Promise<Set<strin
       .orderBy(desc(builds.createdAt), desc(builds.id))
       .limit(1);
     if (row) newest.add(row.id);
-  }
+    return true;
+  });
   return newest;
 }
 
@@ -141,7 +143,7 @@ async function currentAcceptedHolders(db: Db, projectIds: string[]): Promise<Set
   const rank = sql<number>`row_number() over (partition by ${builds.projectId}, ${snapshots.name}, ${snapshots.platform}, ${snapshots.browser}, ${snapshots.viewport}, ${snapshots.theme} order by ${builds.createdAt} desc, ${builds.id} desc, ${snapshots.id} desc)`;
   const holders = new Set<string>();
   // `heldShot()` and `notSkippedFlaky()` bind a few values beside the ids.
-  for (const part of chunk(projectIds, 8)) {
+  await inOrder(chunk(projectIds, 8), async (part) => {
     const ranked = db
       .select({ buildId: snapshots.buildId, rank: rank.as("rank") })
       .from(snapshots)
@@ -165,7 +167,8 @@ async function currentAcceptedHolders(db: Db, projectIds: string[]): Promise<Set
       .from(ranked)
       .where(eq(ranked.rank, 1));
     for (const row of rows) holders.add(row.buildId);
-  }
+    return true;
+  });
   return holders;
 }
 
@@ -238,7 +241,7 @@ async function referencesAmong(db: Db, candidates: Candidate[]): Promise<Map<str
     edges.set(from, set);
   };
   // Three columns are matched per statement, so each key binds three times.
-  for (const keys of chunk([...ownerOfKey.keys()], 0, 3)) {
+  await inOrder(chunk([...ownerOfKey.keys()], 0, 3), async (keys) => {
     const rows = await db
       .select({
         buildId: snapshots.buildId,
@@ -259,8 +262,9 @@ async function referencesAmong(db: Db, candidates: Candidate[]): Promise<Map<str
       point(row.buildId, ownerOfKey.get(row.baselineKey ?? ""));
       point(row.buildId, ownerOfKey.get(row.mainBaselineKey ?? ""));
     }
-  }
-  for (const shots of chunk([...ownerOfShot.keys()], 0, 2)) {
+    return true;
+  });
+  await inOrder(chunk([...ownerOfShot.keys()], 0, 2), async (shots) => {
     const rows = await db
       .select({
         buildId: snapshots.buildId,
@@ -275,7 +279,8 @@ async function referencesAmong(db: Db, candidates: Candidate[]): Promise<Map<str
       point(row.buildId, ownerOfShot.get(row.baselineSnapshotId ?? ""));
       point(row.buildId, ownerOfShot.get(row.carriedFrom ?? ""));
     }
-  }
+    return true;
+  });
   return edges;
 }
 
@@ -323,12 +328,13 @@ async function planRetention(
   const kept = referencedBuilds(ids, await referencesAmong(db, candidates), onMain);
   const expired: PlannedBuild[] = [];
   // The limit counts what goes, not what is looked at: a chain of expired builds is judged whole.
-  for (const build of candidates) {
-    if (kept.has(build.id)) continue;
-    if (expired.length === options.limit) break;
+  await inOrder(candidates, async (build) => {
+    if (kept.has(build.id)) return true;
+    if (expired.length === options.limit) return false;
     const blobs = await storeFor(build.orgId).list(`builds/${build.id}`);
     expired.push({ ...build, blobs });
-  }
+    return true;
+  });
   return { branch, main, expired, keptReferenced: [...kept].toSorted(), keptCurrent };
 }
 
@@ -343,13 +349,14 @@ async function applyRetention(
   plan: RetentionPlan,
 ): Promise<RetentionResult> {
   const result: RetentionResult = { buildsDeleted: 0, blobsDeleted: 0, bytesFreed: 0 };
-  for (const build of plan.expired) {
+  await inOrder(plan.expired, async (build) => {
     await storeFor(build.orgId).deleteMany(build.blobs.map((b) => b.key));
     await db.delete(builds).where(eq(builds.id, build.id));
     result.buildsDeleted += 1;
     result.blobsDeleted += build.blobs.length;
     result.bytesFreed += build.blobs.reduce((sum, b) => sum + b.size, 0);
-  }
+    return true;
+  });
   await dropEvidenceOf(db, plan.expired);
   return result;
 }
@@ -364,11 +371,12 @@ async function dropEvidenceOf(db: Db, deleted: PlannedBuild[]): Promise<void> {
       .from(flakes)
       .where(inArray(flakes.projectId, part)),
   );
-  for (const row of rows) {
+  await inOrder(rows, async (row) => {
     const kept = row.evidence.filter((e) => !gone.has(e.buildId));
-    if (kept.length === row.evidence.length) continue;
+    if (kept.length === row.evidence.length) return true;
     await db.update(flakes).set({ evidence: kept }).where(eq(flakes.id, row.id));
-  }
+    return true;
+  });
 }
 
 /**

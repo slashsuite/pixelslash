@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { and, eq, inArray, isNotNull, like } from "drizzle-orm";
 import { DAY_MS } from "#/lib/retention";
 import type { SweepBlobStore } from "#/storage/blobs";
@@ -63,7 +64,8 @@ async function flakeImages(db: Db, orgId: string): Promise<Set<string>> {
 /** The image keys of `orgId` that some `snapshots` row or flaky shot names, each column read once, distinct. */
 async function namedImages(db: Db, orgId: string): Promise<Set<string>> {
   const named = await flakeImages(db, orgId);
-  for (const column of [snapshots.imageKey, snapshots.baselineKey, snapshots.mainBaselineKey]) {
+  const columns = [snapshots.imageKey, snapshots.baselineKey, snapshots.mainBaselineKey];
+  await inOrder(columns, async (column) => {
     const rows = await db
       .selectDistinct({ key: column })
       .from(snapshots)
@@ -71,7 +73,8 @@ async function namedImages(db: Db, orgId: string): Promise<Set<string>> {
       .innerJoin(projects, eq(projects.id, builds.projectId))
       .where(and(eq(projects.orgId, orgId), isNotNull(column), like(column, `${IMAGES}/%`)));
     for (const row of rows) if (row.key) named.add(row.key);
-  }
+    return true;
+  });
   return named;
 }
 
@@ -80,13 +83,14 @@ async function stillNamed(db: Db, orgId: string, keys: string[]): Promise<Set<st
   const named = await flakeImages(db, orgId);
   const columns = [snapshots.imageKey, snapshots.baselineKey, snapshots.mainBaselineKey];
   const reads = columns.flatMap((column) => chunk(keys, 0, 1).map((part) => ({ column, part })));
-  for (const { column, part } of reads) {
+  await inOrder(reads, async ({ column, part }) => {
     const rows = await db
       .selectDistinct({ key: column })
       .from(snapshots)
       .where(inArray(column, part));
     for (const row of rows) if (row.key) named.add(row.key);
-  }
+    return true;
+  });
   return named;
 }
 
@@ -98,18 +102,20 @@ export async function planOrphans(
 ): Promise<OrphanPlan> {
   const orphans: OrphanBlob[] = [];
   const orgIds = (await db.select({ id: orgs.id }).from(orgs).orderBy(orgs.id)).map((o) => o.id);
-  for (const orgId of orgIds) {
+  await inOrder(orgIds, async (orgId) => {
     const listed = await storeFor(orgId).list(IMAGES);
-    if (listed.length === 0) continue;
+    if (listed.length === 0) return true;
     const named = await namedImages(db, orgId);
     for (const blob of listed.toSorted((a, b) => Number(a.key > b.key) - Number(a.key < b.key))) {
       if (named.has(blob.key)) continue;
       // A store that does not say when a blob was put gives it no grace; R2 always says.
       if (blob.uploaded && now.getTime() - blob.uploaded.getTime() < GRACE_MS) continue;
-      if (orphans.length === limit) return { orphans };
+      // The limit is reached: no org after this one is listed.
+      if (orphans.length === limit) return false;
       orphans.push({ orgId, key: blob.key, size: blob.size });
     }
-  }
+    return true;
+  });
   return { orphans };
 }
 
@@ -135,9 +141,9 @@ export async function applyOrphans(
   const byOrg = new Map<string, OrphanBlob[]>();
   for (const orphan of plan.orphans)
     byOrg.set(orphan.orgId, [...(byOrg.get(orphan.orgId) ?? []), orphan]);
-  for (const [orgId, all] of byOrg) {
+  await inOrder([...byOrg], async ([orgId, all]) => {
     // The org id is bound beside the keys when the marks are cleared.
-    for (const blobs of chunk(all, 1)) {
+    await inOrder(chunk(all, 1), async (blobs) => {
       const keys = blobs.map((b) => b.key);
       await markDeleting(db, orgId, keys, new Date());
       try {
@@ -151,8 +157,10 @@ export async function applyOrphans(
       } finally {
         await clearDeleting(db, orgId, keys);
       }
-    }
-  }
+      return true;
+    });
+    return true;
+  });
   return result;
 }
 

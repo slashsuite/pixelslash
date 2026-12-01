@@ -22,10 +22,25 @@ type Run = {
   probes: { count: number; failed: number; slowestMs: number };
 };
 
+function isRun(value: unknown): value is Run {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "shots" in value &&
+    typeof value.shots === "number" &&
+    "phases" in value &&
+    Array.isArray(value.phases)
+  );
+}
+
 const dir = process.argv[2] ?? "";
 const runs = readdirSync(dir)
   .filter((f) => f.endsWith(".json"))
-  .map((f): Run => JSON.parse(readFileSync(`${dir}/${f}`, "utf8")))
+  .map((f): Run => {
+    const run: unknown = JSON.parse(readFileSync(`${dir}/${f}`, "utf8"));
+    if (!isRun(run)) throw new Error(`${dir}/${f} is not a perf run`);
+    return run;
+  })
   .toSorted((a, b) => a.shots - b.shots);
 
 const mb = (n: number | undefined) => `${Math.round(n ?? 0)}`;

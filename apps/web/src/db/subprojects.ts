@@ -22,7 +22,7 @@ export async function listSubprojects(
     db,
     rows.map((r) => r.id),
   );
-  return rows.map((r) => ({ ...r, latest: latest.get(r.id) ?? null }));
+  return rows.map((r) => Object.assign(r, { latest: latest.get(r.id) ?? null }));
 }
 
 /**

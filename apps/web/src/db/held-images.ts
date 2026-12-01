@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { chunk } from "./chunks";
 import type { Db } from "./db";
@@ -25,7 +26,7 @@ export async function heldImages(
 ): Promise<Map<string, Held>> {
   const found = new Map<string, Held>();
   // Three more values are bound beside the hashes: the project, `uploading` and `removed`.
-  for (const part of chunk(hashes, 3)) {
+  await inOrder(chunk(hashes, 3), async (part) => {
     const rows = await db
       .select({
         imageKey: snapshots.imageKey,
@@ -44,6 +45,7 @@ export async function heldImages(
       );
     for (const row of rows)
       if (row.imageSha256 && !found.has(row.imageSha256)) found.set(row.imageSha256, row);
-  }
+    return true;
+  });
   return found;
 }

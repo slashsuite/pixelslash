@@ -10,7 +10,7 @@ import { requireViewer } from "./session";
 export const saveGithubRepo = createServerFn({ method: "POST" })
   .validator((d: unknown) => {
     const projectId = field(d, "projectId");
-    const raw = typeof d === "object" && d !== null ? Reflect.get(d, "repo") : undefined;
+    const raw: unknown = typeof d === "object" && d !== null ? Reflect.get(d, "repo") : undefined;
     if (raw === null) return { projectId, repo: null };
     const repo = repoNameOf(field(d, "repo"));
     if (!repo) throw new Error("repo must be owner/name, e.g. acme/web");

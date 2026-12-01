@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { and, eq, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
 import { type Build, getBuild } from "#/db/builds";
 import { chunk } from "#/db/chunks";
@@ -94,13 +95,17 @@ export async function queueExplain(
     }));
     if (jobs.length === 0 && summaryDue) jobs.push({ kind: "summary", buildId: build.id });
     if (jobs.length > 0 && !deps.explainQueue) throw new Error("no explain queue is bound");
-    for (let from = 0; from < jobs.length; from += SEND_LIMIT) {
+    /** Send the jobs from offset `from` on, `SEND_LIMIT` at a time, each batch once the last is sent. */
+    const sendFrom = async (from: number): Promise<void> => {
+      if (from >= jobs.length) return;
       await deps.explainQueue?.sendBatch(
         jobs.slice(from, from + SEND_LIMIT).map((body) => ({ body })),
       );
       unsent.splice(0, SEND_LIMIT);
       sentAny = true;
-    }
+      await sendFrom(from + SEND_LIMIT);
+    };
+    await sendFrom(0);
   } catch (e) {
     const failure = `explaining could not be queued: ${messageOf(e)}`;
     warn(`build ${build.id}: ${failure}`);
@@ -117,11 +122,13 @@ async function markQueued(
   ids: string[],
 ): Promise<{ at: Date; summaryDue: boolean }> {
   const at = new Date((deps.now ?? Date.now)());
-  for (const part of chunk(ids, 2))
+  await inOrder(chunk(ids, 2), async (part) => {
     await deps.db
       .update(snapshots)
       .set({ aiQueuedAt: at, aiError: null })
       .where(inArray(snapshots.id, part));
+    return true;
+  });
   // A default-branch build is accepted on finalise and reviewed by no one: it gets no summary.
   const summaryDue = build.branch !== (await projectOf(deps.db, build)).defaultBranch;
   if (summaryDue)
@@ -138,11 +145,13 @@ async function giveUp(
   buildId: string,
   { ids, failure, noSummary }: { ids: string[]; failure: string; noSummary: boolean },
 ): Promise<void> {
-  for (const part of chunk(ids, 3))
+  await inOrder(chunk(ids, 3), async (part) => {
     await db
       .update(snapshots)
       .set({ aiQueuedAt: null, aiError: failure })
       .where(and(inArray(snapshots.id, part), isNotNull(snapshots.aiQueuedAt)));
+    return true;
+  });
   if (noSummary)
     await db.update(builds).set({ aiSummaryQueuedAt: null }).where(eq(builds.id, buildId));
 }

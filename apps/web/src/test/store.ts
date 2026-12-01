@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { drizzle as drizzleD1 } from "drizzle-orm/d1";
 import { drizzle } from "drizzle-orm/sqlite-proxy";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import type { Db } from "#/db/db";
 import { createOrg, createProject } from "#/db/orgs";
 import { signInGithubUser } from "#/db/users";
@@ -37,6 +38,25 @@ function migratedSqlite(): DatabaseSync {
   return sqlite;
 }
 
+/** A value `node:sqlite` binds to a `?`. */
+function isSqlInput(value: unknown): value is SQLInputValue {
+  return (
+    value === null ||
+    typeof value === "number" ||
+    typeof value === "bigint" ||
+    typeof value === "string" ||
+    ArrayBuffer.isView(value)
+  );
+}
+
+/** Drizzle's proxy hands the bound values over as `any[]`; one SQLite cannot bind throws, as binding it would. */
+function sqlParams(params: readonly unknown[]): SQLInputValue[] {
+  return params.map((value, i) => {
+    if (isSqlInput(value)) return value;
+    throw new TypeError(`Provided value cannot be bound to SQLite parameter ${i + 1}.`);
+  });
+}
+
 /**
  * An in-memory SQLite with the real migrations applied, behind the same async Drizzle API
  * D1 gives in production. Tests only: no network, no Cloudflare account. Runs under Bun (`bun --bun vitest`).
@@ -58,12 +78,12 @@ export function testDb(beforeQuery?: (query: string, exec: (sql: string) => void
     return { rows: method === "get" ? (rows[0] ?? []) : rows };
   };
   return drizzle(
-    async (query, params, method) => one(query, params, method),
+    async (query, params, method) => one(query, sqlParams(params), method),
     // A batch is one transaction, as D1's is: a statement that throws undoes the ones before it.
     async (queries) => {
       sqlite.exec("BEGIN");
       try {
-        const out = queries.map((q) => one(q.sql, q.params, q.method));
+        const out = queries.map((q) => one(q.sql, sqlParams(q.params), q.method));
         sqlite.exec("COMMIT");
         return out;
       } catch (e) {
@@ -87,15 +107,18 @@ const CONFIG = join(import.meta.dirname, "../../wrangler.jsonc");
 export async function d1Db(): Promise<{ db: Db; d1: D1Database; dispose: () => Promise<void> }> {
   const { getPlatformProxy } = await import("wrangler");
   const proxy = await getPlatformProxy<{ DB: D1Database }>({ configPath: CONFIG, persist: false });
-  for (const file of readdirSync(MIGRATIONS)
+  const files = readdirSync(MIGRATIONS)
     .filter((f) => f.endsWith(".sql"))
-    .toSorted()) {
-    for (const stmt of readFileSync(join(MIGRATIONS, file), "utf8").split(
-      "--> statement-breakpoint",
-    )) {
-      if (stmt.trim()) await proxy.env.DB.prepare(stmt).run();
-    }
-  }
+    .toSorted();
+  await inOrder(files, async (file) =>
+    inOrder(
+      readFileSync(join(MIGRATIONS, file), "utf8").split("--> statement-breakpoint"),
+      async (stmt) => {
+        if (stmt.trim()) await proxy.env.DB.prepare(stmt).run();
+        return true;
+      },
+    ),
+  );
   return { db: drizzleD1(proxy.env.DB), d1: proxy.env.DB, dispose: () => proxy.dispose() };
 }
 
@@ -158,8 +181,11 @@ export async function seededStore<D extends Db = TestDb>({
   const store = db ?? testDb();
   const user = await signInGithubUser(store, ADA);
   const org = await createOrg(store, user.id, orgName);
-  const projects = [];
-  for (const name of names) projects.push(await createProject(store, user.id, org.id, name));
+  const projects: Awaited<ReturnType<typeof createProject>>[] = [];
+  await inOrder(names, async (name) => {
+    projects.push(await createProject(store, user.id, org.id, name));
+    return true;
+  });
   const [project] = projects;
   if (!project) throw new Error("a seeded store needs at least one project");
   return { db: store, user, org, project, projects };

@@ -49,7 +49,7 @@ export const Route = createFileRoute("/projects/$projectId/branches/$branch")({
 
 const short = (sha: string) => sha.slice(0, 7);
 
-type Loaded = ReturnType<typeof Route.useLoaderData>;
+type Loaded = Awaited<ReturnType<typeof getBranchPage>>;
 
 /** The newest build on the branch, and where the branch left main. */
 function BranchMeta({

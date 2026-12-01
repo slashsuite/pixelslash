@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { type Waiting, wait, walkChain } from "#/db/approved-earlier";
 import type { Build } from "#/db/builds";
@@ -78,7 +79,10 @@ export async function carryOpenFromMain(db: Db, build: Build): Promise<void> {
     const root = roots.get(shot.baselineSnapshotId);
     if (root !== undefined) byRoot.set(root, [...(byRoot.get(root) ?? []), shot.id]);
   }
-  for (const [root, ids] of byRoot)
-    for (const part of chunk(ids, 1))
+  await inOrder([...byRoot], ([root, ids]) =>
+    inOrder(chunk(ids, 1), async (part) => {
       await db.update(snapshots).set({ carriedFrom: root }).where(inArray(snapshots.id, part));
+      return true;
+    }),
+  );
 }

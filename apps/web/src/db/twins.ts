@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { and, eq, ne } from "drizzle-orm";
 import type { StaleCause } from "#/lib/stale";
 import {
@@ -117,13 +118,14 @@ async function addBaselineSides(db: Db, ctx: Context, mine: Held[], sides: Sides
       exceptBuild: ctx.build.id,
     })
   ).map((raw) => held(raw, ctx.projectName));
-  for (const platform of open) {
+  await inOrder(open, async (platform) => {
     const shots = onPlatform(found, platform);
     const present =
       shots.length > 0 ||
       (await hasBaselines(db, { projectIds, platform, exceptBuild: ctx.build.id }));
     if (present) sides.set(platform, { source: { kind: "baselines", commitSha: null }, shots });
-  }
+    return true;
+  });
 }
 
 /** Per platform, where its shots come from. The build wins, then the twin project's same-commit build, then baselines. */
@@ -179,12 +181,12 @@ function entryOf(
     const here = byKey.get(platform)?.get(keyOf(shot)) ?? [];
     if (here.length === 0) missing.push(platform);
     // A native twin whose key a web change left unreviewed says so (PS-297).
-    twins.push(
-      ...here.map((t) => ({
+    // Copies: `byKey` hands the same twins to every shot under the key.
+    for (const t of here)
+      twins.push({
         ...t,
         stale: causeOf(stale, { platform: t.platform, name: shot.name, theme: shot.theme }),
-      })),
-    );
+      });
   }
   return {
     snapshotId: shot.snapshotId,

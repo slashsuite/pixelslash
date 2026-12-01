@@ -7,11 +7,12 @@ type Node = { id: string; name: string; parentProjectId: string | null; defaultB
  * parent's name and default branch: a subproject's own column is never the one acted on.
  */
 export function nestProjects<P extends Node>(projects: P[]): (P & { parentName: string | null })[] {
-  const tops = projects.filter((p) => p.parentProjectId === null);
-  return tops.flatMap((top) => [
-    { ...top, parentName: null },
-    ...projects
-      .filter((p) => p.parentProjectId === top.id)
-      .map((sub) => ({ ...sub, defaultBranch: top.defaultBranch, parentName: top.name })),
-  ]);
+  // Copies: the caller's rows are left as they were.
+  const nested: (P & { parentName: string | null })[] = [];
+  for (const top of projects.filter((p) => p.parentProjectId === null)) {
+    nested.push({ ...top, parentName: null });
+    for (const sub of projects.filter((p) => p.parentProjectId === top.id))
+      nested.push({ ...sub, defaultBranch: top.defaultBranch, parentName: top.name });
+  }
+  return nested;
 }

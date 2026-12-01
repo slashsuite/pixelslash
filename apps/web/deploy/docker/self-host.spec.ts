@@ -37,6 +37,16 @@ function docker(...args: string[]): string {
   return res.stdout.trim();
 }
 
+const isStrings = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+
+/** The container's command lines, from the JSON list the exec below prints. */
+function commandLines(json: string): string[] {
+  const list: unknown = JSON.parse(json);
+  if (!isStrings(list)) throw new Error("the container's process list is not a list of strings");
+  return list;
+}
+
 const built = new Set<string>();
 
 /** The image for a build env (`e2e`, or empty for production), built the first time a test asks. */
@@ -224,7 +234,7 @@ test("signs in, takes an upload, diffs it, and keeps it all across a restart", a
   // and nothing else. A `bun -e` (this exec, or the image's health check) is left out, and so is a
   // `runc init`: that is how an exec docker is still starting shows in /proc before it runs its
   // command, and the health check's exec fires every 30 s, which is when this test gets here.
-  const running: string[] = JSON.parse(
+  const running = commandLines(
     docker(
       "exec",
       name,

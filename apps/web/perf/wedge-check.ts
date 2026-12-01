@@ -70,11 +70,14 @@ async function start() {
 }
 
 async function comesUp(): Promise<boolean> {
-  for (let i = 0; i < 40; i++) {
+  /** Ask every 250 ms, at most 40 times, until GET / answers. */
+  const poll = async (i: number): Promise<boolean> => {
+    if (i >= 40) return false;
     if (await alive()) return true;
     await Bun.sleep(250);
-  }
-  return false;
+    return poll(i + 1);
+  };
+  return poll(0);
 }
 
 /** A baseline, then branch builds whose every pixel changed, until GET / stops answering. */
@@ -87,8 +90,10 @@ async function feed(p: ReturnType<typeof project>) {
   await client.putAll(mainId, baseline);
   await client.finalise(mainId, baseline.length);
   say(`${SIZE} baseline in; branch builds next`);
-  // Not awaited: a wedged diff never returns. Each is abandoned when the unit is stopped.
-  for (let i = 0; i < 3; i++) {
+  /** Start branch build `i` (of 3), one every 2.5 s, until GET / stops answering. */
+  const launch = async (i: number): Promise<void> => {
+    if (i >= 3) return;
+    // Not awaited: a wedged diff never returns. Each is abandoned when the unit is stopped.
     void (async () => {
       const id = await client.open({
         branch: `work-${i}`,
@@ -102,19 +107,23 @@ async function feed(p: ReturnType<typeof project>) {
     })().catch((e: unknown) => say(`build ${i}: no reply (${String(e).slice(0, 80)})`));
     await Bun.sleep(2500);
     if (!(await alive())) return;
-  }
+    return launch(i + 1);
+  };
+  await launch(0);
 }
 
 /** When the unit went silent, once that has lasted 20 s; 0 when it never did in 3 minutes. */
 async function silentFor20s(): Promise<number> {
-  let since = 0;
   const deadline = Date.now() + 180_000;
-  while (Date.now() < deadline) {
-    since = (await alive()) ? 0 : since || Date.now();
-    if (since && Date.now() - since > 20_000) return since;
+  /** Ask once a second until the deadline; `since` is when the current silence began, or 0. */
+  const poll = async (since: number): Promise<number> => {
+    if (Date.now() >= deadline) return 0;
+    const silent = (await alive()) ? 0 : since || Date.now();
+    if (silent && Date.now() - silent > 20_000) return silent;
     await Bun.sleep(1000);
-  }
-  return 0;
+    return poll(silent);
+  };
+  return poll(0);
 }
 
 function reportWedge(silentSince: number) {
@@ -130,7 +139,9 @@ function reportWedge(silentSince: number) {
 
 /** Passes of the real watchdog, as the timer runs them, until the unit is a new run of itself. */
 async function runWatchdog(first: string) {
-  for (let pass = 1; pass <= STRIKES + 2; pass++) {
+  /** One watchdog pass; another after INTERVAL_MS while the unit is the same run, at most STRIKES + 2. */
+  const pass = async (n: number): Promise<void> => {
+    if (n > STRIKES + 2) return;
     const child = spawn("bash", [WATCHDOG], {
       stdio: "inherit",
       env: {
@@ -145,7 +156,9 @@ async function runWatchdog(first: string) {
     await new Promise((done) => child.on("exit", done));
     if (show("InvocationID") !== first) return;
     await Bun.sleep(INTERVAL_MS);
-  }
+    return pass(n + 1);
+  };
+  await pass(1);
 }
 
 async function main(): Promise<number> {

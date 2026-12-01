@@ -183,15 +183,19 @@ function compareSwitch(
   return <BaseSwitch bases={bases} selected={base.id} summary={base.summary} onSelect={onSelect} />;
 }
 
+/** The defaults for a viewer with no marks and no ignore areas: one array each, not one a render. */
+const NO_MARKS: Marking["marks"] = [];
+const NO_IGNORED: Marking["ignored"] = [];
+
 /**
  * The three ways to look at one shot, each at the chosen scale and with or without the measured
  * boxes. Boxes are drawn from the regions the diff stored, nothing is recomputed here; when the two
  * shots differ in size only the measured overlap carries boxes, and the zoom crop is clipped to it.
  */
 export function SnapshotViewer({
-  marks = [],
+  marks = NO_MARKS,
   onDraw = null,
-  ignored = [],
+  ignored = NO_IGNORED,
   view,
   panel,
   snapshotId,
