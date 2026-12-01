@@ -15,6 +15,7 @@ import {
 import { readFlagPairs, takeJson } from "./args.ts";
 import type { DevArgs, DevDeps } from "./dev.ts";
 import type { Io } from "./run.ts";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 
 /**
  * A feature's spec and references in `pixelslash dev` (ob 1741): the Figma token, the target's
@@ -117,8 +118,11 @@ function writeSpecText(feature: DevFeature, io: Io) {
 
 /** `dev spec --json`: the refs inline, capped at 1024 px wide, so an agent need not open a file. */
 export async function specJson(target: string, feature: DevFeature) {
-  const refs = [];
-  for (const r of feature.refs) refs.push({ ...r, image: r.file ? await inlinePng(r.file) : null });
+  const refs: (DevRef & { image: string | null })[] = [];
+  await inOrder(feature.refs, async (r) => {
+    refs.push({ ...r, image: r.file ? await inlinePng(r.file) : null });
+    return true;
+  });
   return { target, spec: feature.spec, refs };
 }
 

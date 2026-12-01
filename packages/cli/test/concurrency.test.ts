@@ -3,6 +3,8 @@ import { afterAll, describe, expect, test, vi } from "vitest";
 import { run } from "../src/run.ts";
 import { PAGES, capture, cleanup, exitReport, servePaths, solidPng, tmp } from "./support.ts";
 import { changedBaselines, fakeUploadApi, gitRepo } from "./upload-support.ts";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
+import { at } from "./json-support.ts";
 
 afterAll(cleanup);
 afterAll(() => vi.unstubAllEnvs());
@@ -51,8 +53,7 @@ function slowPage() {
 }
 
 function workers(stdout: string): unknown {
-  const out: { timings?: { workers?: { capture?: number } } } = JSON.parse(stdout);
-  return out.timings?.workers?.capture;
+  return at(JSON.parse(stdout), "timings", "workers", "capture");
 }
 
 describe("capture --concurrency", () => {
@@ -191,7 +192,7 @@ describe("--concurrency that is not 1 to 32", () => {
 
   for (const [name, argv] of Object.entries(commands)) {
     test(`${name} exits 2 naming the flag`, async () => {
-      for (const value of bad) {
+      await inOrder(bad, async (value) => {
         const [api, cap] = [fakeUploadApi(), capture()];
         const code = await run([...argv, "--concurrency", value], cap.io, {
           fetch: api.fetch,
@@ -200,7 +201,8 @@ describe("--concurrency that is not 1 to 32", () => {
         expect(code).toBe(2);
         expect(cap.stderr).toMatch(/--concurrency must be a whole number/);
         expect(api.calls).toHaveLength(0);
-      }
+        return true;
+      });
       // A flag with no value at all.
       const cap = capture();
       expect(await run([...argv, "--concurrency"], cap.io, { env: ENV })).toBe(2);

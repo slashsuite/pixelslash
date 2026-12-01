@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { DiffOptions, IgnoreRect } from "@slashsuite/pixelslash-engine";
 import { run } from "../src/run.ts";
 import { capture, cleanup, solidPng, tmp } from "./support.ts";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 
 afterAll(cleanup);
 
@@ -19,8 +20,8 @@ type Shot = {
 /** A shot dir as `pixelslash capture` writes it: solid 40x40 shots and a manifest. */
 async function snapshotDir(shots: Shot[]): Promise<string> {
   const dir = await tmp();
-  const snapshots = [];
-  for (const s of shots) {
+  const snapshots: Record<string, unknown>[] = [];
+  await inOrder(shots, async (s) => {
     const theme = s.theme ?? "light";
     const file = `${s.name}/${theme}.png`;
     await Bun.write(join(dir, file), solidPng(40, 40, [s.grey, s.grey, s.grey, 255]));
@@ -34,7 +35,8 @@ async function snapshotDir(shots: Shot[]): Promise<string> {
       file,
       fingerprint: { image: "version:t", browser: "chromium 1", fonts: s.fonts ?? "sha256:a" },
     });
-  }
+    return true;
+  });
   await Bun.write(join(dir, "manifest.json"), JSON.stringify({ version: 1, snapshots }));
   return dir;
 }
@@ -268,12 +270,13 @@ describe("compare", () => {
       ["compare", main],
       ["compare", main, branch, "--out", join(branch, "reports")],
     ];
-    for (const argv of cases) {
+    await inOrder(cases, async (argv) => {
       const cap = capture();
       expect(
         await run([...argv, ...(argv.includes("--out") ? [] : ["--out", out])], cap.io, {}),
       ).toBe(2);
       expect(cap.stderr).toContain("pixelslash compare MAIN_DIR BRANCH_DIR");
-    }
+      return true;
+    });
   });
 });

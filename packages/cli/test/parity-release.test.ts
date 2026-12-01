@@ -11,6 +11,7 @@ import {
   staleTwin,
   web,
 } from "./parity-support.ts";
+import { at, jsonArray } from "./json-support.ts";
 
 afterAll(cleanup);
 
@@ -80,7 +81,7 @@ describe("pixelslash parity --release (PS-297)", () => {
       "--json",
     ]);
     expect(r.code).toBe(8);
-    const report = JSON.parse(r.out);
+    const report: unknown = JSON.parse(r.out);
     expect(report).toMatchObject({
       release: "android",
       project: { id: "p1", name: "web" },
@@ -93,24 +94,26 @@ describe("pixelslash parity --release (PS-297)", () => {
       not_measured: 0,
       stale_declarations: [],
     });
-    expect(report.stale_twins).toEqual([staleTwin()]);
-    expect(report.findings).toHaveLength(2);
-    expect(report.findings[0]).toMatchObject({
+    expect(at(report, "stale_twins")).toEqual([staleTwin()]);
+    expect(at(report, "findings")).toHaveLength(2);
+    expect(at(report, "findings", 0)).toMatchObject({
       kind: "stale",
       name: "Button/md-primary",
       theme: "dark",
       platform: "android",
       cause: staleTwin().cause,
     });
-    expect(report.findings[1]).toMatchObject({
+    expect(at(report, "findings", 1)).toMatchObject({
       kind: "drift",
       name: "Button/md-primary",
       theme: "dark",
       platform: "android",
     });
-    expect(report.findings[1].mismatches.length).toBeGreaterThan(0);
-    expect(report.results[0]).toMatchObject({ status: "drift", name: "Button/md-primary" });
-    const clean = JSON.parse((await release(releaseApi([web(), android()]), ["--json"])).out);
+    expect(jsonArray(at(report, "findings", 1, "mismatches")).length).toBeGreaterThan(0);
+    expect(at(report, "results", 0)).toMatchObject({ status: "drift", name: "Button/md-primary" });
+    const clean: unknown = JSON.parse(
+      (await release(releaseApi([web(), android()]), ["--json"])).out,
+    );
     expect(clean).toMatchObject({
       ok: true,
       exit_code: 0,

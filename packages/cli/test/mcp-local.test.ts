@@ -10,6 +10,10 @@ import { mcpServer } from "../src/mcp.ts";
 import { run } from "../src/run.ts";
 import { SERVER, project, server } from "./local-support.ts";
 import { PAGES, capture, cleanup, pngWidth } from "./support.ts";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
+import { at, jsonArray, jsonObject } from "./json-support.ts";
+
+const aNumber: unknown = expect.any(Number);
 
 afterAll(cleanup);
 
@@ -42,14 +46,14 @@ const text = (r: Result): string => {
   if (first?.type !== "text") throw new Error(`no text: ${JSON.stringify(r.content)}`);
   return first.text;
 };
-const json = (r: Result): Record<string, unknown> => JSON.parse(text(r));
+const json = (r: Result): Record<string, unknown> => jsonObject(text(r));
 
 /** The CLI twin's exit code and stdout, parsed. */
 async function cli(cwd: string, argv: string[], api = server()) {
   const cap = capture();
   const code = await run([...argv, "--json"], cap.io, { ...base, fetch: api.fetch, cwd });
   if (code === 2) throw new Error(`${argv.join(" ")} exited 2: ${cap.stderr}`);
-  const out: Record<string, unknown> = JSON.parse(cap.stdout);
+  const out = jsonObject(cap.stdout);
   return { code, out };
 }
 
@@ -79,7 +83,7 @@ describe("pixelslash mcp: the local fix loop", () => {
     ]);
     expect(twin.code).toBe(0);
     // The same run measured twice: the same report, each with its own timings.
-    expect(body["timings"]).toMatchObject({ totalMs: expect.any(Number) });
+    expect(body["timings"]).toMatchObject({ totalMs: aNumber });
     expect({ ...body, timings: null }).toEqual({ ...twin.out, timings: null });
     await client.close();
   }, 60_000);
@@ -89,17 +93,19 @@ describe("pixelslash mcp: the local fix loop", () => {
     const client = await connected(cwd);
     const r = await tool(client, "capture_local", { only: "index" });
     expect(r.isError).toBeFalsy();
-    const body: { shots: { name: string; file: string }[]; timings: unknown } = JSON.parse(text(r));
-    const { shots } = body;
-    expect(shots.map((s) => s.name)).toEqual(["index"]);
-    expect(await Bun.file(shots[0]?.file ?? "").exists()).toBe(true);
+    const body = json(r);
+    const shots = jsonArray(body["shots"]);
+    expect(shots.map((s) => at(s, "name"))).toEqual(["index"]);
+    const file = at(shots, 0, "file");
+    expect(typeof file === "string" && (await Bun.file(file).exists())).toBe(true);
     const image = r.content.find((c) => c.type === "image");
     expect(image?.type === "image" && pngWidth(Buffer.from(image.data, "base64"))).toBe(400);
     expect((await tool(client, "capture_local", {})).isError).toBe(true);
     const twin = await cli(cwd, ["capture", "--only", "index"]);
     expect(twin.code).toBe(0);
-    expect(body.timings).toMatchObject({
-      shots: [{ name: expect.stringContaining("index"), captureMs: expect.any(Number) }],
+    const named: unknown = expect.stringContaining("index");
+    expect(body["timings"]).toMatchObject({
+      shots: [{ name: named, captureMs: aNumber }],
     });
     expect({ ...body, timings: null }).toEqual({ ...twin.out, timings: null });
     await client.close();
@@ -110,7 +116,7 @@ describe("pixelslash mcp: the local fix loop", () => {
     const client = await connected(cwd, api);
     const body = json(await tool(client, "check_flake", { flake_id: "f1", runs: "3" }));
     expect(body).toMatchObject({ flake: { id: "f1" }, uploaded: false, stable: false });
-    expect(body["area"]).toMatchObject({ x: expect.any(Number), width: expect.any(Number) });
+    expect(body["area"]).toMatchObject({ x: aNumber, width: aNumber });
     expect(JSON.stringify(body["suggestions"])).toContain('flaky: \\"skip\\"');
     expect(api.seen.every((s) => s.method === "GET")).toBe(true);
     const twin = await cli(cwd, flakeArgs("f1", "--runs", "3"));
@@ -134,10 +140,10 @@ describe("pixelslash mcp: the local fix loop", () => {
     const before = await Bun.file(path).text();
     const client = await connected(cwd);
     const r = await tool(client, "suggest_ignore", { flake_id: "f1", runs: "3" });
-    const body: { edits: { set: string | null }[] } = JSON.parse(text(r));
+    const body = json(r);
     expect(body).toMatchObject({ stable: false, editable: true, written: false });
-    const { edits } = body;
-    expect(edits.some((e) => e.set?.includes("ignore"))).toBe(true);
+    const edits = jsonArray(body["edits"]);
+    expect(edits.some((e) => String(at(e, "set")).includes("ignore"))).toBe(true);
     expect(await Bun.file(path).text()).toBe(before);
     const twin = await cli(cwd, flakeArgs("f1", "--runs", "3", "--suggest"));
     expect(twin.out).toMatchObject({ stable: false, written: false });
@@ -224,16 +230,20 @@ describe("pixelslash mcp: the local fix loop", () => {
 
   test("the twins' usage errors exit 2", async () => {
     const cwd = await project();
-    for (const more of [
-      ["--write", "--json"],
-      ["--write", "--suggest"],
-      ["--suggest", "--resolve"],
-    ]) {
-      const cap = capture();
-      expect(
-        await run(flakeArgs("f1", ...more), cap.io, { ...base, fetch: server().fetch, cwd }),
-      ).toBe(2);
-    }
+    await inOrder(
+      [
+        ["--write", "--json"],
+        ["--write", "--suggest"],
+        ["--suggest", "--resolve"],
+      ],
+      async (more) => {
+        const cap = capture();
+        expect(
+          await run(flakeArgs("f1", ...more), cap.io, { ...base, fetch: server().fetch, cwd }),
+        ).toBe(2);
+        return true;
+      },
+    );
   });
 });
 

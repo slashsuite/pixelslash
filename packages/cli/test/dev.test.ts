@@ -9,6 +9,8 @@ import { run } from "../src/run.ts";
 import { capture, cleanup, solidPng } from "./support.ts";
 import { FIGMA, featureProject, keyboard, project, stepLog, until } from "./dev-support.ts";
 import { gitRepo } from "./upload-support.ts";
+import { jsonObject } from "./json-support.ts";
+import { at } from "./json-support.ts";
 
 afterAll(cleanup);
 
@@ -26,7 +28,7 @@ function server() {
     const path = new URL(url).pathname;
     seen.push({ method: init?.method ?? "GET", path });
     if (path === "/api/v1/baselines") {
-      const keys: unknown = JSON.parse(typeof init?.body === "string" ? init.body : "{}").keys;
+      const keys = jsonObject(typeof init?.body === "string" ? init.body : "{}")["keys"];
       if (!Array.isArray(keys)) throw new Error("no keys sent");
       const baseline = {
         id: "s0",
@@ -37,7 +39,7 @@ function server() {
       return Response.json({
         api_version: 1,
         diff_location: "server",
-        baselines: keys.map((key) => ({ key, baseline, carry: null, accepted: null })),
+        baselines: keys.map((key: unknown) => ({ key, baseline, carry: null, accepted: null })),
         removed: [],
       });
     }
@@ -70,13 +72,14 @@ describe("pixelslash dev --once", () => {
       counts: { changed: 1, unchanged: 0, new: 0, removed: 0 },
       judge: { status: "skipped", reason: "no judge", notes: [] },
     });
-    const it = JSON.parse(second.stdout);
-    expect(it.regions).toBeGreaterThan(0);
-    expect(it.changedPixels).toBeGreaterThan(0);
-    expect(it.timings.settleMs).toBeGreaterThan(0);
-    expect(it.timings.oursMs).toBeCloseTo(it.timings.totalMs - it.timings.settleMs, 3);
-    expect(await Bun.file(it.shots[0].files.diff).exists()).toBe(true);
-    expect(await Bun.file(it.shots[0].files.shot).exists()).toBe(true);
+    const it: unknown = JSON.parse(second.stdout);
+    const timing = (key: string) => Number(at(it, "timings", key));
+    expect(at(it, "regions")).toBeGreaterThan(0);
+    expect(at(it, "changedPixels")).toBeGreaterThan(0);
+    expect(timing("settleMs")).toBeGreaterThan(0);
+    expect(timing("oursMs")).toBeCloseTo(timing("totalMs") - timing("settleMs"), 3);
+    expect(await Bun.file(String(at(it, "shots", 0, "files", "diff"))).exists()).toBe(true);
+    expect(await Bun.file(String(at(it, "shots", 0, "files", "shot"))).exists()).toBe(true);
     expect(api.seen).toEqual([]);
     expect(await readFile(join(cwd, ".pixelslash", "dev", ".gitignore"), "utf8")).toBe("*\n");
     expect(await Bun.file(join(cwd, ".gitignore")).exists()).toBe(false);
@@ -108,9 +111,9 @@ describe("pixelslash dev --once", () => {
       fetch: api.fetch,
     });
     expect(code).toBe(0);
-    const out = JSON.parse(cap.stdout);
-    expect(out.against.kind).toBe("none");
-    expect(out.note).toMatch(/^no credentials for main's baselines/);
+    const out: unknown = JSON.parse(cap.stdout);
+    expect(at(out, "against", "kind")).toBe("none");
+    expect(at(out, "note")).toMatch(/^no credentials for main's baselines/);
     expect(api.seen).toEqual([]);
   }, 60_000);
 
@@ -258,21 +261,24 @@ describe("pixelslash dev, a feature's spec and refs (ob 1741)", () => {
     const cap = capture();
     expect(await run(["dev", "spec", "--json"], cap.io, { ...base, cwd, env: pinned })).toBe(0);
     expect(cap.stderr).toContain(`skip: no figma token (${FIGMA})`);
-    const out = JSON.parse(cap.stdout);
-    expect(out.target).toBe("index");
-    expect(out.spec).toEqual({
+    const out: unknown = JSON.parse(cap.stdout);
+    expect(at(out, "target")).toBe("index");
+    expect(at(out, "spec")).toEqual({
       path: join(cwd, "cart.md"),
       text: "# Cart\nThe total sits under the list.",
     });
-    expect(out.refs).toHaveLength(2);
-    expect(out.refs[0]).toMatchObject({
+    expect(at(out, "refs")).toHaveLength(2);
+    expect(at(out, "refs", 0)).toMatchObject({
       kind: "png",
       file: join(cwd, "cart.png"),
       size: { width: 2048, height: 100 },
     });
-    const inline = Buffer.from(out.refs[0].image.replace("data:image/png;base64,", ""), "base64");
+    const inline = Buffer.from(
+      String(at(out, "refs", 0, "image")).replace("data:image/png;base64,", ""),
+      "base64",
+    );
     expect(inline.readUInt32BE(16)).toBe(1024);
-    expect(out.refs[1]).toMatchObject({
+    expect(at(out, "refs", 1)).toMatchObject({
       kind: "figma",
       file: null,
       skip: "no figma token",
@@ -286,15 +292,15 @@ describe("pixelslash dev, a feature's spec and refs (ob 1741)", () => {
     const deps = { ...base, cwd, env: pinned };
     const json = capture();
     expect(await run(["dev", "index", "--once", "--json", "--judge"], json.io, deps)).toBe(0);
-    const it = JSON.parse(json.stdout);
-    expect(it.differences).toEqual({ status: "skipped", reason: "no judge", items: [] });
-    expect(it.judge).toBeNull();
+    const it: unknown = JSON.parse(json.stdout);
+    expect(at(it, "differences")).toEqual({ status: "skipped", reason: "no judge", items: [] });
+    expect(at(it, "judge")).toBeNull();
     const text = capture();
     expect(await run(["dev", "index", "--once", "--judge"], text.io, deps)).toBe(0);
     expect(text.stdout).toContain("skip: no judge");
     const latest = capture();
     expect(await run(["dev", "latest", "--json"], latest.io, deps)).toBe(0);
-    expect(JSON.parse(latest.stdout).differences).toMatchObject({ status: "skipped" });
+    expect(at(JSON.parse(latest.stdout), "differences")).toMatchObject({ status: "skipped" });
   }, 60_000);
 
   test("--judge with neither --ds nor a feature is a usage error", async () => {

@@ -12,7 +12,7 @@ export const INIT_USAGE =
   "pixelslash init [--url URL | --storybook URL] [--routes PATH,...] [--viewports WxH,...] [--themes THEME,...] [--server URL] [--project NAME] [--yes] [--force]\nWrites pixelslash.config.ts and adds the snapshot dirs to .gitignore. Each flag answers its question; the rest are asked on stdin, or take their default with --yes. An existing config is kept unless --force.";
 
 const FLAGS = ["url", "storybook", "routes", "viewports", "themes", "server", "project"] as const;
-const SWITCHES = ["--yes", "--force"];
+const SWITCHES = new Set(["--yes", "--force"]);
 const CONFIG = "pixelslash.config.ts";
 const IGNORED = ["pixelslash-snapshots/", ".pixelslash/"];
 const PROBE_TIMEOUT_MS = 3_000;
@@ -46,14 +46,17 @@ function stdinAsk(io: Io): Ask {
   const decoder = new TextDecoder();
   let buffered = "";
   let done = false;
+  const fill = async (from: AsyncIterator<Uint8Array>): Promise<void> => {
+    if (buffered.includes("\n") || done) return;
+    const chunk = await from.next();
+    if (chunk.done) done = true;
+    else buffered += decoder.decode(chunk.value, { stream: true });
+    return fill(from);
+  };
   return async (question) => {
     io.stderr.write(question);
     chunks ??= Bun.stdin.stream()[Symbol.asyncIterator]();
-    while (!buffered.includes("\n") && !done) {
-      const chunk = await chunks.next();
-      if (chunk.done) done = true;
-      else buffered += decoder.decode(chunk.value, { stream: true });
-    }
+    await fill(chunks);
     const end = buffered.indexOf("\n");
     const line = end === -1 ? buffered : buffered.slice(0, end);
     buffered = end === -1 ? "" : buffered.slice(end + 1);
@@ -271,7 +274,7 @@ export async function runInit(argv: string[], io: Io, deps: InitDeps = {}): Prom
   const yes = argv.includes("--yes");
   const force = argv.includes("--force");
   const flags = readFlagPairs(
-    argv.filter((a) => !SWITCHES.includes(a)),
+    argv.filter((a) => !SWITCHES.has(a)),
     FLAGS,
   );
   if (flags.url !== undefined && flags.storybook !== undefined)

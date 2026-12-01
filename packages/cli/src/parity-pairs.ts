@@ -13,6 +13,7 @@ import {
 } from "@slashsuite/pixelslash-engine/parity-manifest";
 import { RemoteError, fetchBlob, isObj, objects, str, type FetchLike } from "./api.ts";
 import type { Remote } from "./remote.ts";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 
 /** Drift between twins. Exit 1 stays the new-violations code (invariant 3) and 7 the crash path. */
 export const DRIFT_EXIT = 8;
@@ -132,7 +133,7 @@ export async function comparePairs(
   };
   const results: PairResult[] = [];
   const compared: ParityPair[] = [];
-  for (const p of pairs) {
+  await inOrder(pairs, async (p) => {
     const lacks = [...(p.hasA ? [] : [p.a.platform]), ...(p.hasB ? [] : [p.b.platform])];
     if (lacks.length > 0) {
       results.push({
@@ -146,7 +147,7 @@ export async function comparePairs(
         declared: [],
         line: null,
       });
-      continue;
+      return true;
     }
     const [la, lb] = [await load(p.a), await load(p.b)];
     const pair = compareParity({
@@ -168,7 +169,8 @@ export async function comparePairs(
       declared: pair.declared,
       line: pair.line,
     });
-  }
+    return true;
+  });
   return { results, stale_declarations: staleDeclarations(compared) };
 }
 

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { run } from "../src/run.ts";
 import { capture, cleanup } from "./support.ts";
 import { fakeUploadApi, gitRepo, snapshotDir } from "./upload-support.ts";
+import { jsonObject } from "./json-support.ts";
 
 afterAll(cleanup);
 
@@ -13,8 +14,7 @@ const CI = { PIXELSLASH_TOKEN: "psci_env" };
 
 const sent = (api: ReturnType<typeof fakeUploadApi>) => {
   const open = api.calls.find((c) => c.method === "POST" && c.path === "/api/v1/builds");
-  const body: Record<string, unknown> = JSON.parse(open?.body ?? "{}");
-  return body;
+  return jsonObject(open?.body ?? "{}");
 };
 
 /** The upload stand-in, with `GET /api/v1/projects` answering a project and its subproject. */

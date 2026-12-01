@@ -16,6 +16,7 @@ import {
   servePaths,
   tmp,
 } from "./support.ts";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 
 afterAll(cleanup);
 
@@ -188,10 +189,11 @@ describe("routes", () => {
     const out = join(dir, "out");
     const liveDir = join(dir, "live");
     const localDir = join(dir, "local");
-    for (const name of ["index.png", "index.html.png"]) {
+    await inOrder(["index.png", "index.html.png"], async (name) => {
       await Bun.write(join(liveDir, name), Bun.file(join(DS, "button.png")));
       await Bun.write(join(localDir, name), Bun.file(join(DS, "button.png")));
-    }
+      return true;
+    });
     const routes = join(dir, "routes.txt");
     await Bun.write(routes, "/\n/index.html\n/index\n");
     const cap = capture();

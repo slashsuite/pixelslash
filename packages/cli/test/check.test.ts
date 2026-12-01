@@ -3,6 +3,9 @@ import { afterAll, describe, expect, test } from "vitest";
 import { run } from "../src/run.ts";
 import { capture, cleanup, servePaths, solidPng } from "./support.ts";
 import { gitRepo } from "./upload-support.ts";
+import { jsonObject } from "./json-support.ts";
+
+const aNumber: unknown = expect.any(Number);
 
 afterAll(cleanup);
 
@@ -24,7 +27,7 @@ function server(refuse?: number, reportsRemoved = true) {
     seen.push({ method: init?.method ?? "GET", path });
     if (refuse) return Response.json({ error: "no" }, { status: refuse });
     if (path === "/api/v1/baselines") {
-      const keys: unknown = JSON.parse(typeof init?.body === "string" ? init.body : "{}").keys;
+      const keys = jsonObject(typeof init?.body === "string" ? init.body : "{}")["keys"];
       if (!Array.isArray(keys)) throw new Error("no keys sent");
       const baseline = {
         id: "s0",
@@ -35,7 +38,7 @@ function server(refuse?: number, reportsRemoved = true) {
       return Response.json({
         api_version: 1,
         diff_location: "server",
-        baselines: keys.map((key) => ({ key, baseline, carry: null, accepted: null })),
+        baselines: keys.map((key: unknown) => ({ key, baseline, carry: null, accepted: null })),
         ...(reportsRemoved ? { removed: [] } : {}),
       });
     }
@@ -83,10 +86,10 @@ describe("pixelslash check", () => {
     // Capture, the baseline fetch and the diff are all timed; there is no judge and no upload.
     expect(out).toMatchObject({
       timings: {
-        totalMs: expect.any(Number),
-        captureMs: expect.any(Number),
-        diffMs: expect.any(Number),
-        shots: [{ captureMs: expect.any(Number), diffMs: expect.any(Number) }],
+        totalMs: aNumber,
+        captureMs: aNumber,
+        diffMs: aNumber,
+        shots: [{ captureMs: aNumber, diffMs: aNumber }],
       },
     });
     expect(JSON.stringify(out)).not.toContain("judgeMs");

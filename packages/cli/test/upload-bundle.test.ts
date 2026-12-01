@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { run } from "../src/run.ts";
 import { capture, cleanup, tmp } from "./support.ts";
 import { fakeUploadApi, gitRepo } from "./upload-support.ts";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
+import { at } from "./json-support.ts";
 
 afterAll(cleanup);
 
@@ -37,9 +39,9 @@ describe("pixelslash upload --bundle", () => {
       "PUT /api/v1/builds/build-1/bundle",
       "POST /api/v1/builds/build-1/finalize",
     ]);
-    const open = JSON.parse(api.calls[0]?.body ?? "{}");
-    expect(open.render.kind).toBe("bundle");
-    expect(open.render.plan.storybook).toEqual({ include: ["ui-*"] });
+    const open: unknown = JSON.parse(api.calls[0]?.body ?? "{}");
+    expect(at(open, "render", "kind")).toBe("bundle");
+    expect(at(open, "render", "plan", "storybook")).toEqual({ include: ["ui-*"] });
     expect(open).not.toHaveProperty("clientDiff");
     expect(JSON.parse(api.calls[2]?.body ?? "{}")).toEqual({ render: true });
     expect(cap.stdout).toMatch(/sent a bundle of 1 stories .*\nbuild: build-1/);
@@ -57,13 +59,17 @@ describe("pixelslash upload --bundle", () => {
   test("no config, or no DIR, is a usage error", async () => {
     const cwd = await tmp();
     const api = fakeUploadApi();
-    for (const argv of [
-      ["upload", "--bundle", "sb", "--server", SERVER],
-      ["upload", "--bundle", "--server", SERVER],
-    ]) {
-      const cap = capture();
-      expect(await run(argv, cap.io, { fetch: api.fetch, cwd, env: CI })).toBe(2);
-    }
+    await inOrder(
+      [
+        ["upload", "--bundle", "sb", "--server", SERVER],
+        ["upload", "--bundle", "--server", SERVER],
+      ],
+      async (argv) => {
+        const cap = capture();
+        expect(await run(argv, cap.io, { fetch: api.fetch, cwd, env: CI })).toBe(2);
+        return true;
+      },
+    );
     expect(api.calls).toEqual([]);
   });
 });

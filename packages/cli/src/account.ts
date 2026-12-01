@@ -27,18 +27,18 @@ export type AccountDeps = RemoteDeps & { readSecret?: ReadSecret };
 export async function firstLine(): Promise<string> {
   const reader = Bun.stdin.stream().getReader();
   const decoder = new TextDecoder();
-  let text = "";
+  const readLine = async (text: string): Promise<string> => {
+    const { value, done } = await reader.read();
+    if (done) return text;
+    const more = text + decoder.decode(value, { stream: true });
+    return more.includes("\n") ? more : readLine(more);
+  };
   try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      text += decoder.decode(value, { stream: true });
-      if (text.includes("\n")) break;
-    }
+    const text = await readLine("");
+    return text.split("\n")[0] ?? "";
   } finally {
     reader.releaseLock();
   }
-  return text.split("\n")[0] ?? "";
 }
 
 async function stty(arg: string): Promise<void> {

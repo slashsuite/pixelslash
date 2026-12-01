@@ -11,6 +11,7 @@ import {
   parityApi,
   web,
 } from "./parity-support.ts";
+import { at } from "./json-support.ts";
 
 afterAll(cleanup);
 
@@ -140,7 +141,7 @@ describe("pixelslash parity", () => {
   test("--json is the full result", async () => {
     const r = await parity(parityApi([web({ gap: 8 }), android({ gap: 6 })]), ["--json"]);
     expect(r.code).toBe(8);
-    const report = JSON.parse(r.out);
+    const report: unknown = JSON.parse(r.out);
     expect(report).toMatchObject({
       build: "b2",
       manifest: null,
@@ -149,8 +150,8 @@ describe("pixelslash parity", () => {
       not_measured: 0,
       stale_declarations: [],
     });
-    expect(report.results).toHaveLength(1);
-    expect(report.results[0]).toMatchObject({
+    expect(at(report, "results")).toHaveLength(1);
+    expect(at(report, "results", 0)).toMatchObject({
       name: "Button/md-primary",
       theme: "dark",
       status: "drift",

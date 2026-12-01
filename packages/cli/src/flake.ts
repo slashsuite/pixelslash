@@ -24,6 +24,7 @@ import { askTerminal, previewEdits, printResolved, printRun } from "./flake-prin
 import { REMOTE_FLAGS, connect, resolveProject, type Remote, type RemoteDeps } from "./remote.ts";
 import type { Io } from "./run.ts";
 import { type Watch, watched } from "./watch.ts";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 
 /**
  * `pixelslash flakes` and `pixelslash flake <id>` (ob 1725): the project's open flaky shots, and the
@@ -124,7 +125,12 @@ async function captureRuns(
   try {
     const { route, variant } = shotOf(f, config, session.routes);
     const shots: Shoot[] = [];
-    for (let i = 0; i < runs; i++) shots.push(await session.shoot(route, variant));
+    const shoot = async (i: number): Promise<void> => {
+      if (i >= runs) return;
+      shots.push(await session.shoot(route, variant));
+      return shoot(i + 1);
+    };
+    await shoot(0);
     return { shots, route, variant };
   } finally {
     await session.close();
@@ -141,15 +147,17 @@ async function writeRuns(
   await mkdir(join(out, "runs"), { recursive: true });
   const files: Record<number, string> = {};
   const overlays: Record<number, string> = {};
-  for (const [i, shot] of shots.entries()) {
+  await inOrder(shots, async (shot, i) => {
     files[i + 1] = `runs/run${i + 1}.png`;
     await Bun.write(join(out, files[i + 1] ?? ""), shot.png);
-  }
-  for (const r of repro.runs) {
-    if (!r.differed || !r.overlay) continue;
+    return true;
+  });
+  await inOrder(repro.runs, async (r) => {
+    if (!r.differed || !r.overlay) return true;
     overlays[r.run] = `runs/diff${r.run}.png`;
     await Bun.write(join(out, overlays[r.run] ?? ""), r.overlay);
-  }
+    return true;
+  });
   const report = join(out, "report.html");
   await Bun.write(report, renderReproReport({ title, repro, suggestions: fixes, files, overlays }));
   return { report, files, overlays };

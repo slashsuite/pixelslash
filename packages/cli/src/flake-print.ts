@@ -49,7 +49,7 @@ function applyEdit(raw: Record<string, unknown>, config: CaptureConfig, edit: Co
     return `${where}.flaky = "skip"`;
   }
   const layer = child(child(entry, "variants"), edit.variant);
-  const ignore = Array.isArray(layer.ignore) ? layer.ignore : [];
+  const ignore: unknown[] = Array.isArray(layer.ignore) ? layer.ignore : [];
   layer.ignore = [...ignore, edit.rect];
   return `${where}.variants.${edit.variant}.ignore += ${JSON.stringify(edit.rect)}`;
 }

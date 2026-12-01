@@ -23,6 +23,7 @@ import { REVIEW_TOOLS } from "./mcp-review.ts";
 import { loadManifest, parityReport } from "./parity.ts";
 import { connect, resolveProject, type Remote } from "./remote.ts";
 import type { Io } from "./run.ts";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 
 type Args = Record<string, unknown>;
 type Fetch = NonNullable<DevDeps["fetch"]>;
@@ -104,16 +105,17 @@ async function snapshotImages(ctx: Ctx, args: Args): Promise<CallToolResult> {
   const { body } = await ctx.remote.client.get(`/api/v1/snapshots/${id(sid)}`);
   const images = isObj(body.snapshot) && isObj(body.snapshot.images) ? body.snapshot.images : {};
   const content: CallToolResult["content"] = [];
-  for (const name of IMAGES) {
-    if (which !== undefined && which !== name) continue;
+  await inOrder(IMAGES, async (name) => {
+    if (which !== undefined && which !== name) return true;
     const url = str(images[name]);
     if (!url) {
       content.push({ type: "text", text: `${name}: none` });
-      continue;
+      return true;
     }
     content.push({ type: "text", text: `${name}:` });
     content.push({ type: "image", mimeType: "image/png", data: await image(ctx, url) });
-  }
+    return true;
+  });
   return { content };
 }
 

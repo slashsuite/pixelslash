@@ -13,6 +13,7 @@ import { runThrough } from "./dev-attach.ts";
 import { type LiveSession, firstRun, onceInProgress, startSession } from "./dev-loop.ts";
 import { specJson, specOf } from "./dev-spec.ts";
 import type { Io } from "./run.ts";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 
 /**
  * Feature mode over MCP (ob 1742): `pixelslash dev` for the user's coding agent. Each tool is the
@@ -69,11 +70,12 @@ async function iterationResult(it: DevIteration, url: string | null): Promise<Ca
   const content: CallToolResult["content"] = [
     { type: "text", text: pretty(iterationJson(it, url)) },
   ];
-  for (const s of it.shots) {
+  await inOrder(it.shots, async (s) => {
     const at = `${s.name} (${s.shot})`;
     if (s.files.shot) content.push(...(await picture(`${at} shot:`, s.files.shot)));
     if (s.files.diff) content.push(...(await picture(`${at} diff:`, s.files.diff)));
-  }
+    return true;
+  });
   return { content };
 }
 

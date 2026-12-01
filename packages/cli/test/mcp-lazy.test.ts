@@ -12,8 +12,9 @@ async function staticDeps(entry: string): Promise<Set<string>> {
   const bare = new Set<string>();
   const seen = new Set<string>();
   const queue = [entry];
-  for (let file = queue.pop(); file; file = queue.pop()) {
-    if (seen.has(file) || !file.endsWith(".ts")) continue;
+  const visit = async (file: string | undefined): Promise<void> => {
+    if (!file) return;
+    if (seen.has(file) || !file.endsWith(".ts")) return visit(queue.pop());
     seen.add(file);
     // The transpiler rejects the bin's shebang; a JSON import (the engine's version) has no imports.
     const code = (await Bun.file(file).text()).replace(/^#!.*/, "");
@@ -23,7 +24,9 @@ async function staticDeps(entry: string): Promise<Set<string>> {
         queue.push(Bun.resolveSync(path, dirname(file)));
       } else bare.add(path);
     }
-  }
+    return visit(queue.pop());
+  };
+  await visit(queue.pop());
   return bare;
 }
 

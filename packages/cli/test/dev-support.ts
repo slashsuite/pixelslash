@@ -4,6 +4,7 @@ import { afterAll, onTestFailed } from "vitest";
 import type { KeyInput } from "../src/dev-loop.ts";
 import { solidPng } from "./support.ts";
 import { gitRepo } from "./upload-support.ts";
+import { jsonObject } from "./json-support.ts";
 
 /** `pixelslash dev`'s fixtures (ob 1740, 1741), shared by its CLI and MCP tests. */
 
@@ -36,12 +37,14 @@ export async function project(width = 400) {
 
 export async function until<T>(get: () => Promise<T | undefined>, ms = 30_000): Promise<T> {
   const end = Date.now() + ms;
-  while (Date.now() < end) {
+  const attempt = async (): Promise<T> => {
+    if (Date.now() >= end) throw new Error("timed out");
     const v = await get();
     if (v !== undefined) return v;
     await Bun.sleep(50);
-  }
-  throw new Error("timed out");
+    return attempt();
+  };
+  return attempt();
 }
 
 type Shown = { readonly stdout: string; readonly stderr: string };
@@ -122,8 +125,8 @@ export async function featureProject(width = 400) {
   const p = await project(width);
   await writeFile(join(p.cwd, "cart.md"), "# Cart\nThe total sits under the list.");
   await writeFile(join(p.cwd, "cart.png"), solidPng(2048, 100, [0, 0, 200, 255]));
-  const config = JSON.parse(await readFile(join(p.cwd, "pixelslash.config.json"), "utf8"));
-  config.features = { index: { spec: "cart.md", refs: ["cart.png", FIGMA] } };
+  const config = jsonObject(await readFile(join(p.cwd, "pixelslash.config.json"), "utf8"));
+  config["features"] = { index: { spec: "cart.md", refs: ["cart.png", FIGMA] } };
   await writeFile(join(p.cwd, "pixelslash.config.json"), JSON.stringify(config));
   return p;
 }

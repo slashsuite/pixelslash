@@ -11,6 +11,7 @@ import { mcpServer } from "../src/mcp.ts";
 import { run } from "../src/run.ts";
 import { featureProject, project, until } from "./dev-support.ts";
 import { capture, cleanup, pngWidth } from "./support.ts";
+import { jsonObject } from "./json-support.ts";
 
 afterAll(cleanup);
 
@@ -27,7 +28,7 @@ type Result = Awaited<ReturnType<typeof tool>>;
 const json = (r: Result): Record<string, unknown> => {
   const [first] = r.content;
   if (first?.type !== "text") throw new Error(`no text: ${JSON.stringify(r.content)}`);
-  return JSON.parse(first.text);
+  return jsonObject(first.text);
 };
 const images = (r: Result) => r.content.flatMap((c) => (c.type === "image" ? [c.data] : []));
 const widthOf = (data: string) => pngWidth(Buffer.from(data, "base64"));
@@ -37,7 +38,7 @@ async function cli(cwd: string, argv: string[]): Promise<Record<string, unknown>
   const cap = capture();
   const code = await run(["dev", ...argv, "--json"], cap.io, { ...base, cwd, env: pinned });
   if (code !== 0) throw new Error(`dev ${argv.join(" ")} exited ${code}: ${cap.stderr}`);
-  return JSON.parse(cap.stdout);
+  return jsonObject(cap.stdout);
 }
 
 /** The test's own env, minus what is unset. */

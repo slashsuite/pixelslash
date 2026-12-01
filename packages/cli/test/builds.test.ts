@@ -4,6 +4,7 @@ import { run } from "../src/run.ts";
 import { capture, cleanup, tmp } from "./support.ts";
 import { SERVER, USER_TOKEN, build, fakeApi } from "./remote-support.ts";
 import { gitRepo, snapshotDir } from "./upload-support.ts";
+import { at, isRecord, jsonObject } from "./json-support.ts";
 
 afterAll(cleanup);
 
@@ -59,7 +60,7 @@ describe("pixelslash builds / build", () => {
 
     const json = capture();
     expect(await run([...argv, "--json"], json.io, await deps(api))).toBe(0);
-    expect(JSON.parse(json.stdout).builds[0].id).toBe("b7");
+    expect(at(JSON.parse(json.stdout), "builds", 0, "id")).toBe("b7");
 
     // One the project does not have is a usage error that says how to make it.
     const missing = capture();
@@ -125,8 +126,12 @@ describe("pixelslash builds / build", () => {
         { name: "Card", theme: "light", platform: "ios", missing: ["web", "android"] },
       ],
     };
-    const before = JSON.parse(JSON.stringify(api.replies["/api/v1/builds/b2"]));
-    api.replies["/api/v1/builds/b2"] = { ...before, build: { ...before.build, twins } };
+    const before = jsonObject(JSON.stringify(api.replies["/api/v1/builds/b2"]));
+    const sent = before["build"];
+    api.replies["/api/v1/builds/b2"] = {
+      ...before,
+      build: { ...(isRecord(sent) ? sent : {}), twins },
+    };
     const cap = capture();
     expect(await run(["build", "b2", "--server", SERVER], cap.io, await deps(api))).toBe(0);
     expect(cap.stdout).toContain("Button/loading dark has no web twin\n");
@@ -137,7 +142,7 @@ describe("pixelslash builds / build", () => {
     expect(await run(["build", "b2", "--json", "--server", SERVER], json.io, await deps(api))).toBe(
       0,
     );
-    expect(JSON.parse(json.stdout).build.twins.unlinked).toHaveLength(2);
+    expect(at(JSON.parse(json.stdout), "build", "twins", "unlinked")).toHaveLength(2);
   });
 
   test("an id the token cannot reach exits 3", async () => {
