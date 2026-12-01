@@ -177,7 +177,6 @@ export function Actions({
         aria-label="Keyboard shortcuts"
         aria-keyshortcuts="?"
         disabled={!hydrated}
-        icon="type"
         onClick={actions.onHelp}
       >
         ?

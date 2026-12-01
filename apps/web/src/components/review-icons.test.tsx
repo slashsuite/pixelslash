@@ -15,6 +15,8 @@ import { StatusBadge } from "./ui";
  * snapshot page's bar and toolbar, and each action on the build page. The icon is decorative
  * (hidden from assistive tech), so each control keeps the accessible name its words give it.
  * Previous and next keep their arrow glyphs: the kit has no left chevron to pair with the right.
+ * The shortcuts button stays a bare "?", and Regenerate and Re-run errored shots stay text: the kit
+ * has no help, keyboard, refresh or retry glyph.
  */
 
 const noop = () => {};
@@ -37,7 +39,7 @@ function bare(names: string[]): string[] {
 }
 
 describe("icons on the review controls", () => {
-  test("the snapshot bar's decisions, flag and shortcut list", async () => {
+  test("the snapshot bar's decisions, and flag", async () => {
     await render(
       <Actions
         actions={{
@@ -53,7 +55,9 @@ describe("icons on the review controls", () => {
         why={undefined}
       />,
     );
-    expect(bare(["^Flag detection$", "^Reject", "^Accept", "^Keyboard shortcuts$"])).toEqual([]);
+    expect(bare(["^Flag detection$", "^Reject", "^Accept"])).toEqual([]);
+    // The kit has no help or keyboard glyph, and a wrong one is worse than none.
+    expect(iconOf(screen.getByRole("button", { name: "Keyboard shortcuts" }))).toBeNull();
   });
 
   test("the toolbar's side panel, highlight and composition toggles", async () => {
