@@ -1,4 +1,4 @@
-import { Param, SQL, getTableColumns, is, sql } from "drizzle-orm";
+import { Param, SQL, getTableColumns, inArray, is, sql } from "drizzle-orm";
 import { timeIf, type PartTimer } from "#/server/server-timing";
 import { type SnapshotKey, snapshotKeyOf } from "./baselines";
 import {
@@ -9,10 +9,11 @@ import {
   fieldsOf,
   stillUploading,
 } from "./builds";
-import { MAX_PARAMS } from "./chunks";
+import { MAX_PARAMS, chunk } from "./chunks";
 import type { Db } from "./db";
 import { labelOpenFlakes } from "./flakes";
 import { heldImages } from "./held-images";
+import { type UploadHooks, markedAfterRow } from "./image-deletes";
 import { snapshots } from "./schema";
 
 /**
@@ -54,9 +55,13 @@ function statementsOf(buildId: string, rows: (typeof snapshots.$inferInsert)[]):
  * same flaky-shot label (`labelFlake` with no record). A hash the project no longer holds is named in
  * `missing` and its shots are not stored; the client sends those with their files. A key sent
  * twice keeps its last shot, as a PUT sent twice does.
+ *
+ * Once written, the rows are checked against the orphan sweep: a row whose image the sweep has
+ * marked for deletion is removed again and its hash named in `missing`, as for a hash not held.
+ * `hooks` are for tests only.
  */
 export async function putHeldSnapshots(
-  { db, timer }: { db: Db; timer?: PartTimer | undefined },
+  { db, timer, hooks }: { db: Db; timer?: PartTimer | undefined; hooks?: UploadHooks | undefined },
   build: Build,
   sent: HeldShot[],
 ): Promise<{ stored: number; missing: string[] }> {
@@ -118,6 +123,18 @@ export async function putHeldSnapshots(
   }
   // A finalise between the check above and a statement leaves that statement's rows unwritten.
   if (stored.length !== rows.length) throw new BuildFinalisedError();
-  await timeIf(timer, "flake", () => labelOpenFlakes(db, build.projectId, stored));
-  return { stored: stored.length, missing };
+  const marked = await timeIf(timer, "db", () =>
+    markedAfterRow(db, build.projectId, [...new Set(rows.map((r) => r.imageKey))], hooks),
+  );
+  const imageOfRow = (key: SnapshotKey) => byKey.get(snapshotKeyOf(key));
+  const refused = stored.filter((s) => marked.has(imageOfRow(s.key)?.imageKey ?? ""));
+  for (const part of chunk(
+    refused.map((s) => s.id),
+    0,
+  ))
+    await timeIf(timer, "db", () => db.delete(snapshots).where(inArray(snapshots.id, part)));
+  const kept = stored.filter((s) => !refused.includes(s));
+  const refusedHashes = refused.map((s) => imageOfRow(s.key)?.imageSha256 ?? "");
+  await timeIf(timer, "flake", () => labelOpenFlakes(db, build.projectId, kept));
+  return { stored: kept.length, missing: [...new Set([...missing, ...refusedHashes])] };
 }

@@ -207,7 +207,14 @@ default-branch build shows no date, since it may be one that stays.
 **Orphaned images** are swept on the same schedule, whatever the windows: an `images/<sha256>.png` that no
 shot names any more (as its image, baseline or main baseline) can never be read again, and it is what fills a
 self-host's disk once builds are deleted. One put less than a day ago is left alone, since an upload puts the
-image before it writes the shot, and the names are read again just before each delete.
+image before it writes the shot, and the names are read again just before each delete. An upload that names
+an image it does not put (the org already holds those bytes, or the CLI sent only the hash) cannot lose it
+to the sweep either: the sweep marks each image in the `image_deletes` table before that second read and
+clears the mark after the delete, and the upload reads the marks after it has written its shot. One with
+the bytes waits for the mark to go (at most 10 s) and puts the image again; one with only the hash is
+answered `image_unknown` and the CLI sends the PNG. A mark over an hour old (a sweep that died) is ignored.
+Each extra row costs D1 writes: the sweep inserts and deletes one `image_deletes` row per image it is about
+to delete, and an upload that reuses a stored image reads that table once (once per chunk of a batch).
 
 - **Dry run first.** The Worker's hourly cron (`triggers.crons` in `wrangler.jsonc`) runs the build sweep only
   with a window set, and both sweeps only log `retention dry run: would delete ...` and `orphaned images dry
@@ -229,8 +236,8 @@ image before it writes the shot, and the names are read again just before each d
   to `PIXELSLASH_RETENTION_MAIN_DAYS`; a window with neither stays off. `--persist-to` is the
   state directory (`.../state/v3`), by default `$PIXELSLASH_DATA_DIR/state/v3` or
   `.wrangler/state/v3`. Stop the server before `--apply`: a build uploaded while the sweep runs can
-  point at a baseline the sweep has just chosen to delete, or skip the put of an image the sweep is about to
-  delete, which no lock prevents.
+  point at a baseline the build sweep has just chosen to delete, which no lock prevents. The orphaned
+  images need no stop: an upload that reuses one the sweep is deleting is guarded, as above.
 - Deletion is permanent; read a dry-run listing before turning it on. Enabling it on a server with real
   data is the operator's decision.
 

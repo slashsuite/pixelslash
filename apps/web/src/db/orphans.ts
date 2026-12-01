@@ -3,6 +3,7 @@ import { DAY_MS } from "#/lib/retention";
 import type { SweepBlobStore } from "#/storage/blobs";
 import { chunk } from "./chunks";
 import type { Db } from "./db";
+import { clearDeleting, markDeleting } from "./image-deletes";
 import { builds, flakes, orgs, projects, snapshots } from "./schema";
 
 /**
@@ -13,12 +14,18 @@ import { builds, flakes, orgs, projects, snapshots } from "./schema";
  * (the shot and its re-captures, shown on the flaky shot's page), and keeps them the same way. The orphan
  * sweep finds the rest and, when told to, deletes them.
  *
- * Two guards against an upload in flight. An image put less than a day ago is never a candidate:
- * an upload puts the blob before it writes the row. And just before deleting, the rows are read again
- * for exactly the keys about to go. What is left is an upload that found the blob already stored
- * (`has`) and skipped the put in the moment between that second read and the delete; its shot then
- * names a missing image. Stop the server before applying by hand to rule that out (apps/web/README.md,
- * "Retention").
+ * Guards against an upload in flight. An image put less than a day ago is never a candidate: an
+ * upload puts the blob before it writes the row. Just before deleting, the rows are read again for
+ * exactly the keys about to go. That leaves an upload that names a blob it did not put (it found it
+ * stored with `has`, or sent only its hash) and writes its row after that second read. So the sweep
+ * marks each key in `image_deletes` before the second read and clears the marks after the delete,
+ * and such an upload reads the marks after it has written its row (`guardReused` in builds.ts,
+ * `putHeldSnapshots`). Each side awaits its write before its read, and D1 and SQLite apply
+ * statements in the order they arrive, so at least one side sees the other: the sweep sees the row
+ * and keeps the image, or the upload sees the mark. An upload with the bytes then waits for the mark
+ * to go (at most `SWEEP_WAIT_MS`) and puts them again; one with only the hash removes its row and
+ * is refused with `image_unknown`, and the client sends the PNG. No transaction is needed. A mark
+ * older than `DELETING_FRESH_MS` is a sweep that died before its clear, and uploads ignore it.
  */
 
 /** How long an image stays out of the sweep after it is put. */
@@ -104,26 +111,44 @@ export async function planOrphans(
   return { orphans };
 }
 
-/** Delete what `plan` lists, less any key a row has come to name since it was planned. */
+/** Seams for tests only: production passes none. */
+export type ApplyHooks = {
+  /** Runs after the rows are read again and before the delete. */
+  afterReread?: (orgId: string, keys: string[]) => Promise<void>;
+  /** The time a mark is stamped with; real time by default, since uploads compare it to theirs. */
+  now?: () => Date;
+};
+
+/**
+ * Delete what `plan` lists, less any key a row has come to name since it was planned. Per org and
+ * per chunk of keys: mark them, read the rows again, delete what is still unnamed, clear the marks.
+ */
 export async function applyOrphans(
   db: Db,
   storeFor: (orgId: string) => SweepBlobStore,
   plan: OrphanPlan,
+  hooks: ApplyHooks = {},
 ): Promise<OrphanResult> {
   const result: OrphanResult = { blobsDeleted: 0, bytesFreed: 0 };
   const byOrg = new Map<string, OrphanBlob[]>();
   for (const orphan of plan.orphans)
     byOrg.set(orphan.orgId, [...(byOrg.get(orphan.orgId) ?? []), orphan]);
-  for (const [orgId, blobs] of byOrg) {
-    const named = await stillNamed(
-      db,
-      orgId,
-      blobs.map((b) => b.key),
-    );
-    const going = blobs.filter((b) => !named.has(b.key));
-    await storeFor(orgId).deleteMany(going.map((b) => b.key));
-    result.blobsDeleted += going.length;
-    result.bytesFreed += going.reduce((sum, b) => sum + b.size, 0);
+  for (const [orgId, all] of byOrg) {
+    // The org id is bound beside the keys when the marks are cleared.
+    for (const blobs of chunk(all, 1)) {
+      const keys = blobs.map((b) => b.key);
+      await markDeleting(db, orgId, keys, hooks.now?.() ?? new Date());
+      try {
+        const named = await stillNamed(db, orgId, keys);
+        await hooks.afterReread?.(orgId, keys);
+        const going = blobs.filter((b) => !named.has(b.key));
+        await storeFor(orgId).deleteMany(going.map((b) => b.key));
+        result.blobsDeleted += going.length;
+        result.bytesFreed += going.reduce((sum, b) => sum + b.size, 0);
+      } finally {
+        await clearDeleting(db, orgId, keys);
+      }
+    }
   }
   return result;
 }

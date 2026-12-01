@@ -15,8 +15,9 @@
  * `PIXELSLASH_RETENTION_MAIN_DAYS`; a window with neither stays off, so no build goes by accident.
  * The orphaned images (no shot names them, put over a day ago) are listed every run. `--persist-to` is the Miniflare state directory (`.../state/v3`), by default
  * `$PIXELSLASH_DATA_DIR/state/v3` (the Docker self-host) or `.wrangler/state/v3` (the LAN one). Stop
- * the server first when applying: a build uploaded while the sweep runs is its own risk, see
- * apps/web/README.md, "Retention". It needs the built Worker's `wrangler.json` for the database and
+ * the server first when applying with a window set: a build uploaded while the build sweep runs can
+ * point at a baseline it has just chosen to delete (apps/web/README.md, "Retention"). The orphaned
+ * images need no stop: an upload that reuses one the sweep is deleting is guarded (`src/db/orphans.ts`). It needs the built Worker's `wrangler.json` for the database and
  * bucket names, the same as `serve.ts`.
  */
 import { join, resolve } from "node:path";
