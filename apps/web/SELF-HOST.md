@@ -1,5 +1,7 @@
 # Self-hosting PixelSlash
 
+What each way costs per month: [What it costs to run](../../docs/help/what-it-costs.md).
+
 Three ways to run the review app (`apps/web`) yourself:
 
 - **In Docker**: one image and one volume, with real GitHub sign-in and no Cloudflare account. `docker
