@@ -77,29 +77,23 @@ function RegionBox({ region }: { region: DiffRegion }) {
 /** A crop is never blown up past this, so a three-pixel change does not fill the screen. */
 const MAX_ZOOM = 6;
 
-/**
- * The height a fitted shot may take: the screen under the app header and the shot's bar, less the
- * viewer's controls row and the pane label above the image. Set on the viewer (`SnapshotViewer`).
- */
-const STAGE_HEIGHT_VAR = "--stage-h";
-
 /** The kit's `RegionFrame` draws a 1px border round the image: 2px across, 2px down. */
 const FRAME_BORDER = 2;
 
 /**
- * Fit: the largest size that fits both the pane's width and the stage's height, and never more than
- * `MAX_ZOOM` times the shot's own pixels, as Zoom is capped. Pixelated once it is drawn above 1x, so
- * a small shot blown up shows its pixels rather than a blur; a shot drawn smaller is left smooth.
+ * Fit: fit to the pane's width at one scale for the pair, `min(pane / pairWidth, MAX_ZOOM)`, where
+ * `pairWidth` is the wider of the two shots, so both sides are drawn at the same scale and the same
+ * element is the same size on either side. A tall shot is not shrunk to the screen: it scrolls with
+ * the page. Capped at `MAX_ZOOM`, as Zoom is, and pixelated once drawn above 1x, so a small shot
+ * blown up shows its pixels rather than a blur; a shot drawn smaller is left smooth.
  */
 function FitBox({
   width,
-  height,
-  fitTo,
+  pairWidth,
   children,
 }: {
   width: number;
-  height: number | null;
-  fitTo: FitTo | null;
+  pairWidth: number | null;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -114,20 +108,14 @@ function FitBox({
     observer.observe(box);
     return () => observer.disconnect();
   }, [width]);
-  // Scaled as the larger box of the pair would be, so both sides of a pair share one scale. The
-  // image keeps its aspect inside the frame's border, so the border is taken off each bound before
-  // the ratio and added back to the width.
-  const boundW = fitTo?.width ?? width;
-  const boundH = fitTo?.height ?? height;
+  // This side's share of the pair's width, so the wider side fills the pane and the narrower one is
+  // drawn at the same scale. The frame's border is taken off before the share and added back.
+  const share = width / Math.max(pairWidth ?? width, width);
   const border = `${FRAME_BORDER}px`;
   const bounds = [
-    `calc((100% - ${border}) * ${width / boundW} + ${border})`,
+    `calc((100% - ${border}) * ${share} + ${border})`,
     `${width * MAX_ZOOM + FRAME_BORDER}px`,
   ];
-  if (boundH)
-    bounds.push(
-      `calc((var(${STAGE_HEIGHT_VAR}, 100dvh) - ${border}) * ${width / boundH} + ${border})`,
-    );
   return (
     <div
       ref={ref}
@@ -141,19 +129,9 @@ function FitBox({
   );
 }
 
-/**
- * The box a pair is fitted into at Fit: the wider and the taller of the two shots. Side by side, each
- * pane is fitted as if it held that box, so a shot that grew is drawn at the same scale as the one
- * it is compared with, and the same element is the same size on either side.
- */
-export type FitTo = { width: number; height: number };
-
-/** One side's measured size, for `Viewport`; nulls when nothing measured it. */
-export function viewportSize(result: DiffResult | null, side: "main" | "branch") {
-  if (!result) return { width: null, height: null };
-  return side === "main"
-    ? { width: result.mainWidth, height: result.mainHeight }
-    : { width: result.branchWidth, height: result.branchHeight };
+/** The wider of a pair's two shots, which Fit scales both sides by; null when nothing measured it. */
+export function widestOf(result: DiffResult | null): number | null {
+  return result ? Math.max(result.mainWidth, result.branchWidth) : null;
 }
 
 /**
@@ -164,18 +142,15 @@ export function viewportSize(result: DiffResult | null, side: "main" | "branch")
  */
 export function Viewport({
   width,
-  height,
-  fitTo = null,
+  pairWidth = null,
   scale,
   crop,
   children,
 }: {
   /** The image's width in px; null when nothing measured it (a new or removed shot). */
   width: number | null;
-  /** The image's height in px, which bounds Fit by the stage's height; null when not measured. */
-  height: number | null;
-  /** The pair's box, which Fit scales by so the two sides match; null fits the shot on its own. */
-  fitTo?: FitTo | null;
+  /** The wider shot of the pair, which Fit scales by so both sides match; null fits this one alone. */
+  pairWidth?: number | null;
   scale: Scale;
   crop: Crop | null;
   children: ReactNode;
@@ -212,7 +187,7 @@ export function Viewport({
       </div>
     );
   }
-  if (width) return <FitBox {...{ width, height, fitTo, children }} />;
+  if (width) return <FitBox {...{ width, pairWidth, children }} />;
   // Nothing measured the shot: it is drawn at its own size, down to the pane's width.
   return (
     <div data-scale="fit" className="w-fit max-w-full">

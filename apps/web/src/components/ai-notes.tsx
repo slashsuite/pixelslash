@@ -71,7 +71,7 @@ function JudgeStatus({ aiError }: { aiError: string | null }) {
 }
 
 /**
- * The section under the viewer: each changed region's label and sentence; "explaining…" while the shot
+ * The section above the viewer: each changed region's label and sentence; "explaining…" while the shot
  * waits on the explain queue (ob 1875); or, for a changed shot the model did not explain (no model,
  * or the calls failed, and why), that it is reviewed as plain pixels.
  */

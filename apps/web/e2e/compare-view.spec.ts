@@ -7,16 +7,32 @@ import { fitOf, highlightToggle, regionBoxes } from "./snapshot-viewer";
 
 /**
  * The compare view of one changed shot, on a wide screen: the counters, the highlight that is on as
- * a changed shot opens and off on an unchanged one, the explanation under the viewer, the mode
+ * a changed shot opens and off on an unchanged one, the explanation above the viewer, the mode
  * picker across a theme toggle, the overlay's opacity range, and the side panel that folds away at
- * Fit, side by side, and comes back for a flag. Then Fit's size, measured: a tall shot fills the
- * stage's height and a wide one the pane's width, and the controls row stays inside its edge. How
+ * Fit, side by side, and comes back for a flag. Then Fit's size, measured: every shot fills the
+ * pane's width at one scale for its pair, up to 6x, and the controls row stays inside its edge. How
  * each part looks is the visual job's; the overlay's opacity style is `snapshot-overlay.test.tsx`'s.
  * The phone width is the page loop's (`pages.spec.ts`).
  */
 
 const MAIN = png(1300, 500);
 const BRANCH = png(1300, 500, [{ x: 100, y: 100, w: 400, h: 200, rgb: [220, 30, 30] }]);
+
+/**
+ * The explanation is on the first screen, directly above the viewer: its section is in the viewport
+ * and ends before the viewer starts.
+ */
+async function explanationAbove(page: Page) {
+  const explanation = page.getByTestId("ai-explanation");
+  await expect(explanation).toBeInViewport();
+  const before = await explanation.evaluate((section) => {
+    const viewer = document.querySelector('section[aria-label="Snapshot viewer"]');
+    if (!viewer) throw new Error("no viewer on the page");
+    // Neither holds the other, so the position is "following" alone.
+    return section.compareDocumentPosition(viewer) === Node.DOCUMENT_POSITION_FOLLOWING;
+  });
+  expect(before, "the explanation comes before the viewer").toBe(true);
+}
 
 const radioOf = (page: Page) => (name: string) => page.getByRole("radio", { name, exact: true });
 
@@ -92,9 +108,9 @@ test("review one changed shot: counters, highlight, modes, overlay, the folding 
     await expect(highlight).toHaveAttribute("aria-pressed", "true");
     await expect(highlight).toHaveText("Highlight on");
     await expect(regionBoxes(page).first()).toBeVisible();
-    // The panel is folded; the explanation sits under the viewer all the same.
+    // The panel is folded; the explanation sits above the viewer all the same.
     await expect(panel).toHaveCount(0);
-    await expect(page.getByTestId("ai-explanation")).toBeVisible();
+    await explanationAbove(page);
   });
 
   await test.step("the chosen mode stays checked, also across a theme toggle", async () => {
@@ -166,10 +182,7 @@ const SIZES = {
 const named = (side: "main" | "branch") =>
   Object.entries(SIZES).map(([name, pair]) => ({ name, png: pair[side] }));
 
-test("at Fit a shot fills the pane's width or the stage's height, whichever binds first", async ({
-  page,
-  provision,
-}) => {
+test("at Fit a pair fills the pane's width at one scale, up to 6x", async ({ page, provision }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const { token, projectId } = await provision({ org: "Fit Co", project: "fit" });
   await uploadBuild(token, { branch: "main", commitSha: SHA_MAIN }, named("main"));
@@ -178,20 +191,8 @@ test("at Fit a shot fills the pane's width or the stage's height, whichever bind
     { branch: "work", commitSha: SHA_WORK, mergeBaseSha: SHA_MAIN, ancestorShas: [SHA_MAIN] },
     named("branch"),
   );
-  // The same pixels again: every shot is carried, so its page shows the "Compared with" switch
-  // above the controls, one more row the stage must leave room for.
-  const carriedId = await uploadBuild(
-    token,
-    {
-      branch: "work",
-      commitSha: "c".repeat(40),
-      mergeBaseSha: SHA_MAIN,
-      ancestorShas: [SHA_WORK, SHA_MAIN],
-    },
-    named("branch"),
-  );
-  const shot = async (name: string, build = buildId) => {
-    await open(page, `/projects/${projectId}/builds/${build}`);
+  const shot = async (name: string) => {
+    await open(page, `/projects/${projectId}/builds/${buildId}`);
     await page
       .getByRole("link", { name: new RegExp(name, "i") })
       .first()
@@ -202,35 +203,29 @@ test("at Fit a shot fills the pane's width or the stage's height, whichever bind
     return fitOf(page, name);
   };
 
-  await test.step("a tall shot is bound by the stage's height", async () => {
+  await test.step("a tall shot fills the pane's width and scrolls, its explanation above it", async () => {
     const fit = await shot("tall");
-    expect(Math.abs(fit.height - fit.stage), JSON.stringify(fit)).toBeLessThanOrEqual(2);
-    expect(fit.width).toBeLessThanOrEqual(fit.pane + 0.5);
-    // The whole shot is on the first screen, under the controls, with no scroll.
-    expect(fit.bottom, JSON.stringify(fit)).toBeLessThanOrEqual(900);
+    expect(Math.abs(fit.width - fit.pane), JSON.stringify(fit)).toBeLessThanOrEqual(2);
+    // Not shrunk to the screen: a 400x1600 shot drawn at the pane's width runs past the fold.
+    expect(fit.drawnHeight, JSON.stringify(fit)).toBeGreaterThan(900);
+    await explanationAbove(page);
   });
 
-  await test.step("a wide shot is bound by the pane's width", async () => {
+  await test.step("a wide shot fills the pane's width, its explanation above it", async () => {
     const fit = await shot("wide");
     expect(Math.abs(fit.width - fit.pane), JSON.stringify(fit)).toBeLessThanOrEqual(2);
-    expect(fit.height).toBeLessThanOrEqual(fit.stage + 0.5);
+    await explanationAbove(page);
   });
 
-  await test.step("a pair of two heights is drawn at one scale, bound by the taller", async () => {
+  await test.step("a pair of one width and two heights is drawn at one scale", async () => {
     const branch = await shot("grown");
     const main = await fitOf(page, "grown", "main");
     const pair = JSON.stringify({ main, branch });
-    // Both are 400 px wide, so one scale draws them the same width.
-    expect(Math.abs(main.drawn - branch.drawn), pair).toBeLessThanOrEqual(0.5);
-    expect(Math.abs(branch.height - branch.stage), pair).toBeLessThanOrEqual(2);
-    expect(main.height, pair).toBeLessThan(branch.height);
-  });
-
-  await test.step("with the compare switch above the controls, the tall shot still ends on screen", async () => {
-    await shot("tall", carriedId);
-    await expect(page.getByRole("radiogroup", { name: "Compared with" })).toBeVisible();
-    const fit = await fitOf(page, "tall");
-    expect(fit.bottom, JSON.stringify(fit)).toBeLessThanOrEqual(900);
+    // Both are 400 px wide: one scale draws them the same width, each filling its pane, and keeps
+    // their heights in the shots' own 1200:1600.
+    expect(Math.abs(main.drawn - branch.drawn), pair).toBeLessThanOrEqual(2);
+    expect(Math.abs(branch.width - branch.pane), pair).toBeLessThanOrEqual(2);
+    expect(Math.abs(main.drawnHeight / branch.drawnHeight - 0.75), pair).toBeLessThanOrEqual(0.01);
   });
 
   await test.step("a small shot is blown up no more than six times, pixelated", async () => {

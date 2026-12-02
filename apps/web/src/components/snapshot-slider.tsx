@@ -8,7 +8,7 @@ import {
   useState,
 } from "react";
 import type { Crop } from "../../../../packages/engine/src/report-crop.ts";
-import { RegionBoxes, type Scale, Viewport, viewportSize } from "#/components/snapshot-frame";
+import { RegionBoxes, type Scale, Viewport } from "#/components/snapshot-frame";
 import { useHydrated } from "#/components/ui";
 import type { DiffResult } from "#/db/schema";
 import type { BaseNames } from "#/lib/viewer-bases";
@@ -259,11 +259,9 @@ export function SnapshotSlider({
   const mainW = result?.mainWidth ?? 0;
   const branchW = result?.branchWidth ?? 0;
   const frameW = Math.max(mainW, branchW);
-  // The frame is as tall as the main shot (`FrameBoxes`).
-  const frameH = viewportSize(result, "main").height;
   const share = (px: number) => (frameW ? `${(px / frameW) * 100}%` : "100%");
   return (
-    <Viewport width={frameW || null} height={frameH} scale={scale} crop={crop}>
+    <Viewport width={frameW || null} scale={scale} crop={crop}>
       <ShotLayers
         name={name}
         mainUrl={mainUrl}

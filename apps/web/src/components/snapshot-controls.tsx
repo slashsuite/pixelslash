@@ -109,7 +109,7 @@ function PanelButton({ panel }: { panel: PanelToggle }) {
       title={
         panel.locked
           ? "The panel stays open while you flag or ignore an area"
-          : "Show or hide the side panel (the summary, the explanation and the tools)"
+          : "Show or hide the side panel (the summary and the tools)"
       }
       icon="window"
       onClick={panel.onToggle}

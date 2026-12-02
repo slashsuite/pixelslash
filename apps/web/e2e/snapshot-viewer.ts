@@ -124,8 +124,7 @@ export async function walkViewModes(
 
 /**
  * One pane of shot `name` at Fit (the branch's unless `side` is "main"): the pane's width, the
- * stage's height (the viewer's `--stage-h`, read through a probe of that height), the fitted box and
- * the image's drawn width, in CSS px.
+ * fitted box and the image's drawn width and height, in CSS px.
  */
 export async function fitOf(page: Page, name: string, side: "main" | "branch" = "branch") {
   const alt = side === "main" ? `${name} on main` : `${name} on the branch`;
@@ -134,24 +133,15 @@ export async function fitOf(page: Page, name: string, side: "main" | "branch" = 
   return image.evaluate((img) => {
     const fit = img.closest<HTMLElement>('[data-scale="fit"]');
     const pane = img.closest("figure");
-    const viewer = img.closest<HTMLElement>('section[aria-label="Snapshot viewer"]');
-    if (!fit || !pane || !viewer)
-      throw new Error("the image is not in a fitted pane of the viewer");
-    const probe = document.createElement("div");
-    probe.style.height = "var(--stage-h)";
-    viewer.insertAdjacentElement("beforeend", probe);
-    const stage = probe.getBoundingClientRect().height;
-    probe.remove();
-    const { width, height, bottom } = fit.getBoundingClientRect();
-    const drawn = img.getBoundingClientRect().width;
-    const paneWidth = pane.getBoundingClientRect().width;
+    if (!fit || !pane) throw new Error("the image is not in a fitted pane of the viewer");
+    const { width, height } = fit.getBoundingClientRect();
+    const drawn = img.getBoundingClientRect();
     return {
-      pane: paneWidth,
-      stage,
+      pane: pane.getBoundingClientRect().width,
       width,
       height,
-      bottom,
-      drawn,
+      drawn: drawn.width,
+      drawnHeight: drawn.height,
       upscaled: fit.dataset["upscaled"],
     };
   });

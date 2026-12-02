@@ -178,8 +178,9 @@ function ShotCrumbs({ data }: { data: ShotPage }) {
 }
 
 /**
- * The centre column: the viewer, the model's explanation of the change right under it (on every
- * width, so a folded panel does not hide it), and the composition and accessibility findings.
+ * The centre column: the model's explanation of the change directly above the viewer (on every
+ * width, so it is on the first screen whatever the shot's height and however the panel is folded),
+ * the viewer, and the composition and accessibility findings.
  */
 function ViewerStage({
   data,
@@ -209,6 +210,7 @@ function ViewerStage({
       <DecisionError error={error} />
       <EdgeWarning result={snapshot.diffResult} />
       <CompositionFocus>
+        <AiExplanation snapshot={snapshot} />
         <RegionNotesProvider notes={snapshot.aiReview?.regions ?? []}>
           <SnapshotViewer
             snapshotId={snapshot.id}
@@ -227,7 +229,6 @@ function ViewerStage({
             panel={panel}
           />
         </RegionNotesProvider>
-        <AiExplanation snapshot={snapshot} />
         <CompositionPanel composition={snapshot.composition} />
         <A11yPanel diff={snapshot.a11yDiff} />
       </CompositionFocus>
