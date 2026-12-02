@@ -68,6 +68,67 @@ async function project(stabilise?: Record<string, unknown>) {
   return cwd;
 }
 
+/** A stub with uislash (top level), its subproject overview, and a decoy overview under another parent. */
+function subServer() {
+  const seen: string[] = [];
+  const org = { id: "o1", name: "Acme" };
+  const fetch = async (url: string) => {
+    const path = new URL(url).pathname;
+    seen.push(path);
+    if (path === "/api/v1/me")
+      return Response.json({ kind: "user", user: { id: "u1", login: "ada" } });
+    if (path === "/api/v1/projects")
+      return Response.json({
+        projects: [
+          { id: "p1", name: "uislash", org, parent_project_id: null },
+          { id: "p2", name: "overview", org, parent_project_id: "p1" },
+          { id: "p3", name: "overview", org, parent_project_id: "p9" },
+        ],
+        next_cursor: null,
+      });
+    if (path === "/api/v1/projects/p2/flakes")
+      return Response.json({ flakes: [flake("f9", "index")], next_cursor: null });
+    if (path.endsWith("/flakes")) return Response.json({ flakes: [], next_cursor: null });
+    return Response.json({ error: "not here" }, { status: 404 });
+  };
+  return { fetch, seen };
+}
+
+const SUB = ["--server", SERVER, "--project", "uislash", "--subproject", "overview"];
+
+describe("a subproject's flakes", () => {
+  test("flakes --subproject lists the subproject's flakes", async () => {
+    const [cwd, api, cap] = [await tmp(), subServer(), capture()];
+    expect(await run(["flakes", ...SUB], cap.io, { fetch: api.fetch, cwd, env })).toBe(0);
+    expect(cap.stdout).toContain("f9  index");
+    expect(api.seen).toContain("/api/v1/projects/p2/flakes");
+  });
+
+  test("flake ID --subproject reads the subproject's flake", async () => {
+    const [cwd, api, cap] = [await project(), subServer(), capture()];
+    const code = await run(["flake", "f9", ...SUB, "--runs", "2"], cap.io, {
+      fetch: api.fetch,
+      cwd,
+      env,
+    });
+    expect(cap.stderr).not.toContain("no flake f9");
+    expect(code).toBe(0);
+    expect(api.seen).toContain("/api/v1/projects/p2/flakes");
+  }, 60_000);
+
+  test("a missing subproject, and --project naming a subproject, are usage errors", async () => {
+    const cwd = await tmp();
+    const missing = capture();
+    const args = ["flakes", "--server", SERVER, "--project", "uislash", "--subproject", "card"];
+    expect(await run(args, missing.io, { fetch: subServer().fetch, cwd, env })).toBe(2);
+    expect(missing.stderr).toContain('uislash has no subproject "card"');
+    const named = capture();
+    const asProject = ["flakes", "--server", SERVER, "--project", "p2"];
+    expect(await run(asProject, named.io, { fetch: subServer().fetch, cwd, env })).toBe(2);
+    expect(named.stderr).toContain("name it with --project uislash --subproject overview");
+  });
+});
+
 const flakeArgs = (id: string, ...more: string[]) => ["flake", id, "--server", SERVER, ...more];
 
 describe("pixelslash flakes", () => {

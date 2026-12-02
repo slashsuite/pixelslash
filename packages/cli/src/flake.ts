@@ -21,7 +21,14 @@ import {
 import { RemoteError, isObj, objects, str } from "./api.ts";
 import { readFlagPairs, takeJson } from "./args.ts";
 import { askTerminal, previewEdits, printResolved, printRun } from "./flake-print.ts";
-import { REMOTE_FLAGS, connect, resolveProject, type Remote, type RemoteDeps } from "./remote.ts";
+import {
+  REMOTE_FLAGS,
+  connect,
+  resolveProject,
+  resolveSubproject,
+  type Remote,
+  type RemoteDeps,
+} from "./remote.ts";
 import type { Io } from "./run.ts";
 import { type Watch, watched } from "./watch.ts";
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
@@ -35,7 +42,8 @@ import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 /** A shot that still renders differently from itself. 1 is new violations, 3 to 5 are remote. */
 export const UNSTABLE_EXIT = 6;
 
-const REMOTE = "[--server URL] [--token-path PATH] [--project ID|NAME] [--config FILE]";
+const REMOTE =
+  "[--server URL] [--token-path PATH] [--project ID|NAME] [--subproject NAME] [--config FILE]";
 export const FLAKES_USAGE = `pixelslash flakes ${REMOTE} [--json]\nThe open flakes.`;
 export const FLAKE_USAGE = `pixelslash flake ID [--runs N] [--out DIR] [--write | --suggest] [--resolve [--note TEXT]] [--json] ${REMOTE}\nCaptures the flake's shot --runs times (default 5) through the config, against a baseUrl that is already up, and diffs each run with the first. Exit 0 stable, ${UNSTABLE_EXIT} unstable.\n--write offers the suggested config changes and writes the one you pick (JSON configs only). --suggest shows exactly what each would set and writes nothing. --resolve marks the flake resolved on the server when this run is stable. --json prints the run (or with --suggest, the changes) as JSON, as the MCP tools return it.`;
 
@@ -49,8 +57,10 @@ export type FlakeDeps = RemoteDeps & {
 
 type Flake = Record<string, unknown>;
 
-async function flakesOf(remote: Remote, project: string | undefined) {
-  const p = await resolveProject(remote, project);
+/** The flakes of `--project`, or of its `--subproject` when one is named (flag only, like `builds`). */
+async function flakesOf(remote: Remote, project: string | undefined, subproject?: string) {
+  const top = await resolveProject(remote, project);
+  const p = subproject === undefined ? top : await resolveSubproject(remote, top, subproject);
   const reply = await remote.client.get(`/api/v1/projects/${encodeURIComponent(p.id)}/flakes`);
   return { project: p, reply, flakes: objects(reply.body.flakes) };
 }
@@ -62,9 +72,9 @@ function key(f: Flake): string {
 /** `pixelslash flakes`: the project's open flaky shots. `--json` is the reply as sent. */
 export async function runFlakes(argv: string[], io: Io, deps: RemoteDeps = {}): Promise<number> {
   const { json, rest } = takeJson(argv);
-  const flags = readFlagPairs(rest, [...REMOTE_FLAGS, "project"]);
+  const flags = readFlagPairs(rest, [...REMOTE_FLAGS, "project", "subproject"]);
   const remote = await connect(flags, deps);
-  const { project, reply, flakes } = await flakesOf(remote, flags.project);
+  const { project, reply, flakes } = await flakesOf(remote, flags.project, flags.subproject);
   if (json) {
     io.stdout.write(`${reply.text}\n`);
     return 0;
@@ -202,7 +212,7 @@ function flakeArgs(argv: string[]) {
 }
 
 const SWITCHES = new Set(["--write", "--resolve", "--suggest"]);
-const FLAKE_FLAGS = [...REMOTE_FLAGS, "project", "runs", "out", "note"] as const;
+const FLAKE_FLAGS = [...REMOTE_FLAGS, "project", "subproject", "runs", "out", "note"] as const;
 export type FlakeFlags = Partial<Record<(typeof FLAKE_FLAGS)[number], string>>;
 
 /** `--note` goes with `--resolve`, and is at most 200 characters. */
@@ -240,7 +250,7 @@ export async function reproduceFlake(
   const configPath = findConfig(flags.config, cwd);
   const config = await loadConfig(configPath);
   const remote = await connect(flags, { ...deps, cwd });
-  const { project, flakes } = await flakesOf(remote, flags.project);
+  const { project, flakes } = await flakesOf(remote, flags.project, flags.subproject);
   const flake = flakes.find((f) => f.id === id);
   if (!flake) throw new RemoteError(`no flake ${id} in ${project.name}`);
   deps.started?.(
