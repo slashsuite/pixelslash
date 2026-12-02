@@ -1,8 +1,8 @@
-import { type PointerEvent, type ReactNode, useRef, useState } from "react";
+import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { OutlineRegion } from "@slashsuite/ui-react";
 import type { Crop } from "../../../../packages/engine/src/report-crop.ts";
 import { useRegionNote } from "#/components/ai-notes";
-import type { DiffRegion, IgnoreRect } from "#/db/schema";
+import type { DiffRegion, DiffResult, IgnoreRect } from "#/db/schema";
 import { keyed } from "#/lib/keyed";
 
 /** How big a shot is drawn: fitted to its pane, at its own pixels, or cropped to the change. */
@@ -77,6 +77,63 @@ function RegionBox({ region }: { region: DiffRegion }) {
 /** A crop is never blown up past this, so a three-pixel change does not fill the screen. */
 const MAX_ZOOM = 6;
 
+/** The kit's `RegionFrame` draws a 1px border round the image: 2px across, 2px down. */
+const FRAME_BORDER = 2;
+
+/**
+ * Fit: fit to the pane's width at one scale for the pair, `min(pane / pairWidth, MAX_ZOOM)`, where
+ * `pairWidth` is the wider of the two shots, so both sides are drawn at the same scale and the same
+ * element is the same size on either side. A tall shot is not shrunk to the screen: it scrolls with
+ * the page. Capped at `MAX_ZOOM`, as Zoom is, and pixelated once drawn above 1x, so a small shot
+ * blown up shows its pixels rather than a blur; a shot drawn smaller is left smooth.
+ */
+function FitBox({
+  width,
+  pairWidth,
+  children,
+}: {
+  width: number;
+  pairWidth: number | null;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [upscaled, setUpscaled] = useState(false);
+  useEffect(() => {
+    const box = ref.current;
+    if (!box || typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      // The box holds the frame's border as well as the image.
+      if (entry) setUpscaled(entry.contentRect.width > width + FRAME_BORDER + 0.5);
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [width]);
+  // This side's share of the pair's width, so the wider side fills the pane and the narrower one is
+  // drawn at the same scale. The frame's border is taken off before the share and added back.
+  const share = width / Math.max(pairWidth ?? width, width);
+  const border = `${FRAME_BORDER}px`;
+  const bounds = [
+    `calc((100% - ${border}) * ${share} + ${border})`,
+    `${width * MAX_ZOOM + FRAME_BORDER}px`,
+  ];
+  return (
+    <div
+      ref={ref}
+      data-scale="fit"
+      data-upscaled={upscaled}
+      className={upscaled ? "[&_img]:[image-rendering:pixelated]" : undefined}
+      style={{ width: `min(${bounds.join(", ")})` }}
+    >
+      {children}
+    </div>
+  );
+}
+
+/** The wider of a pair's two shots, which Fit scales both sides by; null when nothing measured it. */
+export function widestOf(result: DiffResult | null): number | null {
+  return result ? Math.max(result.mainWidth, result.branchWidth) : null;
+}
+
 /**
  * A window onto something laid out at 100% width with the aspect of a `width` px wide image.
  * `zoom` shows only `crop`, by sizing and offsetting the content like the whole image inside a
@@ -85,12 +142,15 @@ const MAX_ZOOM = 6;
  */
 export function Viewport({
   width,
+  pairWidth = null,
   scale,
   crop,
   children,
 }: {
   /** The image's width in px; null when nothing measured it (a new or removed shot). */
   width: number | null;
+  /** The wider shot of the pair, which Fit scales by so both sides match; null fits this one alone. */
+  pairWidth?: number | null;
   scale: Scale;
   crop: Crop | null;
   children: ReactNode;
@@ -127,13 +187,10 @@ export function Viewport({
       </div>
     );
   }
-  // A shot is fitted down to its pane, never stretched past its own pixels.
+  if (width) return <FitBox {...{ width, pairWidth, children }} />;
+  // Nothing measured the shot: it is drawn at its own size, down to the pane's width.
   return (
-    <div
-      data-scale="fit"
-      className="max-w-full"
-      style={width ? { width: `${width}px` } : { width: "fit-content" }}
-    >
+    <div data-scale="fit" className="w-fit max-w-full">
       {children}
     </div>
   );

@@ -66,15 +66,11 @@ test("the compare view of the changed checkout shot", async ({ page, provision }
   // No hover or focus ring left on it in the shot.
   await page.mouse.move(0, 0);
   await panel.blur();
-  // Highlight on, so the measured region is drawn on the shot.
-  const highlight = highlightToggle(page);
-  await highlight.click();
-  await expect(highlight).toHaveAttribute("aria-pressed", "true");
+  // The page opens with the measured region drawn on the shot.
+  await expect(highlightToggle(page)).toHaveAttribute("aria-pressed", "true");
   await expect(
     page.getByRole("img", { name: "Measured regions", exact: true }).first(),
   ).toBeVisible();
-  await page.mouse.move(0, 0);
-  await highlight.blur();
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   // Both panes' pictures drawn, not just their frames.
   const images = page.getByRole("main").getByRole("img", { name: /^cart / });

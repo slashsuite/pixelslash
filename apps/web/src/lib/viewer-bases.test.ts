@@ -23,7 +23,6 @@ const shape = (bases: Bases) => ({
   note: bases.note,
   images: bases.options.map((o) => o.mainUrl),
   summaries: bases.options.map((o) => o.summary),
-  boxesByDefault: bases.options.map((o) => o.boxesByDefault),
 });
 
 const DIFFERS = "400 changed px (8.0%) in 2 regions";
@@ -44,7 +43,6 @@ describe("the bases a shot's viewer offers", () => {
         note: null,
         images: [MAIN],
         summaries: [null],
-        boxesByDefault: [false],
       },
     ],
     [
@@ -56,7 +54,6 @@ describe("the bases a shot's viewer offers", () => {
         note: null,
         images: [null],
         summaries: [null],
-        boxesByDefault: [false],
       },
     ],
     [
@@ -68,7 +65,6 @@ describe("the bases a shot's viewer offers", () => {
         note: null,
         images: [MAIN, PREVIOUS],
         summaries: [DIFFERS, SAME_BYTES],
-        boxesByDefault: [true, false],
       },
     ],
     [
@@ -80,7 +76,6 @@ describe("the bases a shot's viewer offers", () => {
         note: null,
         images: [MAIN, PREVIOUS],
         summaries: [DIFFERS, "10 changed px (0.2%) in 0 regions"],
-        boxesByDefault: [false, false],
       },
     ],
     [
@@ -92,7 +87,6 @@ describe("the bases a shot's viewer offers", () => {
         note: "This shot was not measured against main.",
         images: [PREVIOUS],
         summaries: [SAME_BYTES],
-        boxesByDefault: [false],
       },
     ],
     [
@@ -104,7 +98,6 @@ describe("the bases a shot's viewer offers", () => {
         note: "Identical to main's baseline.",
         images: [PREVIOUS],
         summaries: [SAME_BYTES],
-        boxesByDefault: [false],
       },
     ],
     [
@@ -119,7 +112,6 @@ describe("the bases a shot's viewer offers", () => {
         note: null,
         images: [null, PREVIOUS],
         summaries: ["New against main: main has no such shot.", SAME_BYTES],
-        boxesByDefault: [true, false],
       },
     ],
   ])("a shot %s", (_, given, expected) => {

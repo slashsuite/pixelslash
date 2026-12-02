@@ -4,7 +4,7 @@ import { type Crop, changeCrop } from "../../../../packages/engine/src/report-cr
 import type { Composition } from "#/components/composition";
 import { BaseSwitch } from "#/components/snapshot-base";
 import { type Mode, type PanelToggle, ViewerControls } from "#/components/snapshot-controls";
-import type { Scale } from "#/components/snapshot-frame";
+import { type Scale, widestOf } from "#/components/snapshot-frame";
 import { type Marking, Pane } from "#/components/snapshot-pane";
 import { OverlayControls, SnapshotOverlay, useOverlay } from "#/components/snapshot-overlay";
 import { SliderControls, SnapshotSlider, useSlider } from "#/components/snapshot-slider";
@@ -39,7 +39,7 @@ type Shots = {
   names?: BaseNames;
 };
 
-/** Main (or the earlier build) and Branch next to each other, each at its own measured size. */
+/** Main (or the earlier build) and Branch next to each other, at one scale for the pair. */
 function SideBySide({
   name,
   names = MAIN_NAMES,
@@ -59,6 +59,7 @@ function SideBySide({
   Marking & { showFindings: boolean; highlight: boolean; scale: Scale; crop: Crop | null }) {
   const marking = { marks, onDraw, ignored };
   const regions = result && highlight ? result.regions : null;
+  const widest = widestOf(result);
   return (
     <CardGrid columns={2}>
       <Pane
@@ -68,6 +69,7 @@ function SideBySide({
         alt={`${name} ${names.alt}`}
         empty="No baseline to compare with."
         boxes={regions}
+        pairWidth={widest}
         scale={scale}
         crop={crop}
         {...marking}
@@ -79,6 +81,7 @@ function SideBySide({
         alt={`${name} on the branch`}
         empty={removed ? "The branch no longer has this shot." : "This shot has no branch image."}
         boxes={regions}
+        pairWidth={widest}
         scale={scale}
         crop={crop}
         composition={showFindings ? composition : null}
@@ -137,20 +140,19 @@ function pairOf(
   bases: Bases | null,
   picked: ViewState["base"],
   snapshotId: string,
-): { base: Base | null; shots: Shots & { names: BaseNames }; boxesByDefault: boolean } {
+): { base: Base | null; shots: Shots & { names: BaseNames } } {
   const base = bases
     ? chosenBase(bases, picked?.snapshotId === snapshotId ? picked.id : null)
     : null;
-  if (!base)
-    return { base, shots: { ...given, names: given.names ?? MAIN_NAMES }, boxesByDefault: false };
-  const { names, mainUrl, diffUrl, result, boxesByDefault } = base;
-  return { base, shots: { ...given, names, mainUrl, diffUrl, result }, boxesByDefault };
+  if (!base) return { base, shots: { ...given, names: given.names ?? MAIN_NAMES } };
+  const { names, mainUrl, diffUrl, result } = base;
+  return { base, shots: { ...given, names, mainUrl, diffUrl, result } };
 }
 
 /**
  * Whether the boxes are drawn: the reviewer's ask, else the pair's default. The ask belongs to the
- * shot it was made on, as the base does: an off on one carried shot must not close the boxes the next
- * one opens with.
+ * shot it was made on, as the base does: an off on one shot must not close the boxes the next one
+ * opens with.
  */
 function useHighlight(snapshotId: string, byDefault: boolean) {
   const [asked, setAsked] = useState<{ snapshotId: string; on: boolean } | null>(null);
@@ -209,13 +211,17 @@ export function SnapshotViewer({
     /** What the shot can be compared with; null reads as main's baseline, the only pair. */
     bases: Bases | null;
   }) {
-  const { base, shots, boxesByDefault } = pairOf(given, bases, view.base, snapshotId);
+  const { base, shots } = pairOf(given, bases, view.base, snapshotId);
   // An area is drawn on Main or Branch as they stand; overlay and slider move the images around.
   const mode = onDraw ? "side" : view.mode;
   const { scale } = view;
-  // Off on load: the shot is read as it is first, and the boxes are asked for. Opening on main to
-  // decide a carried change is the exception: the change is what is being decided.
-  const [highlight, setHighlight] = useHighlight(snapshotId, boxesByDefault);
+  // On at load when the pair on screen has measured regions: the change is what the page is opened
+  // to decide, so it is marked without a click. A pair with none (an unchanged shot, identical bytes)
+  // opens plain. Switching the base re-reads the default; an off the reviewer chose stays off.
+  const [highlight, setHighlight] = useHighlight(
+    snapshotId,
+    (shots.result?.regions.length ?? 0) > 0,
+  );
   const [showFindings, setShowFindings] = useState(true);
   const slider = useSlider();
   const overlay = useOverlay();

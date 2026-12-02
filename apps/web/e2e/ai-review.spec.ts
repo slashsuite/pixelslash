@@ -1,7 +1,7 @@
 import { expect, open, test } from "./fixtures";
 import { CHANGED, SHA_MAIN, SHA_WORK, WHITE, explained, uploadBuild } from "./api-upload";
 import { STUB } from "./ports";
-import { highlightToggle, showPanel } from "./snapshot-viewer";
+import { highlightToggle } from "./snapshot-viewer";
 
 /**
  * A project's own model (ob 1473), set on the settings page and answered by the e2e stub, which
@@ -64,13 +64,13 @@ test("an opted-in project's model auto-passes a noise-only shot and says why", a
 
   await test.step("the shot's page shows the label and the model's sentence", async () => {
     await filtered.getByTestId("snapshot-row").getByRole("link").click();
-    await showPanel(page);
+    // Under the viewer, with the panel folded: no click to read it.
     const notes = page.getByTestId("ai-explanation");
     await expect(notes.getByTestId("ai-auto-passed")).toBeVisible();
     await expect(notes.getByTestId("ai-label")).toHaveText("noise");
     await expect(notes).toContainText("Text edges moved by a sub-pixel.");
-    // Every pane that draws the region's box carries its label (the highlight is off when a shot opens).
-    await highlightToggle(page).click();
+    // Every pane that draws the region's box carries its label, drawn as the changed shot opens.
+    await expect(highlightToggle(page)).toHaveText("Highlight on");
     // oxlint-disable-next-line playwright/no-raw-locators -- a region's box is an SVG rect inside the regions img: no role, name or text, and its label lives only in data-ai-label; no DOM test renders it
     await expect(page.locator('rect[data-ai-label="noise"]').first()).toBeAttached();
   });

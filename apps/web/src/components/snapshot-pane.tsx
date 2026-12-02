@@ -102,6 +102,7 @@ export function Pane({
   width,
   height,
   boxes,
+  pairWidth,
   scale,
   crop,
   marks,
@@ -117,6 +118,8 @@ export function Pane({
   width: number | null;
   height: number | null;
   boxes: DiffResult["regions"] | null;
+  /** The wider shot of the pair, so at Fit this pane is drawn at the other's scale; null on its own. */
+  pairWidth: number | null;
   scale: Scale;
   crop: Crop | null;
   composition?: Composition | null | undefined;
@@ -140,7 +143,7 @@ export function Pane({
         )}
       </figcaption>
       {url ? (
-        <Viewport width={width} scale={scale} crop={crop}>
+        <Viewport width={width} pairWidth={pairWidth} scale={scale} crop={crop}>
           <ShotImage url={url} alt={alt}>
             {(natural) => (
               <>

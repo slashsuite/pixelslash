@@ -23,7 +23,10 @@ export async function showPanel(page: Page) {
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
 }
 
-/** The highlight toggle: it is off when a shot opens, and its label says which it is. */
+/**
+ * The highlight toggle: on when a shot opens on a pair with measured regions, off on one with none,
+ * and its label says which it is.
+ */
 export const highlightToggle = (page: Page) =>
   page.getByRole("button", { name: /^Highlight (on|off)$/ });
 
@@ -31,7 +34,8 @@ export const highlightToggle = (page: Page) =>
  * The measured regions drawn over a pane: an `img` named "Measured regions", there only while the
  * highlight is on. `exact`, because the overlay's picture is named "<shot> with measured regions".
  */
-const boxes = (page: Page) => page.getByRole("img", { name: "Measured regions", exact: true });
+export const regionBoxes = (page: Page) =>
+  page.getByRole("img", { name: "Measured regions", exact: true });
 
 /**
  * The pane framed on the change. Zoom changes only the framing, and `data-scale` on the viewport is
@@ -43,8 +47,8 @@ const zoomed = (page: Page) =>
 
 /**
  * On the first changed shot at 1440×900: the decision stays on screen in every view mode, the
- * highlight (off on load) and zoom act on the stored regions, and `?` lists the keys. Leaves the page
- * at Fit, highlight on, side by side, the side panel open.
+ * highlight (on at load) and zoom act on the stored regions, an off stays off across a mode and a
+ * scale, and `?` lists the keys. Leaves the page at Fit, highlight on, side by side, the side panel open.
  */
 export async function checkSnapshotViewer(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -61,16 +65,22 @@ export async function checkSnapshotViewer(page: Page) {
     return true;
   });
 
-  // The highlight is one switch for every mode.
-  await expect(highlightToggle(page)).toHaveAttribute("aria-pressed", "false");
-  await expect(boxes(page)).toHaveCount(0);
-  await highlightToggle(page).click();
+  // The highlight is one switch for every mode, on as the changed shot opens.
+  await expect(highlightToggle(page)).toHaveAttribute("aria-pressed", "true");
   await expect(highlightToggle(page)).toHaveText("Highlight on");
-  await expect(boxes(page).first()).toBeVisible();
+  await expect(regionBoxes(page).first()).toBeVisible();
   await highlightToggle(page).click();
-  await expect(boxes(page)).toHaveCount(0);
+  await expect(highlightToggle(page)).toHaveText("Highlight off");
+  await expect(regionBoxes(page)).toHaveCount(0);
+  // An off is the reviewer's, so another mode or scale keeps it: read in each, not only on return.
+  await inOrder(["Overlay", "1:1", "Side by side", "Fit"], async (name) => {
+    await page.getByRole("radio", { name, exact: true }).click();
+    await expect(highlightToggle(page), `off at ${name}`).toHaveAttribute("aria-pressed", "false");
+    await expect(regionBoxes(page)).toHaveCount(0);
+    return true;
+  });
   await highlightToggle(page).click();
-  await expect(boxes(page).first()).toBeVisible();
+  await expect(regionBoxes(page).first()).toBeVisible();
 
   await page.getByRole("radio", { name: "Zoom to change" }).click();
   await expect(zoomed(page).first()).toBeVisible();
@@ -94,23 +104,45 @@ export async function checkSnapshotViewer(page: Page) {
 }
 
 /**
- * Overlay then slider on the changed shot, each captured: the boxes come from the stored regions
- * once the highlight is on, the divider takes a value, and the highlight is put back to off.
+ * Overlay then slider on the changed shot, each captured: the boxes come from the stored regions,
+ * drawn as the shot opens, and the divider takes a value.
  */
 export async function walkViewModes(
   page: Page,
   capture: (page: Page, name: string) => Promise<void>,
 ) {
   await page.getByRole("radio", { name: "Overlay" }).click();
-  await highlightToggle(page).click();
-  await expect(boxes(page).first()).toBeVisible();
+  await expect(highlightToggle(page)).toHaveText("Highlight on");
+  await expect(regionBoxes(page).first()).toBeVisible();
   await capture(page, "04-snapshot-overlay");
 
   await page.getByRole("radio", { name: "Slider" }).click();
   await page.getByLabel("Compare position").fill("70");
   await expect(page.getByLabel("Compare position")).toHaveValue("70");
   await capture(page, "05-snapshot-slider");
-  // The viewer check starts from a shot as it opens, highlight off.
-  await highlightToggle(page).click();
-  await expect(highlightToggle(page)).toHaveText("Highlight off");
+}
+
+/**
+ * One pane of shot `name` at Fit (the branch's unless `side` is "main"): the pane's width, the
+ * fitted box and the image's drawn width and height, in CSS px.
+ */
+export async function fitOf(page: Page, name: string, side: "main" | "branch" = "branch") {
+  const alt = side === "main" ? `${name} on main` : `${name} on the branch`;
+  const image = page.getByRole("img", { name: alt, exact: true });
+  await expect(image).toBeVisible();
+  return image.evaluate((img) => {
+    const fit = img.closest<HTMLElement>('[data-scale="fit"]');
+    const pane = img.closest("figure");
+    if (!fit || !pane) throw new Error("the image is not in a fitted pane of the viewer");
+    const { width, height } = fit.getBoundingClientRect();
+    const drawn = img.getBoundingClientRect();
+    return {
+      pane: pane.getBoundingClientRect().width,
+      width,
+      height,
+      drawn: drawn.width,
+      drawnHeight: drawn.height,
+      upscaled: fit.dataset["upscaled"],
+    };
+  });
 }

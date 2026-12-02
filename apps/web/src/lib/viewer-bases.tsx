@@ -28,8 +28,6 @@ export type Base = {
   mainUrl: string | null;
   diffUrl: string | null;
   result: DiffResult | null;
-  /** The reviewer opened on main to decide a carried change, so the boxes are there without asking. */
-  boxesByDefault: boolean;
   /** What was measured, in a line; null when nothing was. */
   summary: string | null;
 };
@@ -108,7 +106,6 @@ export function basesOf(input: BasesInput, format: Format, link?: BuildLink): Ba
     mainUrl: images.main,
     diffUrl: images.diff,
     result: snapshot.diffResult,
-    boxesByDefault: false,
     summary: null,
   };
   // Main's own baseline (or no baseline at all): the pane says what it always said.
@@ -141,7 +138,6 @@ export function basesOf(input: BasesInput, format: Format, link?: BuildLink): Ba
     // No diff image is stored against main; the boxes are drawn from the stored result.
     diffUrl: null,
     result: snapshot.mainDiffResult,
-    boxesByDefault: carried,
     summary: summaryOf(snapshot.mainDiffResult, status, format),
   };
   return { options: [main, earlier], initial: carried ? "main" : "build", note: null };

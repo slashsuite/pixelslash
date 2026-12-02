@@ -13,7 +13,6 @@ import { hrefTo } from "#/lib/href";
 import type { ReactNode } from "react";
 import { IDENTICAL_NOTE } from "../../../../packages/engine/src/identical-note.ts";
 import { WEB_SERVER_PLATFORM } from "../../../../packages/engine/src/native.ts";
-import { AiExplanation } from "#/components/ai-notes";
 import { MetricsPanel } from "#/components/metrics-panel";
 import { Options } from "#/components/diff-options-list";
 import { Provenance } from "#/components/provenance";
@@ -269,7 +268,6 @@ export function SidePanel({
       {!reviewable && (
         <Text tone="muted">This build is {status}; a new build is needed to review it.</Text>
       )}
-      <AiExplanation snapshot={snapshot} />
       <Summary snapshot={snapshot} />
       <Carried projectId={projectId} snapshot={snapshot} />
       <ApprovedEarlier projectId={projectId} snapshot={snapshot} />
