@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
-import { expect, open, test } from "./fixtures";
+import { type Provision, expect, open, test } from "./fixtures";
 import { SHA_MAIN, SHA_WORK, uploadBuild } from "./api-upload";
 import { openRunCard } from "./build-workspace";
 import { png } from "./png";
@@ -53,6 +53,127 @@ test("the changed shots come first, and the run's diagnostics are folded until o
     await expect(page.getByTestId("build-timings")).toBeHidden();
     await openRunCard(page);
     await expect(run).toHaveAttribute("aria-expanded", "true");
+  });
+});
+
+/**
+ * The cards of a build whose changed shots share their theme and viewport: those chips are said once
+ * above the grid and on no card, a card's own chips stay on it, and the cards of a row are one
+ * height even when one holds more chips than its neighbour. On a phone the review count keeps one
+ * line over a bar of real width, and every tab, the last too, can be reached and opened.
+ */
+const CHIPPED = [
+  { name: "chips-plain", viewport: "1280x720" },
+  // Four globals: four more chips, so this card is taller than its neighbour unless the row stretches it.
+  {
+    name: "chips-many@locale=en-gb@density=compact@direction=right-to-left@motion=reduced",
+    viewport: "1280x720",
+  },
+];
+const STRIP = png(400, 200);
+const STRIP_CHANGED = png(400, 200, [{ x: 40, y: 40, w: 60, h: 20, rgb: [220, 30, 30] }]);
+
+async function chippedBuild(provision: Provision) {
+  const { token, projectId } = await provision({ org: "Chip Co", project: "chips" });
+  await uploadBuild(
+    token,
+    { branch: "main", commitSha: SHA_MAIN },
+    CHIPPED.map(({ name, viewport }) => ({ name, viewport, png: STRIP })),
+  );
+  const buildId = await uploadBuild(
+    token,
+    { branch: "work", commitSha: SHA_WORK, mergeBaseSha: SHA_MAIN, ancestorShas: [SHA_MAIN] },
+    CHIPPED.map(({ name, viewport }) => ({ name, viewport, png: STRIP_CHANGED })),
+  );
+  return `/projects/${projectId}/builds/${buildId}`;
+}
+
+test("chips every card shares are said once, above the cards and on none of them", async ({
+  page,
+  provision,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, await chippedBuild(provision));
+  const cards = page.getByTestId("group-changed").getByTestId("snapshot-row");
+  await expect(cards).toHaveCount(2);
+
+  const shared = page.getByTestId("shared-chips");
+  await expect(shared).toHaveCount(1);
+  await expect(shared).toContainText("Every shot:");
+  await expect(shared).toContainText("Light");
+  await expect(shared).toContainText("Desktop 1280x720");
+  await expect(cards.getByText("Desktop 1280x720", { exact: true })).toHaveCount(0);
+  await expect(cards.getByText("Light", { exact: true })).toHaveCount(0);
+  // A card's own chips stay on it.
+  await expect(cards.getByText("Density: Compact", { exact: true })).toHaveCount(1);
+});
+
+test("the cards of a row are one height, whatever each holds", async ({ page, provision }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, await chippedBuild(provision));
+  const cards = page.getByTestId("group-changed").getByTestId("snapshot-row");
+  await expect(cards).toHaveCount(2);
+
+  // The link a card stretches over itself has the card's box, wherever the test id sits.
+  const boxes = await Promise.all(
+    (await cards.all()).map((card) =>
+      card
+        .getByRole("link")
+        .first()
+        .evaluate((link) => {
+          const { y, height } = link.getBoundingClientRect();
+          return { y, height };
+        }),
+    ),
+  );
+  const [one, two] = boxes;
+  expect(one?.y, "the two cards share a row").toBeCloseTo(two?.y ?? -1, 0);
+  expect(one?.height, "the cards of a row are one height").toBeCloseTo(two?.height ?? -1, 0);
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("the review count keeps one line over a bar of real width", async ({ page, provision }) => {
+    await open(page, await chippedBuild(provision));
+    const progress = page.getByTestId("review-progress");
+    const count = progress.getByText("0 of 2 reviewed");
+    await expect(count).toBeVisible();
+    // One line box per line the text runs over.
+    const lines = await count.evaluate((text) => {
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+    });
+    expect(lines, "the count is one line").toBe(1);
+    const bar = await progress
+      .getByRole("progressbar")
+      .evaluate((meter) => meter.getBoundingClientRect().width);
+    expect(bar, "the bar is at least a third of the 390 px row").toBeGreaterThanOrEqual(390 / 3);
+  });
+
+  test("every tab, the last too, can be scrolled to and opened", async ({ page, provision }) => {
+    await open(page, await chippedBuild(provision));
+    const last = page.getByTestId("tab-unchanged");
+    // By pointer: the row scrolls the last tab into view and it opens.
+    await last.click();
+    await expect(last).toHaveAttribute("aria-current", "page");
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("tab-empty")).toContainText("Nothing in Unchanged");
+    // By keyboard: back to the first, then along the row to the last. The tabs are links, so Tab
+    // moves between them (the kit gives a row of links no arrow keys).
+    const first = page.getByTestId("tab-changed");
+    await first.click();
+    await expect(first).toHaveAttribute("aria-current", "page");
+    await first.focus();
+    await inOrder([1, 2, 3, 4], async () => {
+      await page.keyboard.press("Tab");
+      return true;
+    });
+    await expect(last).toBeFocused();
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Enter");
+    await expect(last).toHaveAttribute("aria-current", "page");
   });
 });
 

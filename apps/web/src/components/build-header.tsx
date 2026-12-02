@@ -3,7 +3,6 @@ import {
   Button,
   Card,
   Cluster,
-  ClusterGrow,
   Code,
   MetaList,
   ProgressBar,
@@ -105,7 +104,7 @@ function ReviewActions({
   onAccept: () => Promise<void>;
 }) {
   return (
-    <Cluster gap="xs">
+    <Cluster gap="xs" justify="end">
       {next ? (
         <Button
           size="sm"
@@ -195,10 +194,9 @@ export function BuildHeader({
             to be compared with and need no review. Later builds are compared against it.
           </Text>
         ) : (
-          <Cluster gap="sm" align="end">
-            <ClusterGrow>
-              <Progress reviewed={changed.length - toReview} total={changed.length} />
-            </ClusterGrow>
+          // Stacked at every width: beside the actions on a phone the count wrapped over a stub of a bar.
+          <Stack gap="sm">
+            <Progress reviewed={changed.length - toReview} total={changed.length} />
             <ReviewActions
               projectId={projectId}
               buildId={build.id}
@@ -207,7 +205,7 @@ export function BuildHeader({
               reviewable={reviewable}
               onAccept={onAccept}
             />
-          </Cluster>
+          </Stack>
         )}
         {children}
       </Stack>

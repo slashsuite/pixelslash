@@ -64,6 +64,23 @@ export function shownChips(shot: { theme: string; viewport: string }, label: Sho
 }
 
 /**
+ * The chips every shot in `shots` shows (by `shownChips`), in the order the first one shows them, so
+ * a page can say them once above its cards rather than on each. Empty for fewer than two shots: one
+ * card's chips are its own, not something it shares.
+ */
+export function sharedChips(
+  shots: { name: string; theme: string; viewport: string }[],
+  label: (name: string) => ShotLabel,
+): string[] {
+  const [first, ...rest] = shots;
+  if (!first || rest.length === 0) return [];
+  const others = rest.map((shot) => new Set(shownChips(shot, label(shot.name))));
+  return shownChips(first, label(first.name)).filter((chip) =>
+    others.every((chips) => chips.has(chip)),
+  );
+}
+
+/**
  * Only what the name says: its `@theme=` global as the theme, then the other globals as
  * `Key: Value`. The shot page shows the capture's colour scheme apart, as what it is.
  */
