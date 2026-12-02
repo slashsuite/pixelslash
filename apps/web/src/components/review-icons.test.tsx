@@ -7,7 +7,7 @@ import { render, screen } from "#/test/render";
 import { BuildHeader } from "./build-header";
 import { ViewerControls } from "./snapshot-controls";
 import type { Composition } from "./composition";
-import { Actions } from "./snapshot-panels";
+import { Actions } from "./snapshot-bar-actions";
 import { StatusBadge } from "./ui";
 
 /**
