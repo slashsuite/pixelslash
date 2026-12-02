@@ -3,7 +3,7 @@ import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { expect, expectHydrated, open, test } from "./fixtures";
 import { SHA_MAIN, SHA_WORK, uploadBuild } from "./api-upload";
 import { png } from "./png";
-import { fitOf, highlightToggle, regionBoxes } from "./snapshot-viewer";
+import { fitOf, highlightToggle, layoutOf, regionBoxes } from "./snapshot-viewer";
 
 /**
  * The compare view of one changed shot, on a wide screen: the counters, the highlight that is on as
@@ -232,6 +232,62 @@ test("at Fit a pair fills the pane's width at one scale, up to 6x", async ({ pag
     const fit = await shot("tiny");
     expect(Math.abs(fit.drawn - 60 * 6), JSON.stringify(fit)).toBeLessThanOrEqual(0.5);
     expect(fit.upscaled).toBe("true");
+  });
+});
+
+test("at Fit a short wide pair stacks and fills the screen, light and dark", async ({
+  page,
+  provision,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { token, projectId } = await provision({ org: "Short Co", project: "short" });
+  // A short wide strip, as a changed toolbar or banner is, and a tall page beside it.
+  const pairs = { banner: changedPair(604, 62), tall: changedPair(400, 1600) };
+  const side = (s: "main" | "branch") =>
+    Object.entries(pairs).map(([name, pair]) => ({ name, png: pair[s] }));
+  await uploadBuild(token, { branch: "main", commitSha: SHA_MAIN }, side("main"));
+  const buildId = await uploadBuild(
+    token,
+    { branch: "work", commitSha: SHA_WORK, mergeBaseSha: SHA_MAIN, ancestorShas: [SHA_MAIN] },
+    side("branch"),
+  );
+  const shot = async (name: string) => {
+    await open(page, `/projects/${projectId}/builds/${buildId}`);
+    await page
+      .getByRole("link", { name: new RegExp(name, "i") })
+      .first()
+      .click();
+    await expect(page).toHaveURL(/\/snapshots\//);
+    await expectHydrated(page);
+    await expect(radioOf(page)("Fit")).toHaveAttribute("aria-checked", "true");
+  };
+
+  await test.step("a short pair stacks, each side wider than half the viewer", async () => {
+    await shot("banner");
+    const theme = page.getByRole("button", { name: /^Switch to (dark|light) theme$/ });
+    await inOrder(["first", "second"], async (pass) => {
+      const layout = await layoutOf(page, "banner");
+      const seen = `the ${pass} theme: ${JSON.stringify(layout)}`;
+      expect(layout.branch.top, seen).toBeGreaterThanOrEqual(layout.main.bottom);
+      expect(layout.main.width, seen).toBeGreaterThan(layout.viewer / 2);
+      expect(layout.branch.width, seen).toBeGreaterThan(layout.viewer / 2);
+      // Under a third of the screen is left empty below the pair.
+      expect(layout.band, seen).toBeLessThan(300);
+      test.info().annotations.push({
+        type: "band",
+        description: `${pass} theme: ${Math.round(layout.band)} px`,
+      });
+      await theme.click();
+      return true;
+    });
+  });
+
+  await test.step("a tall pair keeps its two columns", async () => {
+    await shot("tall");
+    const layout = await layoutOf(page, "tall");
+    const seen = JSON.stringify(layout);
+    expect(Math.abs(layout.main.top - layout.branch.top), seen).toBeLessThanOrEqual(1);
+    expect(layout.branch.width, seen).toBeLessThan(layout.viewer / 2);
   });
 });
 
