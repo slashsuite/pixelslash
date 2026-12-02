@@ -1,6 +1,5 @@
 import { type ReactNode, useEffect, useRef } from "react";
 import {
-  Button,
   ButtonGroup,
   Cluster,
   ClusterGrow,
@@ -14,9 +13,18 @@ import {
   SubsectionHeading,
   Text,
 } from "@slashsuite/ui-react";
-import { ReviewChip, StatusBadge, useHydrated } from "#/components/ui";
+import { ReviewChip, StatusBadge } from "#/components/ui";
+import {
+  Actions,
+  type BarActions,
+  Decide,
+  FlagButton,
+  HelpButton,
+  Walk,
+} from "#/components/snapshot-bar-actions";
 import type { BuildView, SnapshotView } from "#/db/review";
 import { formatDateTime } from "#/lib/format";
+import { usePhone } from "#/lib/use-phone";
 import { type ShotLabel, titleWords, variantChips } from "#/lib/shot-label";
 
 /** Every key the page answers to, for the `?` list. */
@@ -72,119 +80,6 @@ function shotMeta(build: BuildView["build"], snapshot: SnapshotView, label: Shot
   ];
 }
 
-/** The key that does the same as a button; a phone has no keys, so it gives the room back. */
-function KeyHint({ children }: { children: string }) {
-  return (
-    <span aria-hidden="true" className="hidden sm:inline">
-      <Kbd>{children}</Kbd>
-    </span>
-  );
-}
-
-type BarActions = {
-  onPrevious: (() => void) | null;
-  onNext: (() => void) | null;
-  onAccept: () => void;
-  onReject: () => void;
-  /** Open or close the flag form; `flagOpen` says which. Flagging is not a review decision. */
-  onFlag: () => void;
-  flagOpen: boolean;
-  onHelp: () => void;
-};
-
-/** Previous and next shot, each with the key that does the same. */
-function Walk({ onPrevious, onNext }: Pick<BarActions, "onPrevious" | "onNext">) {
-  const hydrated = useHydrated();
-  return (
-    <>
-      <Button
-        variant="outline"
-        size="sm"
-        aria-label="Previous shot"
-        aria-keyshortcuts="k"
-        disabled={!hydrated || !onPrevious}
-        onClick={() => onPrevious?.()}
-      >
-        ‹ <KeyHint>k</KeyHint>
-      </Button>
-      <Button
-        variant="outline"
-        size="sm"
-        aria-label="Next shot"
-        aria-keyshortcuts="j"
-        disabled={!hydrated || !onNext}
-        onClick={() => onNext?.()}
-      >
-        › <KeyHint>j</KeyHint>
-      </Button>
-    </>
-  );
-}
-
-/** Walk, decide, and the key list: each button shows the key that does the same. */
-export function Actions({
-  actions,
-  canDecide,
-  why,
-}: {
-  actions: BarActions;
-  canDecide: boolean;
-  why: string | undefined;
-}) {
-  const hydrated = useHydrated();
-  return (
-    <ButtonGroup>
-      <Walk onPrevious={actions.onPrevious} onNext={actions.onNext} />
-      <Button
-        variant="outline"
-        size="sm"
-        aria-expanded={actions.flagOpen}
-        pressed={actions.flagOpen}
-        disabled={!hydrated}
-        title="Missed change or false positive: tell PixelSlash the diff got this shot wrong"
-        icon="alert"
-        onClick={actions.onFlag}
-      >
-        Flag detection
-      </Button>
-      <Button
-        variant="outline"
-        size="sm"
-        tone="danger"
-        aria-keyshortcuts="r"
-        disabled={!hydrated || !canDecide}
-        title={why}
-        icon="close"
-        onClick={actions.onReject}
-      >
-        Reject <KeyHint>r</KeyHint>
-      </Button>
-      <Button
-        size="sm"
-        tone="positive"
-        aria-keyshortcuts="a"
-        disabled={!hydrated || !canDecide}
-        title={why}
-        icon="check"
-        onClick={actions.onAccept}
-      >
-        Accept <KeyHint>a</KeyHint>
-      </Button>
-      <Button
-        variant="ghost"
-        size="sm"
-        data-testid="keyboard-hint"
-        aria-label="Keyboard shortcuts"
-        aria-keyshortcuts="?"
-        disabled={!hydrated}
-        onClick={actions.onHelp}
-      >
-        ?
-      </Button>
-    </ButtonGroup>
-  );
-}
-
 /** The CSS variable the sticky bar's height is published under, for what sticks below it. */
 const BAR_HEIGHT_VAR = "--shot-bar";
 
@@ -199,13 +94,22 @@ function usePublishBarHeight() {
     const bar = ref.current?.parentElement;
     const layout = bar?.parentElement;
     if (!bar || !layout) return undefined;
-    const publish = () => layout.style.setProperty(BAR_HEIGHT_VAR, `${bar.offsetHeight}px`);
+    // A focused or scrolled-to control stops below the app header and the bar, not under them.
+    // The bar sticks at the header's height (its computed `top`), so the two add up in px: the
+    // variables live on the shell and the layout, where the root's own style cannot read them.
+    const root = document.documentElement;
+    const publish = () => {
+      layout.style.setProperty(BAR_HEIGHT_VAR, `${bar.offsetHeight}px`);
+      const top = Number.parseFloat(getComputedStyle(bar).top) || 0;
+      root.style.scrollPaddingTop = `${top + bar.offsetHeight}px`;
+    };
     publish();
     const observer = new ResizeObserver(publish);
     observer.observe(bar);
     return () => {
       observer.disconnect();
       layout.style.removeProperty(BAR_HEIGHT_VAR);
+      root.style.removeProperty("scroll-padding-top");
     };
   }, []);
   return ref;
@@ -223,69 +127,126 @@ export function StickyRail({ children }: { children: ReactNode }) {
   );
 }
 
-/**
- * The bar that stays on screen: what this shot is, where it sits in the review, and the decision.
- * The review position counts the changed shots; the build position, the whole j/k walk.
- *
- * On a phone the title has its own row, the chips and counters wrap onto the row below it, and the
- * breadcrumbs leave the bar (the page shows them above it, scrolling away), so the bar stays short.
- */
-export function ViewerBar({
-  build,
-  snapshot,
-  label,
-  position,
-  total,
-  review,
-  reviewable,
-  busy,
-  actions,
-  breadcrumbs,
-}: {
-  breadcrumbs: ReactNode;
+type ShotHeadingProps = {
   build: BuildView["build"];
   snapshot: SnapshotView;
   label: ShotLabel;
   position: number;
   total: number;
   review: Review;
+};
+
+/**
+ * The title, then the chips and counters. In the bar from `sm`; on a phone the page shows it above
+ * the viewer (`ShotHeading`), where it scrolls away, and the bar keeps only the review position.
+ */
+function TitleRow({
+  build,
+  snapshot,
+  label,
+  position,
+  total,
+  review,
+  counter,
+}: ShotHeadingProps & { counter: boolean }) {
+  return (
+    <Cluster gap="xs" align="center">
+      {/* The title keeps at least 17rem, so beside it only what fits; the rest wraps under it. */}
+      <ClusterGrow minWidth="md">
+        <ShotTitle snapshot={snapshot} label={label} />
+      </ClusterGrow>
+      <MetaList separator="none" data-testid="shot-meta">
+        {shotMeta(build, snapshot, label)}
+        {counter && (
+          <Text as="span" data-testid="review-position" tone="muted" numeric>
+            {reviewText(review)}
+          </Text>
+        )}
+        <Text as="span" data-testid="position" tone="muted" numeric>
+          {`shot ${position} of ${total}`}
+        </Text>
+      </MetaList>
+      {/* The date is the first thing a narrow row gives up: below xl the title keeps the room. It
+          sits outside the MetaList, whose item would keep a gap (and could wrap onto a row of
+          its own) when the date is hidden. */}
+      {snapshot.reviewedAt && (
+        <div className="hidden xl:block">
+          <Text tone="muted">{formatDateTime(snapshot.reviewedAt)}</Text>
+        </div>
+      )}
+    </Cluster>
+  );
+}
+
+/**
+ * On a phone, what the bar gives up: the title, the chips and counters, Flag detection and the key
+ * list. It sits in the page above the viewer and scrolls away, so the bar stays one row.
+ */
+export function ShotHeading({ actions, ...props }: ShotHeadingProps & { actions: BarActions }) {
+  if (usePhone() === false) return null;
+  return (
+    <Stack gap="xs">
+      <TitleRow {...props} counter={false} />
+      <Cluster gap="xs">
+        <FlagButton actions={actions} />
+        <HelpButton actions={actions} />
+      </Cluster>
+    </Stack>
+  );
+}
+
+/**
+ * The bar that stays on screen: what this shot is, where it sits in the review, and the decision.
+ * The review position counts the changed shots; the build position, the whole j/k walk.
+ *
+ * On a phone it keeps only what a reviewer needs while comparing: the review position, previous
+ * and next, Reject and Accept. The rest is `ShotHeading`'s, in the page, and the breadcrumbs sit
+ * above it, so the sticky part stays short and covers little of the screen.
+ */
+export function ViewerBar({
+  breadcrumbs,
+  reviewable,
+  busy,
+  actions,
+  ...props
+}: ShotHeadingProps & {
+  breadcrumbs: ReactNode;
   reviewable: boolean;
   busy: boolean;
   actions: BarActions;
 }) {
-  const why = reviewable ? undefined : `This build is ${build.status}; a new build is needed.`;
+  const why = reviewable
+    ? undefined
+    : `This build is ${props.build.status}; a new build is needed.`;
+  const canDecide = reviewable && !busy;
   const ref = usePublishBarHeight();
+  const phone = usePhone();
   return (
     <div ref={ref} data-testid="viewer-bar">
-      <Stack gap="xs">
-        <div className="hidden sm:block">{breadcrumbs}</div>
-        <Cluster gap="xs" align="center">
-          {/* The title keeps at least 17rem, so beside it only what fits; the rest wraps under it. */}
-          <ClusterGrow minWidth="md">
-            <ShotTitle snapshot={snapshot} label={label} />
-          </ClusterGrow>
-          <MetaList separator="none" data-testid="shot-meta">
-            {shotMeta(build, snapshot, label)}
+      {phone !== true && (
+        <div className="hidden sm:block">
+          <Stack gap="xs">
+            {breadcrumbs}
+            <TitleRow {...props} counter />
+            <Cluster gap="xs" justify="end">
+              <Actions actions={actions} canDecide={canDecide} why={why} />
+            </Cluster>
+          </Stack>
+        </div>
+      )}
+      {phone !== false && (
+        <div className="sm:hidden">
+          <Cluster gap="xs" align="center" justify="between">
             <Text as="span" data-testid="review-position" tone="muted" numeric>
-              {reviewText(review)}
+              {reviewText(props.review)}
             </Text>
-            <Text as="span" data-testid="position" tone="muted" numeric>
-              {`shot ${position} of ${total}`}
-            </Text>
-          </MetaList>
-          {/* The date is the first thing a narrow row gives up: below xl the title keeps the room. It
-              sits outside the MetaList, whose item would keep a gap (and could wrap onto a row of
-              its own) when the date is hidden. */}
-          {snapshot.reviewedAt && (
-            <div className="hidden xl:block">
-              <Text tone="muted">{formatDateTime(snapshot.reviewedAt)}</Text>
-            </div>
-          )}
-        </Cluster>
-        <Cluster gap="xs" justify="end">
-          <Actions actions={actions} canDecide={reviewable && !busy} why={why} />
-        </Cluster>
-      </Stack>
+            <ButtonGroup>
+              <Walk onPrevious={actions.onPrevious} onNext={actions.onNext} />
+              <Decide actions={actions} canDecide={canDecide} why={why} />
+            </ButtonGroup>
+          </Cluster>
+        </div>
+      )}
     </div>
   );
 }

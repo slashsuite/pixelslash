@@ -32,15 +32,16 @@ export default defineConfig({
     {
       name: "desktop",
       dependencies: ["setup"],
-      // pages.spec.ts is the phone's page loop.
-      testIgnore: /pages\.spec\.ts/,
+      // pages.spec.ts is the phone's page loop; snapshot-phone.spec.ts, the phone's snapshot bar.
+      testIgnore: /(pages|snapshot-phone)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"], storageState: SIGNED_IN },
     },
-    // Chromium at a phone's size and touch: only the page loop, which opens every route once.
+    // Chromium at a phone's size and touch: the page loop, which opens every route once, and the
+    // snapshot page's sticky bar.
     {
       name: "phone",
       dependencies: ["setup"],
-      testMatch: /pages\.spec\.ts/,
+      testMatch: /(pages|snapshot-phone)\.spec\.ts/,
       use: { ...devices["iPhone 15"], browserName: "chromium", storageState: SIGNED_IN },
     },
   ],

@@ -10,7 +10,7 @@ import { FlakePanel } from "#/components/flake";
 import { EdgeWarning, IgnoreBoxes, useIgnoreDraft } from "#/components/ignore-boxes";
 import { RerunShot } from "#/components/rerun";
 import type { PanelToggle } from "#/components/snapshot-controls";
-import { ShortcutHelp, StickyRail, ViewerBar } from "#/components/snapshot-panels";
+import { ShortcutHelp, ShotHeading, StickyRail, ViewerBar } from "#/components/snapshot-panels";
 import { linkToBuild } from "#/components/snapshot-base-link";
 import { SidePanel } from "#/components/snapshot-side-panel";
 import { SnapshotViewer, useViewState, type ViewState } from "#/components/snapshot-viewer";
@@ -267,10 +267,25 @@ function SnapshotPage() {
   });
 
   const crumbs = <ShotCrumbs data={data} />;
+  const actions = {
+    onPrevious: previousId ? () => go(previousId) : null,
+    onNext: nextId ? () => go(nextId) : null,
+    onAccept: () => decide("accepted"),
+    onReject: () => decide("rejected"),
+    onFlag: flag.toggle,
+    flagOpen: flag.open,
+    onHelp: openHelp,
+  };
   return (
     <Page bleed>
-      {/* On a phone the breadcrumbs scroll away above the bar; from sm they sit in it. */}
-      <div className="px-4 pt-2 sm:hidden">{crumbs}</div>
+      {/* On a phone the breadcrumbs, the title, the chips and the tools scroll away above the bar,
+          which keeps only the counter and the decision; from sm they all sit in the bar. */}
+      <div className="px-4 pt-2 sm:hidden">
+        <Stack gap="xs">
+          {crumbs}
+          <ShotHeading {...data} label={label} actions={actions} />
+        </Stack>
+      </div>
       <FullBleedLayout
         padded
         bar={
@@ -280,15 +295,7 @@ function SnapshotPage() {
             label={label}
             reviewable={reviewable}
             busy={busy}
-            actions={{
-              onPrevious: previousId ? () => go(previousId) : null,
-              onNext: nextId ? () => go(nextId) : null,
-              onAccept: () => decide("accepted"),
-              onReject: () => decide("rejected"),
-              onFlag: flag.toggle,
-              flagOpen: flag.open,
-              onHelp: openHelp,
-            }}
+            actions={actions}
           />
         }
         asideLabel="Review panel"
