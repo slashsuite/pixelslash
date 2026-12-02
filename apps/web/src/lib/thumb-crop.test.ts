@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { THUMB_RATIO, coversMostOfShot, thumbWindow } from "./thumb-crop";
+import type { DiffResult } from "#/db/schema";
+import { THUMB_RATIO, coversMostOfShot, thumbWindow, wholePageChange } from "./thumb-crop";
 
 const shot = { width: 1000, height: 2000 };
 
@@ -22,6 +23,62 @@ describe("coversMostOfShot", () => {
 
   test("noise and shift boxes are not the change", () => {
     expect(coversMostOfShot([{ w: 1000, h: 2000, kind: "noise" }], shot)).toBe(false);
+  });
+});
+
+/** A result compared at 200x120 with change boxes `boxes`, each [x, y, w, h]. */
+const result = (boxes: [number, number, number, number][], kind = "change"): DiffResult => ({
+  changedPixels: boxes.reduce((sum, [, , w, h]) => sum + w * h, 0),
+  antialiasedPixels: 0,
+  ignoredPixels: 0,
+  ignored: [],
+  specks: { count: 0, pixels: 0 },
+  regions: boxes.map(([x, y, w, h]) => ({
+    x,
+    y,
+    w,
+    h,
+    changedPixels: w * h,
+    antialiasedPixels: 0,
+    kind: kind === "moved" ? "moved" : "change",
+  })),
+  width: 200,
+  height: 120,
+  mainWidth: 200,
+  mainHeight: 120,
+  branchWidth: 200,
+  branchHeight: 120,
+  sizeChanged: false,
+});
+
+describe("wholePageChange", () => {
+  test("a changed shot whose change covers most of it", () => {
+    expect(wholePageChange({ diffStatus: "changed", diffResult: result([[0, 0, 200, 110]]) })).toBe(
+      true,
+    );
+  });
+
+  test("a small change keeps its crop", () => {
+    expect(wholePageChange({ diffStatus: "changed", diffResult: result([[90, 50, 20, 12]]) })).toBe(
+      false,
+    );
+  });
+
+  test("only a changed shot with a result: not a new or an unchanged one", () => {
+    const big = result([[0, 0, 200, 110]]);
+    expect(wholePageChange({ diffStatus: "new", diffResult: big })).toBe(false);
+    expect(wholePageChange({ diffStatus: "unchanged", diffResult: big })).toBe(false);
+    expect(wholePageChange({ diffStatus: "changed", diffResult: null })).toBe(false);
+  });
+
+  test("a change with no box to zoom on is not one", () => {
+    expect(wholePageChange({ diffStatus: "changed", diffResult: result([]) })).toBe(false);
+  });
+
+  test("moved blocks alone are not the change", () => {
+    expect(
+      wholePageChange({ diffStatus: "changed", diffResult: result([[0, 0, 200, 110]], "moved") }),
+    ).toBe(false);
   });
 });
 

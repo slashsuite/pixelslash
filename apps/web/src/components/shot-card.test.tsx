@@ -190,10 +190,55 @@ const badge = () => screen.queryByTestId("shot-thumb-badge");
 const image = () => screen.queryByTestId("shot-thumb-image");
 const crop = () => screen.queryByTestId("shot-thumb-crop");
 
+const cardWithShot = (s: SnapshotView) =>
+  render(
+    <ShotCard
+      projectId="p1"
+      buildId="b1"
+      shot={s}
+      label={shotLabeller([s.name])(s.name)}
+      src="/shot.png"
+      baseline={false}
+    />,
+  );
+
+/**
+ * "Most of the page changed" sits in the card's chips row, beside the name, and never over the
+ * picture, where it covered the shot's own content on a tall, narrow shot.
+ */
+describe("the build page card's whole-page badge", () => {
+  test("a change over most of the page says so in the chips row, not on the thumbnail", async () => {
+    await cardWithShot(
+      snapshotView({
+        diffStatus: "changed",
+        diffResult: changedResult([change(0, 0, 200, 100)], [200, 110]),
+      }),
+    );
+    const chips = screen.getByTestId("shot-chips");
+    expect(chips.querySelector('[data-testid="shot-thumb-badge"]')?.textContent).toBe(
+      "Most of the page changed",
+    );
+    expect(
+      screen.getByTestId("shot-thumb").querySelector('[data-testid="shot-thumb-badge"]'),
+    ).toBeNull();
+    expect(screen.getAllByTestId("shot-thumb-badge")).toHaveLength(1);
+  });
+
+  test("a small change has no badge", async () => {
+    await cardWithShot(
+      snapshotView({
+        diffStatus: "changed",
+        diffResult: changedResult([change(600, 400, 40, 30)], [1280, 2000]),
+      }),
+    );
+    expect(badge()).toBeNull();
+  });
+});
+
 /**
  * The card's thumbnail: never drawn past 1x, never cutting the shot's sides, and its badge
  * true of what it shows. Its three paths: the whole shot (new, or changed with nothing to zoom on),
- * the whole shot with the "most of the page" badge, and the crop.
+ * the whole shot for a change over most of the page (its badge is the card's, above), and the crop.
  */
 describe("the card thumbnail", () => {
   test("a new shot is the whole shot, with no badge", async () => {
@@ -204,16 +249,16 @@ describe("the card thumbnail", () => {
     expect(badge()).toBeNull();
   });
 
-  test("a change over most of the page shows the whole shot, and says so", async () => {
+  test("a change over most of the page shows the whole shot, and no badge on it", async () => {
     await thumb(
       snapshotView({
         diffStatus: "changed",
         diffResult: changedResult([change(0, 0, 200, 100)], [200, 110]),
       }),
     );
-    expect(badge()?.textContent).toBe("Most of the page changed");
     expect(image()?.getAttribute("src")).toBe("/shot.png");
     expect(crop()).toBeNull();
+    expect(badge()).toBeNull();
   });
 
   test("a crop is capped at its window's size and never carries the whole-page badge", async () => {
