@@ -9,7 +9,10 @@ import { orgBlobs } from "#/storage/blobs";
 import { retryBusy } from "./busy";
 import type { Build } from "./builds";
 import type { Db } from "./db";
+import { countBuilds } from "./build-counts";
+import { buildView } from "./review";
 import { builds } from "./schema";
+import { unchangedShots } from "./schema-unchanged-shots";
 import { d1Db, seededStore } from "#/test/store";
 
 /**
@@ -103,9 +106,12 @@ const white = shot();
 const red = shot({ blocks: [{ x: 8, y: 8, w: 16, h: 12, rgb: RED }] });
 /** Build (a): every shot new. */
 const first = Array.from({ length: SHOTS }, (_, i) => ({ name: name(i), png: white }));
-/** Builds (b) and (c): 50 unchanged, 40 changed, 10 new (and so 10 of (a)'s gone). */
+/**
+ * Builds (b) and (c): 50 unchanged, 40 changed, 10 new (and so 10 of (a)'s gone). The unchanged
+ * ones go by hash, as the CLI sends an image the project holds.
+ */
 const mix = [
-  ...Array.from({ length: 50 }, (_, i) => ({ name: name(i), png: white })),
+  ...Array.from({ length: 50 }, (_, i) => ({ name: name(i), png: white, held: true })),
   ...Array.from({ length: 40 }, (_, i) => ({ name: name(50 + i), png: red })),
   ...Array.from({ length: 10 }, (_, i) => ({ name: `n${String(i).padStart(3, "0")}`, png: white })),
 ];
@@ -118,7 +124,7 @@ const frozen = { now: () => 0 };
  * written per build"): (a) 1,008, (b) 1,078, (c) 1,068. A change that raises one fails here; one
  * that lowers it lowers the number.
  */
-const LIMIT = { a: 708, b: 768, c: 758 };
+const LIMIT = { a: 708, b: 568, c: 558 };
 
 /** The test's own local D1, its writes tallied, and the images it stored; disposed when the test ends. */
 async function world() {
@@ -176,7 +182,7 @@ async function world() {
     return { a, b, c };
   }
 
-  return { again, threeBuilds };
+  return { ctx, measured, again, threeBuilds };
 }
 
 /** The rows written by updates of shot rows: what a run that changes nothing should send none of. */
@@ -222,5 +228,35 @@ describe(`rows written per build of ${SHOTS} shots, on a local D1`, () => {
       expect(shotUpdates(run.byStatement)).toEqual(writes);
       return true;
     });
+  }, 120_000);
+
+  // An unchanged shot is an `unchanged_shots` entry on its pick: no row, no image, no measurement.
+  test("the same shots sent again by hash write entries, not rows", async () => {
+    const { ctx, measured } = await world();
+    const again = first.map((s) => ({ ...s, held: true }));
+    await measured({ branch: "main", commit: sha(1), shots: first });
+    const b = await measured({ branch: "main", commit: sha(2), ancestors: [sha(1)], shots: again });
+    process.stderr.write(`\n  (d) the same ${SHOTS} again: ${b.rows}  (${b.breakdown})\n`);
+    expect(b.byStatement.get("insert into snapshots")).toBeUndefined();
+    expect(b.stored.puts).toBe(0);
+    const entries = (build: Build) =>
+      ctx.db.select().from(unchangedShots).where(eq(unchangedShots.buildId, build.id));
+    expect(await entries(b.build)).toHaveLength(SHOTS);
+    // Three per shot (the entry, its key and its base's index); the build's own row writes 8 more.
+    const perShot = [...b.byStatement].filter(([k]) => /snapshots|unchanged_shots/.test(k));
+    expect(perShot.reduce((n, [, v]) => n + v, 0)).toBeLessThanOrEqual(3 * SHOTS);
+    expect(b.rows).toBeLessThanOrEqual(3 * SHOTS + 8);
+    const listed = async (build: Build) => {
+      const view = await buildView(ctx.db, ctx.projectId, build.id);
+      return view.snapshots.map((s) => s.diffStatus);
+    };
+    expect(b.build.status).toBe("passed");
+    expect(await listed(b.build)).toEqual(Array.from({ length: SHOTS }, () => "unchanged"));
+    expect((await countBuilds(ctx.db, [b.build.id])).get(b.build.id)?.unchanged).toBe(SHOTS);
+    // A third build picks (b)'s shots, which are entries: each still resolves to a row with pixels.
+    const c = await measured({ branch: "main", commit: sha(3), ancestors: [sha(2)], shots: again });
+    expect(c.build.status).toBe("passed");
+    expect(await entries(c.build)).toHaveLength(SHOTS);
+    expect(await listed(c.build)).toEqual(Array.from({ length: SHOTS }, () => "unchanged"));
   }, 120_000);
 });

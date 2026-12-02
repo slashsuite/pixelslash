@@ -1,7 +1,7 @@
 import type { A11y } from "@slashsuite/pixelslash-engine/a11y-entry";
 import type { Composition } from "@slashsuite/pixelslash-engine/composition-entry";
 import { readPngSize } from "@slashsuite/pixelslash-engine/diff";
-import { Param, SQL, and, count, eq, getTableColumns, is, sql } from "drizzle-orm";
+import { Param, SQL, and, count, eq, sql } from "drizzle-orm";
 import type { CiUpload } from "#/diff/ci-result";
 import { sha256Bytes } from "#/lib/crypto";
 import { type PartTimer, timeIf, timedBlobs } from "#/server/server-timing";
@@ -10,6 +10,7 @@ import { type Db, NotFoundError } from "./db";
 import { type SentFlake, labelFlake } from "./flakes";
 import { type Held, type HeldImage, heldImages } from "./held-images";
 import { type Reused, type UploadDeps, reuseRefused } from "./image-deletes";
+import { tableCells } from "./insert-select";
 import { heldShot } from "./markers";
 import { type CiShot, putMasks, putMetrics } from "./shot-parts";
 import { arrival } from "./schema-columns";
@@ -226,22 +227,9 @@ async function putCiResults(
   return putMasks(blobs, stem, { ...ci, image: size });
 }
 
-/**
- * A row's cells for `insert ... select`, in table order: `select` cannot fill a column from its
- * default as `insert().values()` does, so every column is listed, from the value or else the
- * default. A null is written as a literal, not a bound parameter, so a row binds only what it holds.
- */
-export function cellsOf(row: typeof snapshots.$inferInsert): (SQL | Param)[] {
-  const given: Record<string, unknown> = row;
-  return Object.entries(getTableColumns(snapshots)).map(([key, col]) => {
-    const value = given[key];
-    if (value === null) return sql`null`;
-    if (value !== undefined) return sql.param(value, col);
-    if (col.default !== undefined && col.default !== null)
-      return is(col.default, SQL) ? col.default : sql.param(col.default, col);
-    return sql`null`;
-  });
-}
+/** A `snapshots` row's cells for `insert ... select` (`tableCells`). */
+export const cellsOf = (row: typeof snapshots.$inferInsert): (SQL | Param)[] =>
+  tableCells(snapshots, row);
 
 /** `where` clause shared by every insert-select: the build is still uploading. */
 export const stillUploading = (buildId: string): SQL =>

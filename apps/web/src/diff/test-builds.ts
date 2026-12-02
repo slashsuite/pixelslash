@@ -12,6 +12,7 @@ import {
 } from "#/db/builds";
 import type { Db } from "#/db/db";
 import type { SentFlake } from "#/db/flakes";
+import { putHeldSnapshots } from "#/db/held-snapshots";
 import { type FlakyPolicy, snapshots } from "#/db/schema";
 import { snapshotStem } from "#/db/stem";
 import { TEST_MODEL_KEY_SECRET } from "#/test/store";
@@ -41,6 +42,11 @@ export type Shot = {
   flake?: SentFlake | null;
   /** Send the shot by its hash alone, as a CLI does for an image the project holds (PS-424). */
   byHash?: boolean;
+  /**
+   * Send the shot by hash in the build's one batch of held shots (`putHeldSnapshots`), before the
+   * rest, as a CLI does for images the project holds; its image must be held already.
+   */
+  held?: boolean;
   /** A layout metrics file (`docs/metrics.md`) sent with the shot, stored as the API upload stores it. */
   metrics?: object;
 };
@@ -89,26 +95,47 @@ const createArgs = (spec: BuildSpec) => ({
 async function open(ctx: Uploads, spec: BuildSpec): Promise<Build> {
   const id = await createBuild(ctx.db, ctx.projectId, createArgs(spec));
   const build = await getBuild(ctx.db, ctx.projectId, id);
-  await inOrder(spec.shots, async (s) => {
-    await putSnapshot({ db: ctx.db, blobs: ctx.scoped }, build, {
-      input: {
-        name: s.name ?? "pricing",
-        ...(s.renderer ?? { platform: "linux", browser: "chromium" }),
-        viewport: "1280x720",
-        theme: "light",
-        tags: [],
-        diff: s.diff ?? {},
-        ignore: s.ignore ?? [],
-        fingerprint: s.fingerprint ?? FINGERPRINT,
-        flaky: s.flaky ?? null,
-      },
-      png: s.byHash ? { sha256: await sha256Bytes(s.png.buffer) } : s.png.buffer,
-      flake: s.flake ?? null,
-      metrics: s.metrics ? new TextEncoder().encode(JSON.stringify(s.metrics)).buffer : null,
-    });
-    return true;
-  });
+  await sendHeld(
+    ctx,
+    build,
+    spec.shots.filter((s) => s.held),
+  );
+  await inOrder(
+    spec.shots.filter((s) => !s.held),
+    async (s) => {
+      await putSnapshot({ db: ctx.db, blobs: ctx.scoped }, build, {
+        input: inputOf(s),
+        png: s.byHash ? { sha256: await sha256Bytes(s.png.buffer) } : s.png.buffer,
+        flake: s.flake ?? null,
+        metrics: s.metrics ? new TextEncoder().encode(JSON.stringify(s.metrics)).buffer : null,
+      });
+      return true;
+    },
+  );
   return build;
+}
+
+/** What a client sends of a shot beside its image. */
+const inputOf = (s: Shot): SnapshotInput => ({
+  name: s.name ?? "pricing",
+  ...(s.renderer ?? { platform: "linux", browser: "chromium" }),
+  viewport: "1280x720",
+  theme: "light",
+  tags: [],
+  diff: s.diff ?? {},
+  ignore: s.ignore ?? [],
+  fingerprint: s.fingerprint ?? FINGERPRINT,
+  flaky: s.flaky ?? null,
+});
+
+/** A build's held shots, by hash in one batch. */
+async function sendHeld(ctx: Uploads, build: Build, shots: Shot[]): Promise<void> {
+  if (shots.length === 0) return;
+  const sent = await Promise.all(
+    shots.map(async (s) => ({ input: inputOf(s), sha256: await sha256Bytes(s.png.buffer) })),
+  );
+  const { missing } = await putHeldSnapshots({ db: ctx.db }, build, sent);
+  if (missing.length > 0) throw new Error(`not held: ${missing.join(", ")}`);
 }
 
 /** A test that names no model transport reaches none: the call fails instead of going out. */

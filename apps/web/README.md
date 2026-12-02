@@ -156,14 +156,16 @@ Cloudflare bills D1 by rows written, and each index entry a statement writes cou
 (part of `web:test`) counts D1's own `meta.rows_written` on a local D1 for a fixed fixture: one project, the server diff,
 100 shots uploaded and finalised in three builds. (a) is a first main build (every shot new, auto-accepted); (b) a second
 main build with 50 shots unchanged, 40 changed and 10 new (so 10 removed markers); (c) a branch build off (a) with the same
-mix, which is also measured against main. The test prints the numbers and fails when a build writes more than the last
-measured count.
+mix, which is also measured against main. In (b) and (c) the 50 unchanged shots are sent by hash, as the CLI sends a shot
+the server already holds. A second test sends the same 100 shots by hash again, as (d). The test prints the numbers and
+fails when a build writes more than the last measured count.
 
-| Build | Before | Each write sets only what moves | And no `build_id` index | Saved |
-| --- | ---: | ---: | ---: | ---: |
-| (a) first main build | 1,008 | 808 | 708 | 30% |
-| (b) second main build | 1,078 | 878 | 768 | 29% |
-| (c) branch build | 1,068 | 868 | 758 | 29% |
+| Build | Before | Each write sets only what moves | And no `build_id` index | And an unchanged shot writes no row | Saved |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| (a) first main build | 1,008 | 808 | 708 | 708 | 30% |
+| (b) second main build | 1,078 | 878 | 768 | 568 | 47% |
+| (c) branch build | 1,068 | 868 | 758 | 558 | 48% |
+| (d) the same 100 shots again | | | | 308 | |
 
 - **Each write sets only what moves.** A diff run's write to a shot sets only the fields whose value differs from the row
   (`SnapshotWrites`), so a column left as it was, and the index on it, is not written, and a shot whose result is what it
@@ -171,6 +173,14 @@ measured count.
   statement. This took a shot's follow-up writes from 3 rows to 1.
 - **No `build_id` index.** It was the left prefix of the shots' unique index, which serves every lookup by build, so a
   shot's insert writes 5 rows, not 6 (migration 0037).
+- **An unchanged shot writes no row.** A shot sent by hash whose pick holds the same image and the same options is held as
+  an `unchanged_shots` entry (the build, the key and the pick's id), which costs 3 rows: the entry and its two indexes,
+  where a shot row costs 5 and its result more. The review, the counts and the verdict read entries through the
+  `build_shots` view as any other shot. A shot carried over a pick, or one whose options differ, is still a row. The finalise
+  reads each entry against the picks again: the same pick writes nothing, a pick moved to the same pixels moves the entry
+  in one statement, and anything else turns the entry into a row and measures it. A write to one shot by id (a review, a
+  re-diff) turns its entry into a row first; accepting a main build and deciding a whole build each set the entries in one
+  statement. (d) writes 300 rows for its 100 shots and 8 for the build itself, and stores no image.
 - **A re-run of a build** writes no shot that was already accepted or whose result stands.
 - **Images are stored once per org.** A PNG is keyed by its sha256 under the org (`images/<sha256>.png`), and is written
   only when the org does not hold it yet, from any of its projects. The fixture has two distinct images, so (a) and (b)

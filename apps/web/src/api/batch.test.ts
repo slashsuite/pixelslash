@@ -68,7 +68,7 @@ async function strip(res: Response) {
 /** A store hook that keeps each multi-row insert's SQL in `into`. */
 function multiRowInserts(into: string[]) {
   return (query: string) => {
-    if (query.includes(" union all ")) into.push(query);
+    if (query.includes(" from (values ")) into.push(query);
   };
 }
 

@@ -71,7 +71,10 @@ const sameKey = (key: ShotKey): SQL | undefined =>
     eq(snapshots.theme, key.theme),
   );
 
-/** The entry's key, or, once it has gone (another call materialised it), its base's. */
+/**
+ * The entry's key, or, once it has gone (another call materialised it), its base's: only when this
+ * build holds a row under that key copied from that base, so an id with a foreign base names nothing.
+ */
 async function keyOf(db: Db, buildId: string, baseId: string): Promise<ShotKey | undefined> {
   const [entry] = await db
     .select({
@@ -85,7 +88,42 @@ async function keyOf(db: Db, buildId: string, baseId: string): Promise<ShotKey |
     .where(and(eq(unchangedShots.buildId, buildId), eq(unchangedShots.baselineSnapshotId, baseId)));
   if (entry) return entry;
   const [base] = await db.select(keyColumns).from(snapshots).where(eq(snapshots.id, baseId));
-  return base;
+  if (!base) return undefined;
+  const [own] = await db
+    .select({ id: snapshots.id })
+    .from(snapshots)
+    .where(
+      and(eq(snapshots.buildId, buildId), sameKey(base), eq(snapshots.baselineSnapshotId, baseId)),
+    );
+  return own ? base : undefined;
+}
+
+/**
+ * The id the shot `id` names now. An entry's id outlives the entry: once it is materialised (a
+ * write, a finalise that measured it) or held against another base, a link to the old id is the
+ * same shot under another id. That id comes back; one that names a shot, or nothing, is as it is.
+ */
+export async function currentShotId(db: Db, id: string): Promise<string> {
+  if (!isSyntheticId(id)) return id;
+  const [shown] = await db.select({ id: buildShots.id }).from(buildShots).where(shotById(id));
+  if (shown) return id;
+  const { buildId, baseId } = partsOf(id);
+  const [base] = await db.select(keyColumns).from(snapshots).where(eq(snapshots.id, baseId));
+  if (!base) return id;
+  const [now] = await db
+    .select({ id: buildShots.id })
+    .from(buildShots)
+    .where(
+      and(
+        eq(buildShots.buildId, buildId),
+        eq(buildShots.name, base.name),
+        eq(buildShots.platform, base.platform),
+        eq(buildShots.browser, base.browser),
+        eq(buildShots.viewport, base.viewport),
+        eq(buildShots.theme, base.theme),
+      ),
+    );
+  return now?.id ?? id;
 }
 
 /**
@@ -101,25 +139,36 @@ export async function materialise(db: Db, id: string): Promise<string> {
   const { buildId, baseId } = partsOf(id);
   const key = await keyOf(db, buildId, baseId);
   if (!key) return id;
-  const cells = Object.values(getTableColumns(snapshots)).map((col) =>
-    col.name === "id" ? sql`${crypto.randomUUID()}` : sql.identifier(col.name),
-  );
-  await db.batch([
-    db
-      .insert(snapshots)
-      .select(sql`select ${sql.join(cells, sql`, `)} from ${buildShots} where ${shotById(id)}`)
-      .onConflictDoNothing(),
-    db
-      .delete(unchangedShots)
-      .where(
-        and(eq(unchangedShots.buildId, buildId), eq(unchangedShots.baselineSnapshotId, baseId)),
-      ),
-  ]);
+  const { copy, drop } = rowOfEntry(db, id);
+  await db.batch([copy, drop]);
   const [row] = await db
     .select({ id: snapshots.id })
     .from(snapshots)
     .where(and(eq(snapshots.buildId, buildId), sameKey(key)));
   return row?.id ?? id;
+}
+
+/**
+ * The two statements that turn the entry `id` into a row, for a caller that knows the entry is the
+ * build's own and batches them: the copy (which skips a key the build already holds), then the
+ * entry's delete.
+ */
+export function rowOfEntry(db: Db, id: string) {
+  const { buildId, baseId } = partsOf(id);
+  const cells = Object.values(getTableColumns(snapshots)).map((col) =>
+    col.name === "id" ? sql`${crypto.randomUUID()}` : sql.identifier(col.name),
+  );
+  return {
+    copy: db
+      .insert(snapshots)
+      .select(sql`select ${sql.join(cells, sql`, `)} from ${buildShots} where ${shotById(id)}`)
+      .onConflictDoNothing(),
+    drop: db
+      .delete(unchangedShots)
+      .where(
+        and(eq(unchangedShots.buildId, buildId), eq(unchangedShots.baselineSnapshotId, baseId)),
+      ),
+  };
 }
 
 /** `materialise` over several ids, one after another, in order. */

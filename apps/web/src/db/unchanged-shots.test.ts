@@ -46,6 +46,14 @@ describe("reading shots through build_shots", () => {
     const home = must(view.snapshots.find((s) => s.name === "home"));
     const base = must(await rowOf(ctx, main, "home"));
     expect(home).toMatchObject({ id, imageKey: base.imageKey });
+    // The result a measure of the same bytes stores, so the page says so rather than "not compared".
+    expect(home.diffResult).toMatchObject({
+      settledBy: "identical-bytes",
+      changedPixels: 0,
+      sizeChanged: false,
+      width: must(base.imageSize).width,
+      height: must(base.imageSize).height,
+    });
     expect((await countBuilds(ctx.db, [feature.id])).get(feature.id)).toMatchObject({
       changed: 1,
       unchanged: 1,
@@ -91,6 +99,24 @@ describe("materialise", () => {
     // Asked again (a second writer on the same entry), the same row comes back and none is added.
     expect(await materialise(ctx.db, id)).toBe(real);
     expect((await rows(ctx, feature)).length).toBe(before + 1);
+  });
+
+  test("an id with a base that is not the entry's names nothing, and nothing is written", async () => {
+    const { ctx, main, feature } = await mainThenFeature();
+    // main's about is no base of any entry: the feature's about is a changed row of its own.
+    const about = must(await rowOf(ctx, main, "about"));
+    const second = await upload(ctx, {
+      branch: "main",
+      commit: sha(4),
+      ancestors: [sha(1)],
+      shots: [{ name: "about", png: shot() }],
+    });
+    const foreign = must(await rowOf(ctx, second, "about"));
+    expect(foreign.id).not.toBe(about.id);
+    const before = await rows(ctx, feature);
+    const id = `${feature.id}~${foreign.id}`;
+    expect(await materialise(ctx.db, id)).toBe(id);
+    expect(await rows(ctx, feature)).toEqual(before);
   });
 
   test("a real id comes back as it is, and nothing is written", async () => {

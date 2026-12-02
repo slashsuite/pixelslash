@@ -6,6 +6,7 @@ import { type ProjectFlag, flagProjectId, markFlagExported, projectFlags } from 
 import { type BuildCounts, countBuilds, emptyCounts } from "#/db/build-counts";
 import { type SnapshotView, buildView } from "#/db/review";
 import { twinsOfBuild } from "#/db/twins";
+import { currentShotId } from "#/db/unchanged-shots";
 import {
   BUILD_STATUSES,
   type BuildStatus,
@@ -273,7 +274,8 @@ export async function getBuild(ctx: ReadCtx, buildId: string): Promise<Response>
   });
 }
 
-export async function getSnapshot(ctx: ReadCtx, snapshotId: string): Promise<Response> {
+export async function getSnapshot(ctx: ReadCtx, sentId: string): Promise<Response> {
+  const snapshotId = await currentShotId(ctx.db, sentId);
   const { buildId, projectId, orgId } = await actorSnapshot(ctx.db, ctx.actor, snapshotId);
   const view = await buildView(ctx.db, projectId, buildId);
   const shot = view.snapshots.find((s) => s.id === snapshotId);

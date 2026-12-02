@@ -1,21 +1,24 @@
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
-import { Param, SQL, getTableColumns, inArray, is, sql } from "drizzle-orm";
+import { Param, SQL, and, eq, exists, getTableColumns, is, sql } from "drizzle-orm";
+import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { timeIf, type PartTimer } from "#/server/server-timing";
 import { type SnapshotKey, snapshotKeyOf } from "./baselines";
 import {
   type Build,
   type SnapshotInput,
   BuildFinalisedError,
-  cellsOf,
   fieldsOf,
   stillUploading,
 } from "./builds";
-import { MAX_PARAMS, chunk } from "./chunks";
+import { MAX_PARAMS } from "./chunks";
 import type { Db } from "./db";
 import { labelOpenFlakes } from "./flakes";
 import { heldImages } from "./held-images";
 import { type UploadHooks, refusedByHash } from "./image-deletes";
-import { snapshots } from "./schema";
+import { entryKeyed, holdsOfSent } from "./held-entries";
+import { tableCells } from "./insert-select";
+import { builds, snapshots } from "./schema";
+import { unchangedShots } from "./schema-unchanged-shots";
 
 /**
  * Held, unchanged shots registered in one pass: the rows of many shots whose PNGs the project
@@ -27,25 +30,27 @@ export type HeldShot = { input: SnapshotInput; sha256: string };
 
 const IDENTITY = new Set(["id", "buildId", "name", "platform", "browser", "viewport", "theme"]);
 
-/** Pack rows into statements that each bind at most `MAX_PARAMS` parameters (D1's limit). */
-function statementsOf(buildId: string, rows: (typeof snapshots.$inferInsert)[]): SQL[] {
+/**
+ * Pack rows into statements that each bind at most `MAX_PARAMS` parameters (D1's limit). Each is one
+ * VALUES list, not a UNION ALL of selects: D1 allows a compound select only five terms.
+ */
+function statementsOf(table: SQLiteTable, buildId: string, rows: object[]): SQL[] {
   const statements: SQL[][] = [];
-  let binds = 0;
+  // Each statement's guard binds the build id once.
+  let binds = MAX_PARAMS;
   for (const row of rows) {
-    const cells = cellsOf(row);
-    // The guard binds the build id once more.
-    const own = cells.filter((c) => is(c, Param)).length + 1;
-    const last = statements.at(-1);
-    if (!last || binds + own > MAX_PARAMS) {
+    const cells = tableCells(table, row);
+    const own = cells.filter((c) => is(c, Param)).length;
+    if (binds + own > MAX_PARAMS) {
       statements.push([]);
-      binds = 0;
+      binds = 1;
     }
-    (statements.at(-1) ?? []).push(
-      sql`select ${sql.join(cells, sql`, `)} ${stillUploading(buildId)}`,
-    );
+    (statements.at(-1) ?? []).push(sql`(${sql.join(cells, sql`, `)})`);
     binds += own;
   }
-  return statements.map((selects) => sql.join(selects, sql` union all `));
+  return statements.map(
+    (values) => sql`select * from (values ${sql.join(values, sql`, `)}) ${stillUploading(buildId)}`,
+  );
 }
 
 /**
@@ -59,6 +64,9 @@ function statementsOf(buildId: string, rows: (typeof snapshots.$inferInsert)[]):
  *
  * Once written, the rows are checked against the orphan sweep (`refusedByHash`): a row whose image
  * the sweep may have deleted is removed again and its hash named in `missing`, as for a hash not held.
+ * A shot that is its pick over again (`heldBase`) is written as an `unchanged_shots` entry, not a row:
+ * no image, no measurement and a third of a row's index writes.
+ *
  * `hooks` are for tests only.
  */
 export async function putHeldSnapshots(
@@ -86,15 +94,92 @@ export async function putHeldSnapshots(
       ...fieldsOf(input, image, { metricsKey: null, ciResults: null, flake: null }),
     });
   }
-  const rows = [...byKey.values()];
-  const columns = getTableColumns(snapshots);
-  const set = Object.fromEntries(
-    Object.entries(columns)
+  const holds = await timeIf(timer, "db", () => holdsOfSent(db, build, byKey));
+  // A key sent again whose shot now takes a row loses the entry it had, before the row is written.
+  await inOrder(holds.dropped, async (key) => {
+    await timeIf(timer, "db", () =>
+      db.delete(unchangedShots).where(and(entryKeyed(build.id, key), uploading(db, build.id))),
+    );
+    return true;
+  });
+  const rows = [...byKey].filter(([key]) => !holds.held.has(key)).map(([, row]) => row);
+  const entries = [...holds.held].map(([key, base]) =>
+    entryOf(build.id, byKey.get(key) ?? fail(), base, holds.onBranch),
+  );
+  const stored = [
+    ...(await writeRows({ db, timer }, build.id, rows)),
+    ...(await writeEntries({ db, timer }, build.id, entries)),
+  ];
+  // A finalise between the check above and a statement leaves that statement's shots unwritten.
+  if (stored.length !== byKey.size) throw new BuildFinalisedError();
+  const images = [...held].map(([sha256, { imageKey }]) => ({ imageKey, sha256 }));
+  const marked = await timeIf(timer, "db", () => refusedByHash(db, build.projectId, images, hooks));
+  const imageOfRow = (key: SnapshotKey) => byKey.get(snapshotKeyOf(key));
+  const refused = stored.filter((s) => marked.has(imageOfRow(s.key)?.imageKey ?? ""));
+  await inOrder(refused, async (s) => {
+    await timeIf(timer, "db", () =>
+      s.id === null
+        ? db.delete(unchangedShots).where(entryKeyed(build.id, s.key))
+        : db.delete(snapshots).where(eq(snapshots.id, s.id)),
+    );
+    return true;
+  });
+  const kept = stored.filter((s) => !refused.includes(s));
+  const refusedHashes = refused.map((s) => imageOfRow(s.key)?.imageSha256 ?? "");
+  const keptRows = kept.flatMap((s) => (s.id === null ? [] : [{ ...s, id: s.id }]));
+  await timeIf(timer, "flake", () => labelOpenFlakes(db, build.projectId, keptRows));
+  return { stored: kept.length, missing: [...new Set([...missing, ...refusedHashes])] };
+}
+
+/** The build is still uploading: a finalise between the check and a delete leaves the entry be. */
+const uploading = (db: Db, buildId: string) =>
+  exists(
+    db
+      .select({ one: sql`1` })
+      .from(builds)
+      .where(and(eq(builds.id, buildId), eq(builds.status, "uploading"))),
+  );
+
+const fail = (): never => {
+  throw new Error("a held key has no row");
+};
+
+/** A shot as written: a row's id (null for an entry), its flaky-shot label and its key. */
+type Stored = { id: string | null; flakeId: string | null; key: SnapshotKey };
+
+/** The entry that holds a shot against `base`: off the default branch, its result against main too. */
+function entryOf(
+  buildId: string,
+  { name, platform, browser, viewport, theme }: SnapshotKey,
+  base: string,
+  onBranch: boolean,
+): typeof unchangedShots.$inferInsert {
+  const key = { buildId, name, platform, browser, viewport, theme, baselineSnapshotId: base };
+  // The default branch's shots are accepted by its finalise; an entry is accepted as it is written,
+  // so the accept writes it no second time.
+  if (!onBranch) return { ...key, reviewState: "accepted", reviewedAt: new Date() };
+  return { ...key, mainBaselineSnapshotId: base, mainDiffStatus: "unchanged" };
+}
+
+/** `excluded.<column>` for every column but the key's, for an upsert of `rows`. */
+function upsertSet(table: SQLiteTable, rows: object[]) {
+  return Object.fromEntries(
+    Object.entries(getTableColumns(table))
       .filter(([key]) => !IDENTITY.has(key) && rows.some((r) => key in r))
       .map(([key, col]) => [key, sql.raw(`excluded."${col.name}"`)]),
   );
-  const stored: { id: string; flakeId: string | null; key: SnapshotKey }[] = [];
-  await inOrder(statementsOf(build.id, rows), async (select) => {
+}
+
+type Writes = { db: Db; timer?: PartTimer | undefined };
+
+async function writeRows(
+  { db, timer }: Writes,
+  buildId: string,
+  rows: (typeof snapshots.$inferInsert)[],
+) {
+  const set = upsertSet(snapshots, rows);
+  const stored: Stored[] = [];
+  await inOrder(statementsOf(snapshots, buildId, rows), async (select) => {
     const out = await timeIf(timer, "db", () =>
       db
         .insert(snapshots)
@@ -123,19 +208,42 @@ export async function putHeldSnapshots(
     for (const { id, flakeId, ...key } of out) stored.push({ id, flakeId, key });
     return true;
   });
-  // A finalise between the check above and a statement leaves that statement's rows unwritten.
-  if (stored.length !== rows.length) throw new BuildFinalisedError();
-  const images = [...held].map(([sha256, { imageKey }]) => ({ imageKey, sha256 }));
-  const marked = await timeIf(timer, "db", () => refusedByHash(db, build.projectId, images, hooks));
-  const imageOfRow = (key: SnapshotKey) => byKey.get(snapshotKeyOf(key));
-  const refused = stored.filter((s) => marked.has(imageOfRow(s.key)?.imageKey ?? ""));
-  const refusedIds = refused.map((s) => s.id);
-  await inOrder(chunk(refusedIds, 0), async (part) => {
-    await timeIf(timer, "db", () => db.delete(snapshots).where(inArray(snapshots.id, part)));
+  return stored;
+}
+
+async function writeEntries(
+  { db, timer }: Writes,
+  buildId: string,
+  entries: (typeof unchangedShots.$inferInsert)[],
+) {
+  const set = upsertSet(unchangedShots, entries);
+  const stored: Stored[] = [];
+  await inOrder(statementsOf(unchangedShots, buildId, entries), async (select) => {
+    const out = await timeIf(timer, "db", () =>
+      db
+        .insert(unchangedShots)
+        .select(select)
+        .onConflictDoUpdate({
+          target: [
+            unchangedShots.buildId,
+            unchangedShots.name,
+            unchangedShots.platform,
+            unchangedShots.browser,
+            unchangedShots.viewport,
+            unchangedShots.theme,
+          ],
+          set,
+        })
+        .returning({
+          name: unchangedShots.name,
+          platform: unchangedShots.platform,
+          browser: unchangedShots.browser,
+          viewport: unchangedShots.viewport,
+          theme: unchangedShots.theme,
+        }),
+    );
+    for (const key of out) stored.push({ id: null, flakeId: null, key });
     return true;
   });
-  const kept = stored.filter((s) => !refused.includes(s));
-  const refusedHashes = refused.map((s) => imageOfRow(s.key)?.imageSha256 ?? "");
-  await timeIf(timer, "flake", () => labelOpenFlakes(db, build.projectId, kept));
-  return { stored: kept.length, missing: [...new Set([...missing, ...refusedHashes])] };
+  return stored;
 }

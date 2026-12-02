@@ -11,6 +11,7 @@ import { getProjectWithOrg } from "#/db/orgs";
 import { snapshotIgnoreBoxes, snapshotOverrides } from "#/db/override-export";
 import { buildView } from "#/db/review";
 import { twinsOfBuild } from "#/db/twins";
+import { currentShotId } from "#/db/unchanged-shots";
 import type { User } from "#/db/users";
 import { walkAround } from "#/lib/review-walk";
 import { twinEntryOf } from "#/lib/twins";
@@ -25,7 +26,8 @@ export type SnapshotPageInput = { projectId: string; buildId: string; snapshotId
 export async function snapshotPageFor(db: Db, user: User, data: SnapshotPageInput) {
   const { project, org } = await or404(getProjectWithOrg(db, user.id, data.projectId));
   const view = await or404(buildView(db, project.id, data.buildId));
-  const walk = walkAround(view.snapshots, data.snapshotId);
+  // An entry's id still opens its shot once the shot has a row of its own.
+  const walk = walkAround(view.snapshots, await currentShotId(db, data.snapshotId));
   if (!walk) throw notFound();
   const { shot: snapshot, position, total, previousId, nextId } = walk;
   const twins = await twinsOfBuild(db, view.build.id);

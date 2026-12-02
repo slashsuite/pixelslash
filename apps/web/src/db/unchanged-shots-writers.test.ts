@@ -1,4 +1,8 @@
+import { eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
+import { acceptDefaultBranchBuild, projectOf } from "#/diff/build-writes";
+import { sha, upload } from "#/diff/test-builds";
+import { shot } from "#/diff/test-shots";
 import { addBoxAndRediff } from "#/diff/ignore-box";
 import { saveAndRediff } from "#/diff/override";
 import { rerunShots } from "#/diff/rerun";
@@ -8,6 +12,7 @@ import { flagSnapshot, snapshotFlags } from "./flags";
 import { markFlaky } from "./flakes";
 import { shotTarget } from "./overrides";
 import { decideAll, decideShot } from "./review";
+import { unchangedShots } from "./schema-unchanged-shots";
 import { collapse, entriesOf, mainThenFeature, rowOf } from "./unchanged-shots-kit";
 
 /** Each writer, given an entry's id, writes a real row of the build's shot, never the base. */
@@ -43,8 +48,36 @@ describe("a writer given an entry's id", () => {
       projectId: ctx.projectId,
       buildId: feature.id,
     });
-    expect(await entriesOf(ctx, feature)).toMatchObject([{ reviewState: "accepted" }]);
+    const [held] = await entriesOf(ctx, feature);
+    expect(held).toMatchObject({ reviewState: "accepted", reviewedBy: ctx.userId });
+    expect(held?.reviewedAt).toBeInstanceOf(Date);
     expect(await rowOf(ctx, feature, "home")).toBeUndefined();
+  });
+
+  test("the default branch's accept accepts an entry in place, with no row", async () => {
+    const { ctx, main } = await mainThenFeature();
+    const next = await upload(ctx, {
+      branch: "main",
+      commit: sha(3),
+      ancestors: [sha(1)],
+      shots: [
+        { name: "home", png: shot() },
+        { name: "about", png: shot() },
+      ],
+    });
+    await collapse(ctx, next, "home");
+    await ctx.db
+      .update(unchangedShots)
+      .set({ reviewState: "pending", reviewedAt: null })
+      .where(eq(unchangedShots.buildId, next.id));
+    await acceptDefaultBranchBuild(ctx.db, next, await projectOf(ctx.db, next));
+    const [held] = await entriesOf(ctx, next);
+    expect(held).toMatchObject({
+      reviewState: "accepted",
+      baselineSnapshotId: (await rowOf(ctx, main, "home"))?.id,
+    });
+    expect(held?.reviewedAt).toBeInstanceOf(Date);
+    expect(await rowOf(ctx, next, "home")).toBeUndefined();
   });
 
   test("a flag is on the shot's new row", async () => {

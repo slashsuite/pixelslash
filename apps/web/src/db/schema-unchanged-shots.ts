@@ -1,5 +1,5 @@
 import { index, integer, primaryKey, sqliteTable, sqliteView, text } from "drizzle-orm/sqlite-core";
-import { DIFF_STATUSES, REVIEW_STATES, builds, snapshots } from "./schema";
+import { DIFF_STATUSES, REVIEW_STATES, builds, snapshots, users } from "./schema";
 import { createdAt } from "./schema-columns";
 import { snapshotColumns } from "./schema-snapshot-columns";
 
@@ -25,6 +25,9 @@ export const unchangedShots = sqliteTable(
     theme: text("theme").notNull(),
     baselineSnapshotId: text("baseline_snapshot_id").notNull(),
     reviewState: text("review_state", { enum: REVIEW_STATES }).notNull().default("pending"),
+    /** Who accepted the build the entry is in, and when (`decideAll`); the default branch's accept sets only the time. */
+    reviewedBy: text("reviewed_by").references(() => users.id),
+    reviewedAt: integer("reviewed_at", { mode: "timestamp_ms" }),
     mainBaselineSnapshotId: text("main_baseline_snapshot_id"),
     mainDiffStatus: text("main_diff_status", { enum: DIFF_STATUSES }),
     createdAt: createdAt(),
