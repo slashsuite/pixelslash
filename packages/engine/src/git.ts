@@ -14,9 +14,12 @@ export type GitContext = {
   ancestorShas: string[];
   prNumber: number | null;
   /**
-   * The CI run that made the upload (`GITHUB_RUN_ID`); null outside GitHub Actions. GitHub numbers
-   * a repository's runs in the order their pushes came in, and a re-run keeps its number, so the
-   * server orders a pull request's heads by it (`supersedeBundleBuilds`).
+   * The id of the CI run the push started, so the server can order a pull request's heads by it
+   * (`supersedeBundleBuilds`): GitHub creates that run when the push comes in, and a re-run keeps
+   * its id. In a `pull_request`, `pull_request_target` or `push` run that is `GITHUB_RUN_ID`; in a
+   * `workflow_run` run it is the run it follows (`workflow_run.id` in the event payload), since its
+   * own run is created only when that one ends. Any other trigger (a `workflow_dispatch`, a
+   * `schedule`), or none, sends null, and the server orders that build by arrival.
    */
   ciRunId: number | null;
 };
@@ -39,6 +42,8 @@ export type GitOptions = {
   warn: (message: string) => void;
   /** The command asking, for its messages. Default `upload`. */
   command?: "upload" | "check";
+  /** Reads the event payload at `GITHUB_EVENT_PATH`; undefined when it cannot. Default: the file. */
+  readEvent?: (path: string) => Promise<string | undefined>;
 };
 
 /** stdout of `git <args>` trimmed, or undefined when git exits non-zero. */
@@ -57,6 +62,42 @@ function prFromRef(ref: string | undefined): number | null {
 function runId(raw: string | undefined): number | null {
   const n = Number(raw);
   return raw && /^\d+$/.test(raw) && Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+/** The triggers whose own run is created by the push. */
+const PUSH_EVENTS = new Set(["pull_request", "pull_request_target", "push"]);
+
+async function readFileText(path: string): Promise<string | undefined> {
+  try {
+    return await Bun.file(path).text();
+  } catch {
+    return undefined;
+  }
+}
+
+function isObject(value: unknown): value is object {
+  return typeof value === "object" && value !== null;
+}
+
+/** `workflow_run.id` from a `workflow_run` event payload, or null when it is not there. */
+function followedRunId(payload: string | undefined): number | null {
+  try {
+    const event: unknown = JSON.parse(payload ?? "");
+    const run = isObject(event) && "workflow_run" in event ? event.workflow_run : null;
+    const id = isObject(run) && "id" in run ? run.id : null;
+    return typeof id === "number" ? runId(String(id)) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The id of the run the push started (`GitContext.ciRunId`), or null when this run has none. */
+async function pushRunId(opts: GitOptions): Promise<number | null> {
+  const { env } = opts;
+  const event = env.GITHUB_EVENT_NAME ?? "";
+  if (PUSH_EVENTS.has(event)) return runId(env.GITHUB_RUN_ID);
+  if (event !== "workflow_run" || !env.GITHUB_EVENT_PATH) return null;
+  return followedRunId(await (opts.readEvent ?? readFileText)(env.GITHUB_EVENT_PATH));
 }
 
 /** `--branch`, else CI's env (a PR build is checked out detached), else HEAD's branch name. */
@@ -113,6 +154,6 @@ export async function gitContext(opts: GitOptions): Promise<GitContext> {
     mergeBaseSha,
     ancestorShas: (log ?? "").split("\n").filter(Boolean).slice(1),
     prNumber: opts.pr ?? prFromRef(opts.env.GITHUB_REF),
-    ciRunId: runId(opts.env.GITHUB_RUN_ID),
+    ciRunId: await pushRunId(opts),
   };
 }

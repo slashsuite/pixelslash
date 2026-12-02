@@ -68,6 +68,7 @@ describe("gitContext", () => {
     const { dir } = await repo(1, 1);
     await git(dir, "checkout", "-q", "--detach");
     const env = {
+      GITHUB_EVENT_NAME: "pull_request",
       GITHUB_HEAD_REF: "feature/x",
       GITHUB_REF: "refs/pull/42/merge",
       GITHUB_RUN_ID: "19876543210",

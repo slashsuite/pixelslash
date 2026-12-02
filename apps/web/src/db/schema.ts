@@ -207,9 +207,10 @@ export const builds = sqliteTable(
     ancestorShas: text("ancestor_shas", { mode: "json" }).$type<string[]>().notNull().default([]),
     prNumber: integer("pr_number"),
     /**
-     * The CI run that opened the build (`GITHUB_RUN_ID`), null when the client sent none. GitHub
-     * numbers a repository's runs in push order, so it orders a pull request's heads when two
-     * runs upload out of order (`supersedeBundleBuilds`).
+     * The id of the CI run the push started, null when the client sent none: a `pull_request` or
+     * `push` run's `GITHUB_RUN_ID`, or the run a `workflow_run` run follows; other triggers send
+     * none. It orders a pull request's heads when two runs upload out of order
+     * (`supersedeBundleBuilds`).
      */
     ciRunId: integer("ci_run_id"),
     /**
