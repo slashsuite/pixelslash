@@ -33,7 +33,8 @@ A test's layer is set by what it proves, not by the tool it was written with:
 - **Unit** proves one function on the cases that are easy to get wrong.
 - **How a page looks** is the visual job's (`ci.yml`, the dogfood shots), not an e2e assertion on a
   class or a pixel. **Whether a page fits a phone** is the page loop's (`e2e/pages.spec.ts`): every page,
-  on the phone project, has no horizontal scroll. A spec does not repeat either.
+  on the phone project, has no horizontal scroll. **No text under 14px** is the type floor's
+(`e2e/type-floor.spec.ts`): a computed size, measured, not a look. A spec does not repeat any of these.
 
 An e2e test that stays has a reason a lower layer cannot meet: the HTTP hop to a server function, a
 browser's own geometry (the slider's handle), a cookie across a reload, or a security check that
