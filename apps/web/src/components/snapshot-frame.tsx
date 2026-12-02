@@ -1,8 +1,8 @@
-import { type PointerEvent, type ReactNode, useRef, useState } from "react";
+import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { OutlineRegion } from "@slashsuite/ui-react";
 import type { Crop } from "../../../../packages/engine/src/report-crop.ts";
 import { useRegionNote } from "#/components/ai-notes";
-import type { DiffRegion, IgnoreRect } from "#/db/schema";
+import type { DiffRegion, DiffResult, IgnoreRect } from "#/db/schema";
 import { keyed } from "#/lib/keyed";
 
 /** How big a shot is drawn: fitted to its pane, at its own pixels, or cropped to the change. */
@@ -78,6 +78,68 @@ function RegionBox({ region }: { region: DiffRegion }) {
 const MAX_ZOOM = 6;
 
 /**
+ * The height a fitted shot may take: the screen under the app header and the shot's bar, less the
+ * viewer's controls row and the pane label above the image. Set on the viewer (`SnapshotViewer`).
+ */
+const STAGE_HEIGHT_VAR = "--stage-h";
+
+/** The kit's `RegionFrame` draws a 1px border round the image: 2px across, 2px down. */
+const FRAME_BORDER = 2;
+
+/**
+ * Fit: the largest size that fits both the pane's width and the stage's height, and never more than
+ * `MAX_ZOOM` times the shot's own pixels, as Zoom is capped. Pixelated once it is drawn above 1x, so
+ * a small shot blown up shows its pixels rather than a blur; a shot drawn smaller is left smooth.
+ */
+function FitBox({
+  width,
+  height,
+  children,
+}: {
+  width: number;
+  height: number | null;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [upscaled, setUpscaled] = useState(false);
+  useEffect(() => {
+    const box = ref.current;
+    if (!box || typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setUpscaled(entry.contentRect.width > width + 0.5);
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [width]);
+  const bounds = [`100%`, `${width * MAX_ZOOM}px`];
+  // The image keeps its aspect inside the frame's border, so the border is taken off the height
+  // before the ratio and added back to the width.
+  if (height)
+    bounds.push(
+      `calc((var(${STAGE_HEIGHT_VAR}, 100dvh) - ${FRAME_BORDER}px) * ${width / height} + ${FRAME_BORDER}px)`,
+    );
+  return (
+    <div
+      ref={ref}
+      data-scale="fit"
+      data-upscaled={upscaled}
+      className={upscaled ? "[&_img]:[image-rendering:pixelated]" : undefined}
+      style={{ width: `min(${bounds.join(", ")})` }}
+    >
+      {children}
+    </div>
+  );
+}
+
+/** One side's measured size, for `Viewport`; nulls when nothing measured it. */
+export function viewportSize(result: DiffResult | null, side: "main" | "branch") {
+  if (!result) return { width: null, height: null };
+  return side === "main"
+    ? { width: result.mainWidth, height: result.mainHeight }
+    : { width: result.branchWidth, height: result.branchHeight };
+}
+
+/**
  * A window onto something laid out at 100% width with the aspect of a `width` px wide image.
  * `zoom` shows only `crop`, by sizing and offsetting the content like the whole image inside a
  * window shaped like the crop (the report's crop maths, in CSS): nothing is re-rendered or stored.
@@ -85,12 +147,15 @@ const MAX_ZOOM = 6;
  */
 export function Viewport({
   width,
+  height,
   scale,
   crop,
   children,
 }: {
   /** The image's width in px; null when nothing measured it (a new or removed shot). */
   width: number | null;
+  /** The image's height in px, which bounds Fit by the stage's height; null when not measured. */
+  height: number | null;
   scale: Scale;
   crop: Crop | null;
   children: ReactNode;
@@ -127,13 +192,10 @@ export function Viewport({
       </div>
     );
   }
-  // A shot is fitted down to its pane, never stretched past its own pixels.
+  if (width) return <FitBox {...{ width, height, children }} />;
+  // Nothing measured the shot: it is drawn at its own size, down to the pane's width.
   return (
-    <div
-      data-scale="fit"
-      className="max-w-full"
-      style={width ? { width: `${width}px` } : { width: "fit-content" }}
-    >
+    <div data-scale="fit" className="w-fit max-w-full">
       {children}
     </div>
   );

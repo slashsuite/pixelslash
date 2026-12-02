@@ -1,7 +1,7 @@
 import { Breadcrumbs, Callout, FullBleedLayout, Stack } from "@slashsuite/ui-react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useCallback, useMemo, useState } from "react";
-import { RegionNotesProvider } from "#/components/ai-notes";
+import { AiExplanation, RegionNotesProvider } from "#/components/ai-notes";
 import { A11yPanel } from "#/components/a11y";
 import { CompositionFocus, CompositionPanel } from "#/components/composition";
 import { DiffOverride } from "#/components/diff-override";
@@ -177,7 +177,10 @@ function ShotCrumbs({ data }: { data: ShotPage }) {
   );
 }
 
-/** The centre column: the viewer, and the composition and accessibility findings under it. */
+/**
+ * The centre column: the viewer, the model's explanation of the change right under it (on every
+ * width, so a folded panel does not hide it), and the composition and accessibility findings.
+ */
 function ViewerStage({
   data,
   error,
@@ -224,6 +227,7 @@ function ViewerStage({
             panel={panel}
           />
         </RegionNotesProvider>
+        <AiExplanation snapshot={snapshot} />
         <CompositionPanel composition={snapshot.composition} />
         <A11yPanel diff={snapshot.a11yDiff} />
       </CompositionFocus>

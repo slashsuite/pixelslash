@@ -5,6 +5,7 @@ import { SHA_MAIN, SHA_WORK, uploadBuild } from "./api-upload";
 import { openRunCard } from "./build-workspace";
 import { sql } from "./d1";
 import { png } from "./png";
+import { fitOf } from "./snapshot-viewer";
 
 /**
  * The page loop, run by the `phone` project only (playwright.config.ts): every route of the app is
@@ -47,7 +48,11 @@ test("every page fits a phone's width, with its folded parts opened", async ({
   const { orgId, token, projectId } = await provision({ org: "Pages Co", project: "pages" });
   await uploadBuild(token, { branch: "main", commitSha: SHA_MAIN }, MAIN);
   const work = { branch: "work", mergeBaseSha: SHA_MAIN };
-  await uploadBuild(token, { ...work, commitSha: SHA_WORK, ancestorShas: [SHA_MAIN] }, WORK);
+  const firstWork = await uploadBuild(
+    token,
+    { ...work, commitSha: SHA_WORK, ancestorShas: [SHA_MAIN] },
+    WORK,
+  );
   // The same pixels again, before anything was decided: every shot is carried.
   const buildId = await uploadBuild(
     token,
@@ -98,6 +103,17 @@ test("every page fits a phone's width, with its folded parts opened", async ({
         return true;
       },
     );
+    // Back at Fit, side by side: the 1300 px shot fills its pane's width.
+    const fit = await fitOf(page, "hero");
+    expect(Math.abs(fit.width - fit.pane), JSON.stringify(fit)).toBeLessThanOrEqual(2);
+  });
+
+  await test.step("a changed shot's explanation is on the page with nothing opened", async () => {
+    // The first branch build's hero changed against main; the carried one above has no change of its own.
+    await open(page, `/projects/${projectId}/builds/${firstWork}`);
+    await page.getByTestId("snapshot-row").filter({ hasText: /hero/i }).getByRole("link").click();
+    await expect(page).toHaveURL(/\/snapshots\//);
+    await expect(page.getByTestId("ai-explanation")).toBeVisible();
   });
 
   const routes: [string, string][] = [

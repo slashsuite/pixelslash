@@ -140,7 +140,7 @@ export function Pane({
         )}
       </figcaption>
       {url ? (
-        <Viewport width={width} scale={scale} crop={crop}>
+        <Viewport width={width} height={height} scale={scale} crop={crop}>
           <ShotImage url={url} alt={alt}>
             {(natural) => (
               <>

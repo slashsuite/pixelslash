@@ -11,7 +11,7 @@ import {
 } from "@slashsuite/ui-react";
 import { useState } from "react";
 import type { Crop } from "../../../../packages/engine/src/report-crop.ts";
-import { RegionBoxes, type Scale, Viewport } from "#/components/snapshot-frame";
+import { RegionBoxes, type Scale, Viewport, viewportSize } from "#/components/snapshot-frame";
 import { useHydrated } from "#/components/ui";
 import type { DiffRegion, DiffResult } from "#/db/schema";
 
@@ -162,7 +162,7 @@ export function SnapshotOverlay({
   const boxes = result && branchUrl && highlight ? { result, regions } : null;
   return (
     <Stack gap="xs">
-      <Viewport width={result?.branchWidth ?? null} scale={scale} crop={crop}>
+      <Viewport {...viewportSize(result, "branch")} scale={scale} crop={crop}>
         <Card flush>
           <ShotStack
             name={name}

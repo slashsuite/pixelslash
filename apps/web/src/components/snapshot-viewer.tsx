@@ -137,20 +137,19 @@ function pairOf(
   bases: Bases | null,
   picked: ViewState["base"],
   snapshotId: string,
-): { base: Base | null; shots: Shots & { names: BaseNames }; boxesByDefault: boolean } {
+): { base: Base | null; shots: Shots & { names: BaseNames } } {
   const base = bases
     ? chosenBase(bases, picked?.snapshotId === snapshotId ? picked.id : null)
     : null;
-  if (!base)
-    return { base, shots: { ...given, names: given.names ?? MAIN_NAMES }, boxesByDefault: false };
-  const { names, mainUrl, diffUrl, result, boxesByDefault } = base;
-  return { base, shots: { ...given, names, mainUrl, diffUrl, result }, boxesByDefault };
+  if (!base) return { base, shots: { ...given, names: given.names ?? MAIN_NAMES } };
+  const { names, mainUrl, diffUrl, result } = base;
+  return { base, shots: { ...given, names, mainUrl, diffUrl, result } };
 }
 
 /**
  * Whether the boxes are drawn: the reviewer's ask, else the pair's default. The ask belongs to the
- * shot it was made on, as the base does: an off on one carried shot must not close the boxes the next
- * one opens with.
+ * shot it was made on, as the base does: an off on one shot must not close the boxes the next one
+ * opens with.
  */
 function useHighlight(snapshotId: string, byDefault: boolean) {
   const [asked, setAsked] = useState<{ snapshotId: string; on: boolean } | null>(null);
@@ -209,13 +208,17 @@ export function SnapshotViewer({
     /** What the shot can be compared with; null reads as main's baseline, the only pair. */
     bases: Bases | null;
   }) {
-  const { base, shots, boxesByDefault } = pairOf(given, bases, view.base, snapshotId);
+  const { base, shots } = pairOf(given, bases, view.base, snapshotId);
   // An area is drawn on Main or Branch as they stand; overlay and slider move the images around.
   const mode = onDraw ? "side" : view.mode;
   const { scale } = view;
-  // Off on load: the shot is read as it is first, and the boxes are asked for. Opening on main to
-  // decide a carried change is the exception: the change is what is being decided.
-  const [highlight, setHighlight] = useHighlight(snapshotId, boxesByDefault);
+  // On at load when the pair on screen has measured regions: the change is what the page is opened
+  // to decide, so it is marked without a click. A pair with none (an unchanged shot, identical bytes)
+  // opens plain. Switching the base re-reads the default; an off the reviewer chose stays off.
+  const [highlight, setHighlight] = useHighlight(
+    snapshotId,
+    (shots.result?.regions.length ?? 0) > 0,
+  );
   const [showFindings, setShowFindings] = useState(true);
   const slider = useSlider();
   const overlay = useOverlay();
@@ -224,7 +227,10 @@ export function SnapshotViewer({
   const draw = overlapDraw(onDraw, result);
   const shown = { highlight, scale, crop };
   return (
-    <section aria-label="Snapshot viewer">
+    <section
+      aria-label="Snapshot viewer"
+      className="[--stage-h:max(12rem,calc(100dvh-var(--app-header,0px)-var(--shot-bar,6rem)-7rem))]"
+    >
       {compareSwitch(bases, base, (id) => view.onBase({ snapshotId, id }))}
       <ViewerControls
         mode={mode}
