@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { shotChips, shotLabeller, titleWords, variantChips } from "./shot-label";
+import { sharedChips, shotChips, shotLabeller, titleWords, variantChips } from "./shot-label";
 
 const NAMES = [
   "ui-callout-tones@theme=default",
@@ -86,5 +86,33 @@ describe("variantChips", () => {
 
   test("a name with no theme gets no theme chip: the colour scheme is never one", () => {
     expect(variantChips(label("solo"))).toEqual([]);
+  });
+});
+
+const chipShot = (name: string, viewport = "1280x720") => ({ name, theme: "light", viewport });
+
+describe("sharedChips", () => {
+  const COUNT = "button-count@theme=catppuccin-mocha";
+  const LABEL = "button-label@theme=catppuccin-mocha";
+  const ICON = "button-icon@theme=default";
+  const label = shotLabeller([COUNT, LABEL, ICON]);
+
+  test("every chip, when every shot shows the same ones, in the first shot's order", () => {
+    expect(sharedChips([chipShot(COUNT), chipShot(LABEL)], label)).toEqual([
+      "Catppuccin Mocha",
+      "Desktop 1280x720",
+    ]);
+  });
+
+  test("only the chips every shot shows, when some differ", () => {
+    expect(sharedChips([chipShot(COUNT), chipShot(LABEL), chipShot(ICON)], label)).toEqual([
+      "Desktop 1280x720",
+    ]);
+    expect(sharedChips([chipShot(COUNT), chipShot(ICON, "390x844")], label)).toEqual([]);
+  });
+
+  test("nothing for one shot: its chips are its own", () => {
+    expect(sharedChips([chipShot(COUNT)], label)).toEqual([]);
+    expect(sharedChips([], label)).toEqual([]);
   });
 });

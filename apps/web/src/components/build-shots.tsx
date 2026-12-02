@@ -6,6 +6,7 @@ import {
   Cluster,
   ListRow,
   MetaList,
+  Pill,
   Section,
   Stack,
   Tabs,
@@ -16,7 +17,7 @@ import { ShotCard, measured } from "#/components/shot-card";
 import { ReviewChip } from "#/components/ui";
 import type { SnapshotView } from "#/db/review";
 import { BUILD_TABS, type BuildTab } from "#/lib/build-tabs";
-import { type ShotLabel, shotLabeller } from "#/lib/shot-label";
+import { type ShotLabel, sharedChips, shotLabeller } from "#/lib/shot-label";
 import { GROUP_LABEL, type SnapshotGroup, reviewGroupOf } from "#/lib/snapshot-groups";
 import { hrefTo } from "#/lib/href";
 import { viewportLabel } from "#/lib/viewport-label";
@@ -246,6 +247,8 @@ function CardGroups({
   thumbs: Record<string, string>;
   baseline: boolean;
 }) {
+  // Said once above the cards (the AI-filtered ones included), and left off each card.
+  const shared = sharedChips(rows, label);
   const cards = (shots: SnapshotView[]) => (
     <CardGrid as="ul" columns="auto" minWidth="md">
       {shots.map((shot) => (
@@ -257,6 +260,7 @@ function CardGroups({
           label={label(shot.name)}
           src={thumbs[shot.id]}
           baseline={baseline}
+          shared={shared}
         />
       ))}
     </CardGrid>
@@ -264,6 +268,16 @@ function CardGroups({
   const filtered = rows.filter(aiFiltered);
   return (
     <Stack gap="lg">
+      {shared.length > 0 && (
+        <Cluster gap="xs" data-testid="shared-chips">
+          <Text as="span" tone="muted">
+            Every shot:
+          </Text>
+          {shared.map((chip) => (
+            <Pill key={chip}>{chip}</Pill>
+          ))}
+        </Cluster>
+      )}
       <GroupSection group={group} count={rows.length - filtered.length} heading={false}>
         {cards(rows.filter((shot) => !aiFiltered(shot)))}
       </GroupSection>

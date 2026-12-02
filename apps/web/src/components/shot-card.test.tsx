@@ -56,6 +56,56 @@ describe("the build page's card for a composition shot", () => {
   });
 });
 
+describe("the build page card's title and chips", () => {
+  const names = ["actions-button-with-count", "actions-button-with-label"];
+  const labelled = (shared: string[] = []) => {
+    const s = snapshotView({
+      name: "actions-button-with-count",
+      theme: "light",
+      viewport: "1280x720",
+    });
+    return render(
+      <ShotCard
+        projectId="p1"
+        buildId="b1"
+        shot={s}
+        label={shotLabeller(names)(s.name)}
+        src={undefined}
+        baseline={false}
+        shared={shared}
+      />,
+    );
+  };
+
+  test("the component and the story are one title: the component muted, the story strong", async () => {
+    await labelled();
+    const title = screen.getByTestId("shot-title");
+    expect(title.textContent).toBe("Actions button with Count");
+    expect(title.getAttribute("title")).toBe("actions-button-with-count");
+    const component = screen.getByTestId("shot-component");
+    const story = screen.getByTestId("shot-story");
+    expect(component.textContent).toBe("Actions button with");
+    expect(story.textContent).toBe("Count");
+    expect(title.contains(component)).toBe(true);
+    expect(title.contains(story)).toBe(true);
+  });
+
+  test("a chip every card shares is left off the card", async () => {
+    await labelled(["Desktop 1280x720"]);
+    expect(screen.getByTestId("shot-chips").textContent).toBe("Light");
+  });
+
+  test("a card with no chip of its own draws no chip row", async () => {
+    await labelled(["Light", "Desktop 1280x720"]);
+    expect(screen.queryByTestId("shot-chips")).toBeNull();
+  });
+
+  test("with nothing shared, every chip is on the card", async () => {
+    await labelled();
+    expect(screen.getByTestId("shot-chips").textContent).toBe("LightDesktop 1280x720");
+  });
+});
+
 const approvedEarlier = (mainChangedSince: boolean): SnapshotView["approvedEarlier"] => ({
   snapshotId: "s0",
   buildId: "b0",

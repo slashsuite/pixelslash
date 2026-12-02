@@ -1,4 +1,4 @@
-import { Caption, Card, Cluster, ClusterGrow, Pill, Stack, Text } from "@slashsuite/ui-react";
+import { Card, Cluster, ClusterGrow, Pill, Stack, Text } from "@slashsuite/ui-react";
 import { changeCrop } from "../../../../packages/engine/src/report-crop.ts";
 import { IDENTICAL_NOTE } from "../../../../packages/engine/src/identical-note.ts";
 import { a11yLine } from "#/components/a11y";
@@ -230,7 +230,34 @@ function ShotNotes({ shot }: { shot: SnapshotView }) {
   );
 }
 
-/** One changed or new shot as a card: the crop, a readable name, its variants and its review. */
+/**
+ * The shot's name as one title: the component muted and the story strong on the same line, so a
+ * name the labeller split ("Actions button with" / "Count") still reads as one. It wraps at a word
+ * onto a second line at most and truncates after that.
+ */
+function ShotTitle({ name, label }: { name: string; label: ShotLabel }) {
+  return (
+    <Text lines={2} title={name} data-testid="shot-title">
+      {label.component && (
+        <>
+          <Text as="span" tone="muted" data-testid="shot-component">
+            {label.component}
+          </Text>{" "}
+        </>
+      )}
+      <Text as="span" strong data-testid="shot-story">
+        {label.story}
+      </Text>
+    </Text>
+  );
+}
+
+const NOTHING_SHARED: readonly string[] = [];
+
+/**
+ * One changed or new shot as a card: the crop, a readable name, its variants and its review. The
+ * chips in `shared` are said once above the grid, so the card leaves them out.
+ */
 export function ShotCard({
   projectId,
   buildId,
@@ -238,6 +265,7 @@ export function ShotCard({
   label,
   src,
   baseline,
+  shared = NOTHING_SHARED,
 }: {
   projectId: string;
   buildId: string;
@@ -245,56 +273,49 @@ export function ShotCard({
   label: ShotLabel;
   src: string | undefined;
   baseline: boolean;
+  shared?: readonly string[];
 }) {
   const line = measured(shot, baseline);
+  const chips = shownChips(shot, label).filter((chip) => !shared.includes(chip));
   return (
-    // min-w-0: a grid item is as wide as its widest unbroken word by default, so one long shot name
-    // would widen the column past a phone; with it the name truncates at the column instead.
-    <div className="min-w-0" data-testid="snapshot-row">
-      <Card
-        size="sm"
-        badge={
-          shot.flakeId ? (
-            <FlakyBadge projectId={projectId} flakeId={shot.flakeId} skipped={skippedFlaky(shot)} />
-          ) : undefined
-        }
-        href={hrefTo("/projects/$projectId/builds/$buildId/snapshots/$snapshotId", {
-          projectId,
-          buildId,
-          snapshotId: shot.id,
-        })}
-      >
-        <Stack gap="xs">
-          <ShotThumb shot={shot} src={src} />
-          <Cluster gap="xs" align="start" justify="between">
-            <ClusterGrow>
-              {/* Stacked: a truncated run is inline-block, so two would share a line. */}
-              <Stack gap="xs">
-                {label.component && (
-                  <Caption lines={1} data-testid="shot-component">
-                    {label.component}
-                  </Caption>
-                )}
-                <Text strong lines={1} title={shot.name} data-testid="shot-story">
-                  {label.story}
-                </Text>
-              </Stack>
-            </ClusterGrow>
-            {!baseline && (holdsChange(shot) || shot.reviewState !== "pending") && (
-              <ReviewChip state={shot.reviewState} by={shot.reviewedBy} />
-            )}
-          </Cluster>
-          <Cluster gap="xs">
-            {shownChips(shot, label).map((chip) => (
+    // The card is the grid cell's only child, so the grid stretches it to its row's height; the
+    // cell's own min-w-0 keeps a long name from widening the column.
+    <Card
+      data-testid="snapshot-row"
+      size="sm"
+      badge={
+        shot.flakeId ? (
+          <FlakyBadge projectId={projectId} flakeId={shot.flakeId} skipped={skippedFlaky(shot)} />
+        ) : undefined
+      }
+      href={hrefTo("/projects/$projectId/builds/$buildId/snapshots/$snapshotId", {
+        projectId,
+        buildId,
+        snapshotId: shot.id,
+      })}
+    >
+      <Stack gap="xs">
+        <ShotThumb shot={shot} src={src} />
+        <Cluster gap="xs" align="start" justify="between">
+          <ClusterGrow>
+            <ShotTitle name={shot.name} label={label} />
+          </ClusterGrow>
+          {!baseline && (holdsChange(shot) || shot.reviewState !== "pending") && (
+            <ReviewChip state={shot.reviewState} by={shot.reviewedBy} />
+          )}
+        </Cluster>
+        {chips.length > 0 && (
+          <Cluster gap="xs" data-testid="shot-chips">
+            {chips.map((chip) => (
               <Pill key={chip}>{chip}</Pill>
             ))}
           </Cluster>
-          <ShotNotes shot={shot} />
-          <Text tone="muted">{line}</Text>
-          <GapsLine composition={shot.composition} />
-          <A11yLine diff={shot.a11yDiff} />
-        </Stack>
-      </Card>
-    </div>
+        )}
+        <ShotNotes shot={shot} />
+        <Text tone="muted">{line}</Text>
+        <GapsLine composition={shot.composition} />
+        <A11yLine diff={shot.a11yDiff} />
+      </Stack>
+    </Card>
   );
 }
