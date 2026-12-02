@@ -155,19 +155,26 @@ for (const deviceScaleFactor of [1, 2]) {
 
       await page.getByTestId("tab-changed").click();
       await expect(thumbs).toHaveCount(SMALL.length);
-      await inOrder(await thumbs.all(), async (thumb) => {
-        const colours = await distinctColours(page, await thumb.screenshot());
+      // The drawn shot alone, not its box: the box's own grey would count as a second colour.
+      const drawnShots = thumbs.getByTestId(/^shot-thumb-(image|crop)$/);
+      await expect(drawnShots).toHaveCount(SMALL.length);
+      await inOrder(await drawnShots.all(), async (shot) => {
+        const { colours, red } = await colourCount(page, await shot.screenshot());
         expect(colours, "a changed card's thumbnail is more than one flat colour").toBeGreaterThan(
           1,
         );
+        expect(red, "the change the fixture painted red is on the card").toBeGreaterThan(0);
         return true;
       });
     });
   });
 }
 
-/** How many colours a screenshot holds, decoded in the page (no PNG dependency here). */
-function distinctColours(page: Page, shot: Buffer): Promise<number> {
+/**
+ * How many colours a screenshot holds, and how many of its pixels are the fixtures' red, decoded in
+ * the page (no PNG dependency here).
+ */
+function colourCount(page: Page, shot: Buffer): Promise<{ colours: number; red: number }> {
   return page.evaluate(async (b64) => {
     const bitmap = await createImageBitmap(
       await (await fetch(`data:image/png;base64,${b64}`)).blob(),
@@ -178,9 +185,13 @@ function distinctColours(page: Page, shot: Buffer): Promise<number> {
     ctx.drawImage(bitmap, 0, 0);
     const data = ctx.getImageData(0, 0, bitmap.width, bitmap.height).data;
     const seen = new Set<number>();
+    let red = 0;
     for (let i = 0; i < data.length; i += 4) {
-      seen.add(((data[i] ?? 0) << 16) | ((data[i + 1] ?? 0) << 8) | (data[i + 2] ?? 0));
+      const [r, g, b] = [data[i] ?? 0, data[i + 1] ?? 0, data[i + 2] ?? 0];
+      seen.add((r << 16) | (g << 8) | b);
+      // The fixtures' 220,30,30, bare or under the tint; not the box's brighter 239,68,68 stroke.
+      if (r > 200 && r < 235 && g < 50 && b < 50) red += 1;
     }
-    return seen.size;
+    return { colours: seen.size, red };
   }, shot.toString("base64"));
 }

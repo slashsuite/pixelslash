@@ -184,7 +184,7 @@ describe("the card thumbnail", () => {
 
   test("a 36 px tall pill strip keeps its whole strip, inside the branch image", async () => {
     // 408x36 compared, 422x36 on the branch, one change across the pills: the window is the whole
-    // compared strip, at 1x. It was never blank: a 36 px strip centred in a 16:10 card box.
+    // compared strip at 1x, a 36 px band centred in the 16:10 box.
     await thumb(
       snapshotView({
         diffStatus: "changed",
