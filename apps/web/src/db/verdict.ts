@@ -2,8 +2,9 @@ import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { type SQL, and, eq, inArray, sql } from "drizzle-orm";
 import { awaitsDecision } from "#/lib/snapshot-groups";
 import type { Db } from "./db";
-import { builds, snapshots } from "./schema";
+import { builds } from "./schema";
 import { arrival } from "./schema-columns";
+import { buildShots } from "./schema-unchanged-shots";
 
 /**
  * Build status after the diff (ob 1470, review model 1422). A changed shot blocks until it is
@@ -25,15 +26,15 @@ export function verdictOf(rows: Parameters<typeof awaitsDecision>[0][]): Verdict
 async function verdictOfBuild(db: Db, buildId: string): Promise<Verdict> {
   const rows = await db
     .select({
-      diffStatus: snapshots.diffStatus,
-      reviewState: snapshots.reviewState,
-      carriedFrom: snapshots.carriedFrom,
-      staleOf: snapshots.staleOf,
-      flakeId: snapshots.flakeId,
-      flakyPolicy: snapshots.flakyPolicy,
+      diffStatus: buildShots.diffStatus,
+      reviewState: buildShots.reviewState,
+      carriedFrom: buildShots.carriedFrom,
+      staleOf: buildShots.staleOf,
+      flakeId: buildShots.flakeId,
+      flakyPolicy: buildShots.flakyPolicy,
     })
-    .from(snapshots)
-    .where(eq(snapshots.buildId, buildId));
+    .from(buildShots)
+    .where(eq(buildShots.buildId, buildId));
   return verdictOf(rows);
 }
 

@@ -4,6 +4,8 @@ import { snapshotKeyOf } from "./baselines";
 import { chunk, inChunks } from "./chunks";
 import type { Db } from "./db";
 import { builds, snapshots } from "./schema";
+import { buildShots } from "./schema-unchanged-shots";
+import { amongBuilds } from "./unchanged-shots";
 
 /**
  * The flaky shots of a default-branch build that are accepted with the rest of it after all. The
@@ -26,25 +28,25 @@ async function settledFlakyShots(
 ): Promise<string[]> {
   const pending = await db
     .select({
-      id: snapshots.id,
-      name: snapshots.name,
-      platform: snapshots.platform,
-      browser: snapshots.browser,
-      viewport: snapshots.viewport,
-      theme: snapshots.theme,
-      imageSha256: snapshots.imageSha256,
-      diffStatus: snapshots.diffStatus,
-      carriedFrom: snapshots.carriedFrom,
+      id: buildShots.id,
+      name: buildShots.name,
+      platform: buildShots.platform,
+      browser: buildShots.browser,
+      viewport: buildShots.viewport,
+      theme: buildShots.theme,
+      imageSha256: buildShots.imageSha256,
+      diffStatus: buildShots.diffStatus,
+      carriedFrom: buildShots.carriedFrom,
     })
-    .from(snapshots)
+    .from(buildShots)
     .where(
       and(
-        eq(snapshots.buildId, build.id),
-        isNotNull(snapshots.flakeId),
-        isNull(snapshots.staleOf),
-        eq(snapshots.reviewState, "pending"),
+        eq(buildShots.buildId, build.id),
+        isNotNull(buildShots.flakeId),
+        isNull(buildShots.staleOf),
+        eq(buildShots.reviewState, "pending"),
         // A `skip` shot never moves its baseline unless a person accepts it; no policy is `review`.
-        or(isNull(snapshots.flakyPolicy), ne(snapshots.flakyPolicy, "skip")),
+        or(isNull(buildShots.flakyPolicy), ne(buildShots.flakyPolicy, "skip")),
       ),
     );
   const reproduced = (row: (typeof pending)[number]) =>
@@ -95,23 +97,21 @@ async function acceptedElsewhere(
   const rows = await inChunks(hashes, 3, (part) =>
     db
       .select({
-        imageSha256: snapshots.imageSha256,
-        name: snapshots.name,
-        platform: snapshots.platform,
-        browser: snapshots.browser,
-        viewport: snapshots.viewport,
-        theme: snapshots.theme,
+        imageSha256: buildShots.imageSha256,
+        name: buildShots.name,
+        platform: buildShots.platform,
+        browser: buildShots.browser,
+        viewport: buildShots.viewport,
+        theme: buildShots.theme,
       })
-      .from(snapshots)
-      .innerJoin(builds, eq(builds.id, snapshots.buildId))
+      .from(buildShots)
       .where(
         and(
-          inArray(snapshots.imageSha256, part),
-          eq(snapshots.reviewState, "accepted"),
+          inArray(buildShots.imageSha256, part),
+          eq(buildShots.reviewState, "accepted"),
           // A person's decision: the default branch's own auto-accept records no reviewer.
-          isNotNull(snapshots.reviewedBy),
-          eq(builds.projectId, build.projectId),
-          ne(builds.branch, build.branch),
+          isNotNull(buildShots.reviewedBy),
+          amongBuilds(and(eq(builds.projectId, build.projectId), ne(builds.branch, build.branch))),
         ),
       ),
   );

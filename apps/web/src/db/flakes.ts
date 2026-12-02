@@ -15,6 +15,8 @@ import {
   snapshots,
   users,
 } from "./schema";
+import { buildShots } from "./schema-unchanged-shots";
+import { materialise, shotById, shotKey } from "./unchanged-shots";
 
 /**
  * Flaky shots (ob 1724): a shot key whose captures disagreed within one run (the CLI's `meta.flake`,
@@ -183,24 +185,21 @@ export async function markFlaky(
   await getProject(db, input.userId, input.projectId);
   const [shot] = await db
     .select({
-      buildId: snapshots.buildId,
+      buildId: buildShots.buildId,
       status: builds.status,
-      name: snapshots.name,
-      platform: snapshots.platform,
-      browser: snapshots.browser,
-      viewport: snapshots.viewport,
-      theme: snapshots.theme,
+      ...shotKey(buildShots),
     })
-    .from(snapshots)
-    .innerJoin(builds, eq(builds.id, snapshots.buildId))
-    .where(and(eq(snapshots.id, input.snapshotId), eq(builds.projectId, input.projectId)));
+    .from(buildShots)
+    .innerJoin(builds, eq(builds.id, buildShots.buildId))
+    .where(and(shotById(input.snapshotId), eq(builds.projectId, input.projectId)));
   if (!shot) throw new NotFoundError("snapshot");
   const { buildId, status, ...key } = shot;
   const flakeId = await openFlake(db, input.projectId, key, {
     by: input.userId,
     note: input.note,
   });
-  await db.update(snapshots).set({ flakeId }).where(eq(snapshots.id, input.snapshotId));
+  const id = await materialise(db, input.snapshotId);
+  await db.update(snapshots).set({ flakeId }).where(eq(snapshots.id, id));
   if (status === "changes" || status === "passed") await refreshBuildStatus(db, buildId);
   return { flakeId, buildId };
 }

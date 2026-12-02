@@ -5,6 +5,7 @@ import { cacheHit } from "./cache-hit";
 import type { Db } from "./db";
 import { heldShot } from "./markers";
 import { builds, snapshots } from "./schema";
+import { type ShotSource, buildShots, sourceName } from "./schema-unchanged-shots";
 
 /**
  * One build's shots and the times of its compares (PS-336), for the operator page. Computed in
@@ -27,14 +28,16 @@ export type BuildCompares = {
   times: StepStats | null;
 };
 
-const held = () => sql`case when ${heldShot()} then 1 else 0 end`;
+const held = () => sql`case when ${heldShot(buildShots)} then 1 else 0 end`;
 
 /**
  * The build card's compares, by the server or by CI: a shot holding a result, measured by someone,
  * and no cache hit. A re-run clears the result and leaves who measured it.
  */
-export const ranCompare = () =>
-  sql`snapshots.diff_status in ('changed', 'unchanged') and snapshots.measured_by is not null and not ${cacheHit()}`;
+export const ranCompare = (t: ShotSource = snapshots) => {
+  const s = sql.identifier(sourceName(t));
+  return sql`${s}.diff_status in ('changed', 'unchanged') and ${s}.measured_by is not null and not ${cacheHit(t)}`;
+};
 
 /**
  * The value at a nearest-rank percentile of a ranked sample: `ceil(pct/100 · n)`, in integers because
@@ -46,20 +49,20 @@ export const atRank = (pct: number) =>
 async function timesByBuild(db: Db, ids: string[]): Promise<Map<string, StepStats>> {
   const ranked = db
     .select({
-      buildId: snapshots.buildId,
-      ms: sql<number>`snapshots.diff_ms`.as("ms"),
-      rn: sql<number>`row_number() over (partition by snapshots.build_id order by snapshots.diff_ms)`.as(
+      buildId: buildShots.buildId,
+      ms: sql<number>`${buildShots.diffMs}`.as("ms"),
+      rn: sql<number>`row_number() over (partition by ${buildShots.buildId} order by ${buildShots.diffMs})`.as(
         "rn",
       ),
-      n: sql<number>`count(*) over (partition by snapshots.build_id)`.as("n"),
+      n: sql<number>`count(*) over (partition by ${buildShots.buildId})`.as("n"),
     })
-    .from(snapshots)
+    .from(buildShots)
     .where(
       and(
-        inArray(snapshots.buildId, ids),
-        eq(snapshots.measuredBy, "server"),
-        isNotNull(snapshots.diffMs),
-        ranCompare(),
+        inArray(buildShots.buildId, ids),
+        eq(buildShots.measuredBy, "server"),
+        isNotNull(buildShots.diffMs),
+        ranCompare(buildShots),
       ),
     )
     .as("ranked");
@@ -101,14 +104,14 @@ export async function buildCompares(
   const ids = list.map((b) => b.id);
   const counted = await db
     .select({
-      buildId: snapshots.buildId,
+      buildId: buildShots.buildId,
       snapshots: sql<number>`sum(${held()})`,
-      compared: sql<number>`sum(case when ${ranCompare()} then 1 else 0 end)`,
-      cacheHits: sql<number>`sum(${cacheHit()})`,
+      compared: sql<number>`sum(case when ${ranCompare(buildShots)} then 1 else 0 end)`,
+      cacheHits: sql<number>`sum(${cacheHit(buildShots)})`,
     })
-    .from(snapshots)
-    .where(inArray(snapshots.buildId, ids))
-    .groupBy(snapshots.buildId);
+    .from(buildShots)
+    .where(inArray(buildShots.buildId, ids))
+    .groupBy(buildShots.buildId);
   const counts = new Map(counted.map((c) => [c.buildId, c]));
   const server = await timesByBuild(db, ids);
   const cli = await cliTimes(

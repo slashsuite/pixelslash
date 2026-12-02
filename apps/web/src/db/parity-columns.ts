@@ -1,12 +1,14 @@
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import type { StaleCause } from "#/lib/stale";
 import { type Platform, type Twin, platformOfServer } from "#/lib/twins";
-import { inChunks } from "./chunks";
+import { MAX_PARAMS, inChunks } from "./chunks";
 import { type Db, NotFoundError } from "./db";
 import { scaleOf } from "./review";
-import { builds, projects, snapshots } from "./schema";
+import { builds, projects } from "./schema";
 import { twinsOfBuild } from "./twins";
 import { shotsOf } from "./twins-read";
+import { buildShots } from "./schema-unchanged-shots";
+import { shotsByIds } from "./unchanged-shots";
 
 /**
  * The columns of the parity view (PS-298): every shot under one shot key (name + theme) that a
@@ -87,17 +89,18 @@ export async function parityShotsOf(
     for (const twin of entry.twins)
       if (!shots.has(twin.snapshotId)) shots.set(twin.snapshotId, twin);
 
-  const rows = await inChunks([...shots.keys()], 0, (ids) =>
+  // `shotsByIds` binds each id twice.
+  const rows = await inChunks([...shots.keys()], MAX_PARAMS / 2, (ids) =>
     db
       .select({
-        id: snapshots.id,
-        imageKey: snapshots.imageKey,
-        metricsKey: snapshots.metricsKey,
-        envFingerprint: snapshots.envFingerprint,
-        imageSize: snapshots.imageSize,
+        id: buildShots.id,
+        imageKey: buildShots.imageKey,
+        metricsKey: buildShots.metricsKey,
+        envFingerprint: buildShots.envFingerprint,
+        imageSize: buildShots.imageSize,
       })
-      .from(snapshots)
-      .where(inArray(snapshots.id, ids)),
+      .from(buildShots)
+      .where(shotsByIds(ids)),
   );
   const stored = new Map(rows.map((r) => [r.id, r]));
   return {

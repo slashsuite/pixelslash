@@ -2,12 +2,12 @@ import { eq } from "drizzle-orm";
 import type { Build } from "#/db/builds";
 import { isMarker } from "#/db/markers";
 import { type OverrideTarget, saveOverride } from "#/db/overrides";
-import { snapshots } from "#/db/schema";
 import type { DiffOptions } from "#/db/schema";
 import type { SnapshotRow } from "./compare";
 import { projectOf } from "./build-writes";
 import type { ProcessDeps } from "./process";
 import { RerunError, rediffShots } from "./rerun";
+import { buildShots } from "#/db/schema-unchanged-shots";
 
 /**
  * Saving a review-UI override (ob 1495): store it with its audit row, then re-diff the shots of the
@@ -77,7 +77,7 @@ export async function rediffTarget(
       ...unchanged,
       note: `build is ${build.status}: it is measured with the ${what} on its next run`,
     };
-  const rows = await deps.db.select().from(snapshots).where(eq(snapshots.buildId, build.id));
+  const rows = await deps.db.select().from(buildShots).where(eq(buildShots.buildId, build.id));
   const ids = rows.filter((row) => applies(row, target)).map((row) => row.id);
   if (ids.length === 0) return unchanged;
   try {

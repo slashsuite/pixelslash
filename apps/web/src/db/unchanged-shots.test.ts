@@ -1,0 +1,140 @@
+import { eq } from "drizzle-orm";
+import { describe, expect, test } from "vitest";
+import { context, rows, sha, upload, uploadLegacy } from "#/diff/test-builds";
+import { shot } from "#/diff/test-shots";
+import { DAY_MS } from "#/lib/retention";
+import { orgSweepBlobs } from "#/storage/blobs";
+import { must } from "#/test/must";
+import { countBuilds } from "./build-counts";
+import { sweepRetention } from "./retention";
+import { buildView } from "./review";
+import { builds, snapshots } from "./schema";
+import { materialise } from "./unchanged-shots";
+import { collapse, entriesOf, mainThenFeature, rowOf } from "./unchanged-shots-kit";
+import { refreshBuildStatus } from "./verdict";
+
+const shotsOf = async (...args: Parameters<typeof buildView>) =>
+  (await buildView(...args)).snapshots.map((s) => `${s.name}:${s.diffStatus}:${s.reviewState}`);
+
+describe("reading shots through build_shots", () => {
+  test("with real rows only, the review, the counts and the verdict read the rows", async () => {
+    const { ctx, feature } = await mainThenFeature();
+    const view = await buildView(ctx.db, ctx.projectId, feature.id);
+    expect(view.snapshots.map((s) => s.id).toSorted()).toEqual(
+      (await rows(ctx, feature)).map((r) => r.id).toSorted(),
+    );
+    expect(await shotsOf(ctx.db, ctx.projectId, feature.id)).toEqual([
+      "about:changed:pending",
+      "home:unchanged:pending",
+    ]);
+    expect((await countBuilds(ctx.db, [feature.id])).get(feature.id)).toMatchObject({
+      changed: 1,
+      unchanged: 1,
+    });
+    expect(await refreshBuildStatus(ctx.db, feature.id)).toBe("changes");
+  });
+
+  test("an entry reads as the shot it stands for: in the review, the counts and the verdict", async () => {
+    const { ctx, main, feature } = await mainThenFeature();
+    const id = await collapse(ctx, feature, "home");
+    expect(await rowOf(ctx, feature, "home")).toBeUndefined();
+    const view = await buildView(ctx.db, ctx.projectId, feature.id);
+    expect(await shotsOf(ctx.db, ctx.projectId, feature.id)).toEqual([
+      "about:changed:pending",
+      "home:unchanged:pending",
+    ]);
+    const home = must(view.snapshots.find((s) => s.name === "home"));
+    const base = must(await rowOf(ctx, main, "home"));
+    expect(home).toMatchObject({ id, imageKey: base.imageKey });
+    expect((await countBuilds(ctx.db, [feature.id])).get(feature.id)).toMatchObject({
+      changed: 1,
+      unchanged: 1,
+    });
+    expect(await refreshBuildStatus(ctx.db, feature.id)).toBe("changes");
+  });
+
+  test("a build whose shot is an entry still holds it: the next build without it has it removed", async () => {
+    const { ctx, feature } = await mainThenFeature();
+    await collapse(ctx, feature, "home");
+    const next = await upload(ctx, {
+      branch: "feature",
+      commit: sha(3),
+      mergeBase: sha(1),
+      ancestors: [sha(2)],
+      shots: [{ name: "about", png: shot() }],
+    });
+    expect(await shotsOf(ctx.db, ctx.projectId, next.id)).toContain("home:removed:pending");
+  });
+});
+
+describe("materialise", () => {
+  test("an entry's id becomes one real row with this build's identity, and the entry goes", async () => {
+    const { ctx, main, feature } = await mainThenFeature();
+    const id = await collapse(ctx, feature, "home");
+    const before = (await rows(ctx, feature)).length;
+    const real = await materialise(ctx.db, id);
+    expect(real).not.toBe(id);
+    expect(real).not.toContain("~");
+    const row = must(await rowOf(ctx, feature, "home"));
+    const base = must(await rowOf(ctx, main, "home"));
+    expect(row).toMatchObject({
+      id: real,
+      buildId: feature.id,
+      name: "home",
+      diffStatus: "unchanged",
+      reviewState: "pending",
+      baselineSnapshotId: base.id,
+      imageKey: base.imageKey,
+    });
+    expect((await rows(ctx, feature)).length).toBe(before + 1);
+    expect(await entriesOf(ctx, feature)).toEqual([]);
+    // Asked again (a second writer on the same entry), the same row comes back and none is added.
+    expect(await materialise(ctx.db, id)).toBe(real);
+    expect((await rows(ctx, feature)).length).toBe(before + 1);
+  });
+
+  test("a real id comes back as it is, and nothing is written", async () => {
+    const { ctx, feature } = await mainThenFeature();
+    const before = await rows(ctx, feature);
+    const about = must(before.find((r) => r.name === "about"));
+    expect(await materialise(ctx.db, about.id)).toBe(about.id);
+    expect(await rows(ctx, feature)).toEqual(before);
+  });
+});
+
+describe("retention", () => {
+  test("a base row only an entry reads is not swept with its build", async () => {
+    const now = new Date("2026-10-28T12:00:00Z");
+    const ctx = await context();
+    const old = await uploadLegacy(ctx, {
+      branch: "feature",
+      commit: sha(2),
+      shots: [{ name: "home", png: shot() }],
+    });
+    const fresh = await uploadLegacy(ctx, {
+      branch: "feature",
+      commit: sha(3),
+      ancestors: [sha(2)],
+      shots: [{ name: "home", png: shot() }],
+    });
+    await collapse(ctx, fresh, "home");
+    await ctx.db
+      .update(builds)
+      .set({ createdAt: new Date(now.getTime() - 40 * DAY_MS) })
+      .where(eq(builds.id, old.id));
+    const { plan } = await sweepRetention(
+      ctx.db,
+      (orgId) => orgSweepBlobs(ctx.blobs.store, orgId),
+      {
+        days: 30,
+        now,
+        dryRun: true,
+      },
+    );
+    expect(plan.expired).toEqual([]);
+    expect(plan.keptReferenced).toContain(old.id);
+    expect(await ctx.db.select().from(snapshots).where(eq(snapshots.buildId, old.id))).toHaveLength(
+      1,
+    );
+  });
+});

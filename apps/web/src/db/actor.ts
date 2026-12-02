@@ -3,7 +3,9 @@ import type { Build } from "./builds";
 import { type Db, NotFoundError } from "./db";
 import { effectiveDefaultBranch, effectiveProject, parentJoin, parentProjects } from "./effective";
 import type { Project } from "./orgs";
-import { type DiffLocation, builds, members, orgs, projects, snapshots, users } from "./schema";
+import { type DiffLocation, builds, members, orgs, projects, users } from "./schema";
+import { buildShots } from "./schema-unchanged-shots";
+import { shotById } from "./unchanged-shots";
 
 /**
  * Who an API request acts for (ob 1728): a CI token holds one project and can upload to it; an org
@@ -99,11 +101,11 @@ export async function actorProjects(db: Db, actor: Actor) {
 /** A shot of a project the actor may reach, with its build, project and org. */
 export async function actorSnapshot(db: Db, actor: Actor, snapshotId: string) {
   const [row] = await db
-    .select({ buildId: snapshots.buildId, projectId: projects.id, orgId: projects.orgId })
-    .from(snapshots)
-    .innerJoin(builds, eq(builds.id, snapshots.buildId))
+    .select({ buildId: buildShots.buildId, projectId: projects.id, orgId: projects.orgId })
+    .from(buildShots)
+    .innerJoin(builds, eq(builds.id, buildShots.buildId))
     .innerJoin(projects, eq(projects.id, builds.projectId))
-    .where(and(eq(snapshots.id, snapshotId), visible(db, actor)));
+    .where(and(shotById(snapshotId), visible(db, actor)));
   if (!row) throw new NotFoundError("snapshot");
   return row;
 }

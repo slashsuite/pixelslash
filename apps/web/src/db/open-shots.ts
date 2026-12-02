@@ -1,9 +1,9 @@
 import { eq } from "drizzle-orm";
 import { holdsChange } from "#/lib/snapshot-groups";
 import type { Db } from "./db";
-import { snapshots } from "./schema";
+import { buildShots } from "./schema-unchanged-shots";
 
-type Status = typeof snapshots.$inferSelect.diffStatus;
+type Status = typeof buildShots.$inferSelect.diffStatus;
 
 const kindOf = (diffStatus: Status, mainDiffStatus: Status): ChangedShot["kind"] =>
   diffStatus === "new" || (diffStatus !== "changed" && mainDiffStatus === "new")
@@ -35,19 +35,19 @@ export async function mostChangedShots(
 ): Promise<ChangedShot[]> {
   const rows = await db
     .select({
-      id: snapshots.id,
-      name: snapshots.name,
-      viewport: snapshots.viewport,
-      theme: snapshots.theme,
-      diffStatus: snapshots.diffStatus,
-      mainDiffStatus: snapshots.mainDiffStatus,
-      diffResult: snapshots.diffResult,
-      mainDiffResult: snapshots.mainDiffResult,
-      carriedFrom: snapshots.carriedFrom,
-      staleOf: snapshots.staleOf,
+      id: buildShots.id,
+      name: buildShots.name,
+      viewport: buildShots.viewport,
+      theme: buildShots.theme,
+      diffStatus: buildShots.diffStatus,
+      mainDiffStatus: buildShots.mainDiffStatus,
+      diffResult: buildShots.diffResult,
+      mainDiffResult: buildShots.mainDiffResult,
+      carriedFrom: buildShots.carriedFrom,
+      staleOf: buildShots.staleOf,
     })
-    .from(snapshots)
-    .where(eq(snapshots.buildId, buildId));
+    .from(buildShots)
+    .where(eq(buildShots.buildId, buildId));
   return rows
     .filter(holdsChange)
     .map(

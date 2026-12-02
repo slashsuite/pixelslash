@@ -23,6 +23,8 @@ import {
   builds,
   snapshots,
 } from "./schema";
+import { buildShots, unchangedShots } from "./schema-unchanged-shots";
+import { shotById } from "./unchanged-shots";
 
 export type Build = typeof builds.$inferSelect;
 
@@ -348,7 +350,12 @@ export async function finaliseBuild(
     .from(snapshots)
     // Removed markers are written by the diff, not uploaded, so they never count as deliveries.
     .where(and(eq(snapshots.buildId, build.id), heldShot()));
-  const actual = held?.n ?? 0;
+  // An unchanged shot held without a row of its own is a delivered shot too (`unchanged_shots`).
+  const [narrow] = await db
+    .select({ n: count() })
+    .from(unchangedShots)
+    .where(eq(unchangedShots.buildId, build.id));
+  const actual = (held?.n ?? 0) + (narrow?.n ?? 0);
   if (actual !== expected) throw new SnapshotCountError(expected, actual);
   // A retry after a lost reply: the build already moved on and is being, or has been, diffed.
   if (build.status !== "uploading") return build;
@@ -365,9 +372,9 @@ export async function finaliseBuild(
  */
 export async function snapshotDiffOptions(db: Db, snapshotId: string): Promise<DiffOptions> {
   const [row] = await db
-    .select({ diffOptions: snapshots.diffOptions })
-    .from(snapshots)
-    .where(eq(snapshots.id, snapshotId));
+    .select({ diffOptions: buildShots.diffOptions })
+    .from(buildShots)
+    .where(shotById(snapshotId));
   if (!row) throw new NotFoundError("snapshot");
   return row.diffOptions;
 }

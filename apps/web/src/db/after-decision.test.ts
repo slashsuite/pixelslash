@@ -12,7 +12,7 @@ const block = { x: 8, y: 8, w: 12, h: 12, rgb: RED };
 async function changedBuild() {
   let pending: string | null = null;
   const ctx = await context((query, exec) => {
-    if (pending === null || !query.includes('from "snapshots" left join')) return;
+    if (pending === null || !query.includes('from "build_shots" left join')) return;
     exec(pending);
     pending = null;
   });

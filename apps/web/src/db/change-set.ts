@@ -4,7 +4,8 @@ import { inChunks } from "./chunks";
 import { commitGroup, hasSubprojects } from "./commit-group";
 import { type Db, NotFoundError } from "./db";
 import { type SnapshotView, afterDecision, inReviewOrder } from "./review";
-import { type BuildStatus, builds, projects, snapshots } from "./schema";
+import { type BuildStatus, builds, projects } from "./schema";
+import { buildShots } from "./schema-unchanged-shots";
 
 /*
  * A commit's change set: every shot that holds a change in the newest build of a top-level project
@@ -18,21 +19,21 @@ import { type BuildStatus, builds, projects, snapshots } from "./schema";
 export type ShotRef = { projectId: string; buildId: string; snapshotId: string };
 
 const STEP_COLUMNS = {
-  id: snapshots.id,
-  buildId: snapshots.buildId,
-  name: snapshots.name,
-  platform: snapshots.platform,
-  browser: snapshots.browser,
-  viewport: snapshots.viewport,
-  theme: snapshots.theme,
-  diffStatus: snapshots.diffStatus,
-  mainDiffStatus: snapshots.mainDiffStatus,
-  rebaselineNeeded: snapshots.rebaselineNeeded,
-  carriedFrom: snapshots.carriedFrom,
-  staleOf: snapshots.staleOf,
-  reviewState: snapshots.reviewState,
-  flakeId: snapshots.flakeId,
-  flakyPolicy: snapshots.flakyPolicy,
+  id: buildShots.id,
+  buildId: buildShots.buildId,
+  name: buildShots.name,
+  platform: buildShots.platform,
+  browser: buildShots.browser,
+  viewport: buildShots.viewport,
+  theme: buildShots.theme,
+  diffStatus: buildShots.diffStatus,
+  mainDiffStatus: buildShots.mainDiffStatus,
+  rebaselineNeeded: buildShots.rebaselineNeeded,
+  carriedFrom: buildShots.carriedFrom,
+  staleOf: buildShots.staleOf,
+  reviewState: buildShots.reviewState,
+  flakeId: buildShots.flakeId,
+  flakyPolicy: buildShots.flakyPolicy,
 };
 
 /**
@@ -41,7 +42,7 @@ const STEP_COLUMNS = {
  */
 const shotsOf = (db: Db, buildIds: string[]) =>
   inChunks(buildIds, 0, (part) =>
-    db.select(STEP_COLUMNS).from(snapshots).where(inArray(snapshots.buildId, part)),
+    db.select(STEP_COLUMNS).from(buildShots).where(inArray(buildShots.buildId, part)),
   );
 
 type Step = ShotRef & { shot: Awaited<ReturnType<typeof shotsOf>>[number]; decidable: boolean };

@@ -1,7 +1,9 @@
 import { and, eq, inArray, lt, or } from "drizzle-orm";
 import type { Db } from "./db";
 import { heldShot, notSkippedFlaky } from "./markers";
-import { builds, snapshots } from "./schema";
+import { builds } from "./schema";
+import { buildShots } from "./schema-unchanged-shots";
+import { amongBuilds } from "./unchanged-shots";
 
 /**
  * True when no earlier build of the project holds a shot that baseline selection could pick (ob 1718):
@@ -11,24 +13,28 @@ import { builds, snapshots } from "./schema";
  */
 export async function isFirstBuild(db: Db, build: typeof builds.$inferSelect): Promise<boolean> {
   const [earlier] = await db
-    .select({ id: snapshots.id })
-    .from(snapshots)
-    .innerJoin(builds, eq(builds.id, snapshots.buildId))
+    .select({ id: buildShots.id })
+    .from(buildShots)
+    .innerJoin(builds, eq(builds.id, buildShots.buildId))
     .where(
       and(
-        eq(builds.projectId, build.projectId),
-        or(
-          lt(builds.createdAt, build.createdAt),
-          and(eq(builds.createdAt, build.createdAt), lt(builds.id, build.id)),
+        amongBuilds(
+          and(
+            eq(builds.projectId, build.projectId),
+            or(
+              lt(builds.createdAt, build.createdAt),
+              and(eq(builds.createdAt, build.createdAt), lt(builds.id, build.id)),
+            ),
+            inArray(builds.status, ["changes", "passed"]),
+          ),
         ),
-        inArray(builds.status, ["changes", "passed"]),
         or(
           eq(builds.status, "passed"),
-          eq(snapshots.reviewState, "accepted"),
+          eq(buildShots.reviewState, "accepted"),
           eq(builds.branch, build.branch),
         ),
-        heldShot(),
-        notSkippedFlaky(),
+        heldShot(buildShots),
+        notSkippedFlaky(buildShots),
       ),
     )
     .limit(1);

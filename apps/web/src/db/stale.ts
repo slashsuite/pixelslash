@@ -3,7 +3,9 @@ import { type StaleCause, type StaleItem, type StalePlatform, type StaleShot } f
 import { inChunks } from "./chunks";
 import { type Db, NotFoundError } from "./db";
 import { heldShot } from "./markers";
-import { builds, projects, snapshots, users } from "./schema";
+import { builds, projects, users } from "./schema";
+import { buildShots } from "./schema-unchanged-shots";
+import { amongBuilds } from "./unchanged-shots";
 
 /**
  * Stale twins (PS-297). A native shot is stale when the web shot of the same name and theme was
@@ -75,15 +77,15 @@ export const keyOf = (s: { name: string; theme: string }) => JSON.stringify([s.n
 /** The names of the native shots in scope: where a stale key can be. Empty for a web-only project. */
 async function nativeNames(db: Db, scope: StaleScope): Promise<string[]> {
   const rows = await db
-    .selectDistinct({ name: snapshots.name })
-    .from(snapshots)
-    .innerJoin(builds, eq(builds.id, snapshots.buildId))
+    .selectDistinct({ name: buildShots.name })
+    .from(buildShots)
     .where(
       and(
-        inArray(builds.projectId, scope.projectIds),
-        inArray(snapshots.platform, [...NATIVE]),
-        inArray(builds.status, [...DIFFED]),
-        heldShot(),
+        amongBuilds(
+          and(inArray(builds.projectId, scope.projectIds), inArray(builds.status, [...DIFFED])),
+        ),
+        inArray(buildShots.platform, [...NATIVE]),
+        heldShot(buildShots),
       ),
     );
   return rows.map((r) => r.name);
@@ -98,28 +100,28 @@ async function changeCauses(
   const rows = await inChunks(names, OTHER_PARAMS + scope.projectIds.length, (part) =>
     db
       .select({
-        snapshotId: snapshots.id,
-        buildId: snapshots.buildId,
+        snapshotId: buildShots.id,
+        buildId: buildShots.buildId,
         projectId: builds.projectId,
-        name: snapshots.name,
-        theme: snapshots.theme,
-        carriedFrom: snapshots.carriedFrom,
-        reviewedAt: snapshots.reviewedAt,
+        name: buildShots.name,
+        theme: buildShots.theme,
+        carriedFrom: buildShots.carriedFrom,
+        reviewedAt: buildShots.reviewedAt,
         userName: users.name,
         login: users.login,
       })
-      .from(snapshots)
-      .innerJoin(builds, eq(builds.id, snapshots.buildId))
-      .leftJoin(users, eq(users.id, snapshots.reviewedBy))
+      .from(buildShots)
+      .innerJoin(builds, eq(builds.id, buildShots.buildId))
+      .leftJoin(users, eq(users.id, buildShots.reviewedBy))
       .where(
         and(
-          inArray(builds.projectId, scope.projectIds),
-          inArray(snapshots.name, part),
-          notInArray(snapshots.platform, [...NATIVE]),
-          eq(snapshots.diffStatus, "changed"),
-          eq(snapshots.reviewState, "accepted"),
-          isNotNull(snapshots.reviewedBy),
-          isNotNull(snapshots.reviewedAt),
+          amongBuilds(inArray(builds.projectId, scope.projectIds)),
+          inArray(buildShots.name, part),
+          notInArray(buildShots.platform, [...NATIVE]),
+          eq(buildShots.diffStatus, "changed"),
+          eq(buildShots.reviewState, "accepted"),
+          isNotNull(buildShots.reviewedBy),
+          isNotNull(buildShots.reviewedAt),
         ),
       ),
   );
@@ -169,31 +171,32 @@ async function nativesOf(db: Db, scope: StaleScope, names: string[]): Promise<Na
   const rows = await inChunks(names, OTHER_PARAMS + scope.projectIds.length, (part) =>
     db
       .select({
-        id: snapshots.id,
-        buildId: snapshots.buildId,
+        id: buildShots.id,
+        buildId: buildShots.buildId,
         projectId: builds.projectId,
-        name: snapshots.name,
-        theme: snapshots.theme,
-        platform: snapshots.platform,
-        browser: snapshots.browser,
-        viewport: snapshots.viewport,
+        name: buildShots.name,
+        theme: buildShots.theme,
+        platform: buildShots.platform,
+        browser: buildShots.browser,
+        viewport: buildShots.viewport,
         builtAt: builds.createdAt,
-        reviewState: snapshots.reviewState,
-        reviewedBy: snapshots.reviewedBy,
-        carriedFrom: snapshots.carriedFrom,
+        reviewState: buildShots.reviewState,
+        reviewedBy: buildShots.reviewedBy,
+        carriedFrom: buildShots.carriedFrom,
       })
-      .from(snapshots)
-      .innerJoin(builds, eq(builds.id, snapshots.buildId))
+      .from(buildShots)
+      .innerJoin(builds, eq(builds.id, buildShots.buildId))
       .where(
         and(
-          inArray(builds.projectId, scope.projectIds),
-          inArray(snapshots.name, part),
-          inArray(snapshots.platform, [...NATIVE]),
-          inArray(builds.status, [...DIFFED]),
-          heldShot(),
+          amongBuilds(
+            and(inArray(builds.projectId, scope.projectIds), inArray(builds.status, [...DIFFED])),
+          ),
+          inArray(buildShots.name, part),
+          inArray(buildShots.platform, [...NATIVE]),
+          heldShot(buildShots),
         ),
       )
-      .orderBy(desc(builds.createdAt), desc(snapshots.id)),
+      .orderBy(desc(builds.createdAt), desc(buildShots.id)),
   );
   return rows.flatMap((r) =>
     r.platform === "android" || r.platform === "ios"

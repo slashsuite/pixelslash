@@ -1,6 +1,8 @@
 import { and, eq } from "drizzle-orm";
 import type { Db } from "./db";
 import { builds, snapshots } from "./schema";
+import { buildShots } from "./schema-unchanged-shots";
+import { shotById } from "./unchanged-shots";
 
 /** The build whose shot this shot was first compared with: what the viewer's left pane shows. */
 export type BaselineBuild = {
@@ -23,10 +25,11 @@ export async function baselineBuildOf(
   input: { projectId: string; snapshotId: string; defaultBranch: string },
 ): Promise<BaselineBuild | null> {
   const [shot] = await db
-    .select({ baselineSnapshotId: snapshots.baselineSnapshotId })
-    .from(snapshots)
-    .where(eq(snapshots.id, input.snapshotId));
+    .select({ baselineSnapshotId: buildShots.baselineSnapshotId })
+    .from(buildShots)
+    .where(shotById(input.snapshotId));
   if (!shot?.baselineSnapshotId) return null;
+  // A baseline is always a real row (a row-less shot names its base), so it is read by its own id.
   const [base] = await db
     .select({
       snapshotId: snapshots.id,

@@ -7,6 +7,7 @@ import type { Db } from "./db";
 import { heldShot, notSkippedFlaky } from "./markers";
 import { builds, flakes, projects, snapshots } from "./schema";
 import { effectiveDefaultBranch, parentJoin, parentProjects } from "./effective";
+import { unchangedShots } from "./schema-unchanged-shots";
 
 /**
  * Retention (PS-239): a build older than the window, on a branch that is not its project's
@@ -278,6 +279,25 @@ async function referencesAmong(db: Db, candidates: Candidate[]): Promise<Map<str
     for (const row of rows) {
       point(row.buildId, ownerOfShot.get(row.baselineSnapshotId ?? ""));
       point(row.buildId, ownerOfShot.get(row.carriedFrom ?? ""));
+    }
+    // An unchanged shot held without a row of its own reads its base's pixels, and its main
+    // baseline's key, from those rows: they stay while it does.
+    const narrow = await db
+      .select({
+        buildId: unchangedShots.buildId,
+        baselineSnapshotId: unchangedShots.baselineSnapshotId,
+        mainBaselineSnapshotId: unchangedShots.mainBaselineSnapshotId,
+      })
+      .from(unchangedShots)
+      .where(
+        or(
+          inArray(unchangedShots.baselineSnapshotId, shots),
+          inArray(unchangedShots.mainBaselineSnapshotId, shots),
+        ),
+      );
+    for (const row of narrow) {
+      point(row.buildId, ownerOfShot.get(row.baselineSnapshotId));
+      point(row.buildId, ownerOfShot.get(row.mainBaselineSnapshotId ?? ""));
     }
     return true;
   });

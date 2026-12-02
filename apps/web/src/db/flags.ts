@@ -2,6 +2,8 @@ import { and, asc, desc, eq, isNull, lt, or } from "drizzle-orm";
 import { type Db, NotFoundError } from "./db";
 import { getProject } from "./orgs";
 import { type FlagKind, type IgnoreRect, builds, detectionFlags, snapshots, users } from "./schema";
+import { buildShots } from "./schema-unchanged-shots";
+import { materialise, shotById } from "./unchanged-shots";
 
 /**
  * Detection flags (ob 1721): a reviewer's word that the diff got a shot wrong. Every call checks
@@ -22,10 +24,10 @@ export type SnapshotFlag = FlagInput & {
 
 async function snapshotInProject(db: Db, projectId: string, snapshotId: string) {
   const [row] = await db
-    .select({ id: snapshots.id })
-    .from(snapshots)
-    .innerJoin(builds, eq(builds.id, snapshots.buildId))
-    .where(and(eq(snapshots.id, snapshotId), eq(builds.projectId, projectId)));
+    .select({ id: buildShots.id })
+    .from(buildShots)
+    .innerJoin(builds, eq(builds.id, buildShots.buildId))
+    .where(and(shotById(snapshotId), eq(builds.projectId, projectId)));
   if (!row) throw new NotFoundError("snapshot");
 }
 
@@ -36,6 +38,8 @@ export async function flagSnapshot(
 ): Promise<void> {
   await getProject(db, input.userId, input.projectId);
   await snapshotInProject(db, input.projectId, input.snapshotId);
+  // A flag names a row: a shot held without one gets one first.
+  const snapshotId = await materialise(db, input.snapshotId);
   // An edited flag is new work: whatever was exported from the old one no longer stands for it.
   const fields = {
     kind: input.kind,
@@ -49,7 +53,7 @@ export async function flagSnapshot(
     .values({
       id: crypto.randomUUID(),
       projectId: input.projectId,
-      snapshotId: input.snapshotId,
+      snapshotId,
       createdBy: input.userId,
       ...fields,
     })

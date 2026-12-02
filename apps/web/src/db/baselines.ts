@@ -4,7 +4,9 @@ import type { Build } from "./builds";
 import { pixelsOf } from "./approved-earlier";
 import { inChunks } from "./chunks";
 import { heldShot, notSkippedFlaky } from "./markers";
-import { builds, type IgnoreRect, snapshots } from "./schema";
+import { builds, type IgnoreRect } from "./schema";
+import { buildShots } from "./schema-unchanged-shots";
+import { amongBuilds } from "./unchanged-shots";
 
 /**
  * Baseline selection (ob 1470, ob 1712), with no git access: the CLI uploads the merge-base and
@@ -162,51 +164,56 @@ async function queryCandidates(db: Db, build: PickFor, options: PickOptions): Pr
   const read = (reach: SQL | undefined) =>
     db
       .select({
-        id: snapshots.id,
-        buildId: snapshots.buildId,
-        name: snapshots.name,
-        platform: snapshots.platform,
-        browser: snapshots.browser,
-        viewport: snapshots.viewport,
-        theme: snapshots.theme,
-        ignore: snapshots.ignore,
-        envFingerprint: snapshots.envFingerprint,
-        imageKey: snapshots.imageKey,
-        imageSha256: snapshots.imageSha256,
-        imageSize: snapshots.imageSize,
+        // A row-less shot's pixels are its base's, and a baseline names a real row.
+        id: buildShots.sourceId,
+        buildId: buildShots.buildId,
+        name: buildShots.name,
+        platform: buildShots.platform,
+        browser: buildShots.browser,
+        viewport: buildShots.viewport,
+        theme: buildShots.theme,
+        ignore: buildShots.ignore,
+        envFingerprint: buildShots.envFingerprint,
+        imageKey: buildShots.imageKey,
+        imageSha256: buildShots.imageSha256,
+        imageSize: buildShots.imageSize,
         branch: builds.branch,
         commitSha: builds.commitSha,
         createdAt: builds.createdAt,
         buildStatus: builds.status,
-        diffStatus: snapshots.diffStatus,
-        reviewState: snapshots.reviewState,
-        carriedFrom: snapshots.carriedFrom,
-        mainBaselineKey: snapshots.mainBaselineKey,
-        mainDiffStatus: snapshots.mainDiffStatus,
+        diffStatus: buildShots.diffStatus,
+        reviewState: buildShots.reviewState,
+        carriedFrom: buildShots.carriedFrom,
+        mainBaselineKey: buildShots.mainBaselineKey,
+        mainDiffStatus: buildShots.mainDiffStatus,
       })
-      .from(snapshots)
-      .innerJoin(builds, eq(builds.id, snapshots.buildId))
+      .from(buildShots)
+      .innerJoin(builds, eq(builds.id, buildShots.buildId))
       .where(
         and(
-          eq(builds.projectId, build.projectId),
-          ne(builds.id, build.id),
-          // A build created after this one cannot be its baseline.
-          lte(builds.createdAt, build.createdAt),
-          inArray(builds.status, ["changes", "passed"]),
-          options.decidedBy &&
-            or(isNull(builds.decidedAt), lte(builds.decidedAt, options.decidedBy)),
+          amongBuilds(
+            and(
+              eq(builds.projectId, build.projectId),
+              ne(builds.id, build.id),
+              // A build created after this one cannot be its baseline.
+              lte(builds.createdAt, build.createdAt),
+              inArray(builds.status, ["changes", "passed"]),
+              options.decidedBy &&
+                or(isNull(builds.decidedAt), lte(builds.decidedAt, options.decidedBy)),
+              // The reach filter belongs in SQL: the same 128 MB isolate that runs the diff has no
+              // business reading every accepted shot the project has ever held.
+              reach,
+            ),
+          ),
           or(
             eq(builds.status, "passed"),
-            eq(snapshots.reviewState, "accepted"),
+            eq(buildShots.reviewState, "accepted"),
             eq(builds.branch, build.branch),
           ),
           // A removed row is a marker, not an image of that build: it can never be a baseline.
-          heldShot(),
+          heldShot(buildShots),
           // A flaky shot its config skips is never a baseline unless a reviewer accepted it (ob 1724).
-          notSkippedFlaky(),
-          // The reach filter belongs in SQL: the same 128 MB isolate that runs the diff has no
-          // business reading every accepted shot the project has ever held.
-          reach,
+          notSkippedFlaky(buildShots),
         ),
       );
   const own = await read(eq(builds.branch, build.branch));
@@ -335,20 +342,21 @@ async function removedSince(
   if (!baselineBuildId) return [];
   const rows = await db
     .select({
-      id: snapshots.id,
-      name: snapshots.name,
-      platform: snapshots.platform,
-      browser: snapshots.browser,
-      viewport: snapshots.viewport,
-      theme: snapshots.theme,
-      ignore: snapshots.ignore,
-      envFingerprint: snapshots.envFingerprint,
-      imageKey: snapshots.imageKey,
-      imageSha256: snapshots.imageSha256,
-      imageSize: snapshots.imageSize,
+      // A row-less shot is held too (not removed); its marker would name its base's row.
+      id: buildShots.sourceId,
+      name: buildShots.name,
+      platform: buildShots.platform,
+      browser: buildShots.browser,
+      viewport: buildShots.viewport,
+      theme: buildShots.theme,
+      ignore: buildShots.ignore,
+      envFingerprint: buildShots.envFingerprint,
+      imageKey: buildShots.imageKey,
+      imageSha256: buildShots.imageSha256,
+      imageSize: buildShots.imageSize,
     })
-    .from(snapshots)
-    .where(and(eq(snapshots.buildId, baselineBuildId), heldShot()));
+    .from(buildShots)
+    .where(and(eq(buildShots.buildId, baselineBuildId), heldShot(buildShots)));
   return rows.filter((row) => !keys.has(snapshotKeyOf(row)));
 }
 

@@ -8,7 +8,7 @@ import {
 } from "#/lib/snapshot-groups";
 import { inChunks } from "./chunks";
 import type { Db } from "./db";
-import { snapshots } from "./schema";
+import { buildShots } from "./schema-unchanged-shots";
 
 export type BuildCounts = Record<SnapshotGroup, number> & {
   pending: number;
@@ -68,15 +68,15 @@ export function sumCounts(all: Iterable<BuildCounts>): BuildCounts {
 
 /** The grouped columns of `countBuilds`: each is selected and grouped by. */
 const statColumns = {
-  buildId: snapshots.buildId,
-  diffStatus: snapshots.diffStatus,
-  mainDiffStatus: snapshots.mainDiffStatus,
-  rebaselineNeeded: snapshots.rebaselineNeeded,
-  reviewState: snapshots.reviewState,
-  carried: isNotNull(snapshots.carriedFrom),
-  stale: isNotNull(snapshots.staleOf),
-  flaky: isNotNull(snapshots.flakeId),
-  flakyPolicy: snapshots.flakyPolicy,
+  buildId: buildShots.buildId,
+  diffStatus: buildShots.diffStatus,
+  mainDiffStatus: buildShots.mainDiffStatus,
+  rebaselineNeeded: buildShots.rebaselineNeeded,
+  reviewState: buildShots.reviewState,
+  carried: isNotNull(buildShots.carriedFrom),
+  stale: isNotNull(buildShots.staleOf),
+  flaky: isNotNull(buildShots.flakeId),
+  flakyPolicy: buildShots.flakyPolicy,
 };
 
 /** The against-main group (`changed` or `new`) a carried shot is filed under instead of its own, else null. */
@@ -98,8 +98,8 @@ export async function countBuilds(db: Db, buildIds: string[]): Promise<Map<strin
   const stats = await inChunks(buildIds, 0, (part) =>
     db
       .select({ ...statColumns, n: count() })
-      .from(snapshots)
-      .where(inArray(snapshots.buildId, part))
+      .from(buildShots)
+      .where(inArray(buildShots.buildId, part))
       .groupBy(...Object.values(statColumns)),
   );
   for (const stat of stats) {
