@@ -3,7 +3,7 @@ import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { expect, expectHydrated, open, test } from "./fixtures";
 import { SHA_MAIN, SHA_WORK, uploadBuild } from "./api-upload";
 import { png } from "./png";
-import { fitOf, highlightToggle, regionBoxes } from "./snapshot-viewer";
+import { fitOf, highlightToggle, layoutOf, regionBoxes } from "./snapshot-viewer";
 
 /**
  * The compare view of one changed shot, on a wide screen: the counters, the highlight that is on as
@@ -234,36 +234,6 @@ test("at Fit a pair fills the pane's width at one scale, up to 6x", async ({ pag
     expect(fit.upscaled).toBe("true");
   });
 });
-
-/**
- * The tops and bottoms of the Main and Branch panes of shot `name` (the figures round its images),
- * and the empty band under the page's content at the top of the page: the viewport's height less
- * the lowest bottom of the viewer and the side panel, in CSS px.
- */
-async function layoutOf(page: Page, name: string) {
-  await page.evaluate(() => window.scrollTo(0, 0));
-  const pane = (alt: string) =>
-    page.getByRole("img", { name: alt, exact: true }).evaluate((img) => {
-      const figure = img.closest("figure");
-      if (!figure) throw new Error("the image is not in a pane");
-      const { top, bottom, width } = figure.getBoundingClientRect();
-      return { top, bottom, width };
-    });
-  const main = await pane(`${name} on main`);
-  const branch = await pane(`${name} on the branch`);
-  const { viewer, band } = await page.evaluate(() => {
-    const parts = [
-      document.querySelector('section[aria-label="Snapshot viewer"]'),
-      document.querySelector('[aria-label="Review panel"]'),
-    ].flatMap((part) => (part ? [part.getBoundingClientRect()] : []));
-    const lowest = Math.max(...parts.map((rect) => rect.bottom));
-    return {
-      viewer: parts[0]?.width ?? 0,
-      band: window.innerHeight - Math.min(lowest, window.innerHeight),
-    };
-  });
-  return { main, branch, viewer, band };
-}
 
 test("at Fit a short wide pair stacks and fills the screen, light and dark", async ({
   page,

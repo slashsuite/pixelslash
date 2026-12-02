@@ -146,3 +146,37 @@ export async function fitOf(page: Page, name: string, side: "main" | "branch" = 
     };
   });
 }
+
+/**
+ * The tops and bottoms of the Main and Branch panes of shot `name` (the figures round its images),
+ * and the empty band under the page's content at the top of the page: the viewport's height less
+ * the lowest bottom of the viewer and the side panel, in CSS px.
+ */
+export async function layoutOf(page: Page, name: string) {
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const pane = async (alt: string) => {
+    const image = page.getByRole("img", { name: alt, exact: true });
+    await expect(image).toBeVisible();
+    return image.evaluate((img) => {
+      const figure = img.closest("figure");
+      if (!figure) throw new Error("the image is not in a pane");
+      const { top, bottom, width } = figure.getBoundingClientRect();
+      return { top, bottom, width };
+    });
+  };
+  const main = await pane(`${name} on main`);
+  const branch = await pane(`${name} on the branch`);
+  const { viewer, band } = await page.evaluate(() => {
+    const section = document.querySelector('section[aria-label="Snapshot viewer"]');
+    if (!section) throw new Error("no viewer on the page");
+    const viewerRect = section.getBoundingClientRect();
+    // The side panel is folded away at Fit; when it is open its bottom counts too.
+    const panel = document.querySelector('[aria-label="Review panel"]');
+    const lowest = Math.max(viewerRect.bottom, panel?.getBoundingClientRect().bottom ?? 0);
+    return {
+      viewer: viewerRect.width,
+      band: window.innerHeight - Math.min(lowest, window.innerHeight),
+    };
+  });
+  return { main, branch, viewer, band };
+}
