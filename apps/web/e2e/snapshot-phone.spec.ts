@@ -94,42 +94,26 @@ const onTop = (control: Locator) =>
 
 async function noControlCovered(page: Page) {
   const bottom = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
-  const controls: [string, Locator, Locator][] = [
+  // The toggles are each checked by their selected radio; the bar's buttons are listed too, so a
+  // bar that stops sticking (or a page that scrolls them under the header) fails here as well.
+  const controls: [string, Locator][] = [
     [
       "View mode",
-      page.getByRole("radiogroup", { name: "View mode" }),
       page.getByRole("radiogroup", { name: "View mode" }).getByRole("radio", { checked: true }),
     ],
     [
       "Scale",
-      page.getByRole("radiogroup", { name: "Scale" }),
       page.getByRole("radiogroup", { name: "Scale" }).getByRole("radio", { checked: true }),
     ],
-    [
-      "Accept",
-      page.getByRole("button", { name: /^Accept/ }),
-      page.getByRole("button", { name: /^Accept/ }),
-    ],
-    [
-      "Reject",
-      page.getByRole("button", { name: /^Reject/ }),
-      page.getByRole("button", { name: /^Reject/ }),
-    ],
-    [
-      "Previous shot",
-      page.getByRole("button", { name: "Previous shot" }),
-      page.getByRole("button", { name: "Previous shot" }),
-    ],
-    [
-      "Next shot",
-      page.getByRole("button", { name: "Next shot" }),
-      page.getByRole("button", { name: "Next shot" }),
-    ],
+    ["Accept", page.getByRole("button", { name: /^Accept/ })],
+    ["Reject", page.getByRole("button", { name: /^Reject/ })],
+    ["Previous shot", page.getByRole("button", { name: "Previous shot" })],
+    ["Next shot", page.getByRole("button", { name: "Next shot" })],
   ];
   await inOrder([0, HEIGHT / 2, HEIGHT, bottom], async (y) => {
-    await inOrder(controls, async ([name, control, focusable]) => {
+    await inOrder(controls, async ([name, control]) => {
       await page.evaluate((to) => window.scrollTo(0, to), y);
-      await focusable.focus();
+      await control.focus();
       expect(await onTop(control), `${name}, focused from scroll ${y}`).toBe(true);
       return true;
     });
@@ -156,6 +140,10 @@ for (const scheme of ["light", "dark"] as const) {
           name: `Switch to ${scheme === "dark" ? "light" : "dark"} theme`,
         }),
       ).toBeVisible();
+      // And the page itself is in that scheme: the kit's dark tokens hang off `html.dark`.
+      expect(await page.evaluate(() => document.documentElement.matches(".dark"))).toBe(
+        scheme === "dark",
+      );
 
       await test.step("one screen down, the stuck part is at most a fifth of the height", async () => {
         const stuck = await stuckHeightOneScreenDown(page);
