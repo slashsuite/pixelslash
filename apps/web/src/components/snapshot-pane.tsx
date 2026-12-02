@@ -8,6 +8,7 @@ import {
   type IgnoreArea,
   IgnoreAreas,
   RegionBoxes,
+  type FitTo,
   type Scale,
   Viewport,
 } from "#/components/snapshot-frame";
@@ -102,6 +103,7 @@ export function Pane({
   width,
   height,
   boxes,
+  fitTo,
   scale,
   crop,
   marks,
@@ -117,6 +119,8 @@ export function Pane({
   width: number | null;
   height: number | null;
   boxes: DiffResult["regions"] | null;
+  /** The pair's box at Fit, so this pane is drawn at the same scale as the other; null on its own. */
+  fitTo: FitTo | null;
   scale: Scale;
   crop: Crop | null;
   composition?: Composition | null | undefined;
@@ -140,7 +144,7 @@ export function Pane({
         )}
       </figcaption>
       {url ? (
-        <Viewport width={width} height={height} scale={scale} crop={crop}>
+        <Viewport width={width} height={height} fitTo={fitTo} scale={scale} crop={crop}>
           <ShotImage url={url} alt={alt}>
             {(natural) => (
               <>

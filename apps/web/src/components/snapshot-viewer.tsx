@@ -1,10 +1,10 @@
 import { CardGrid } from "@slashsuite/ui-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type Crop, changeCrop } from "../../../../packages/engine/src/report-crop.ts";
 import type { Composition } from "#/components/composition";
 import { BaseSwitch } from "#/components/snapshot-base";
 import { type Mode, type PanelToggle, ViewerControls } from "#/components/snapshot-controls";
-import type { Scale } from "#/components/snapshot-frame";
+import type { FitTo, Scale } from "#/components/snapshot-frame";
 import { type Marking, Pane } from "#/components/snapshot-pane";
 import { OverlayControls, SnapshotOverlay, useOverlay } from "#/components/snapshot-overlay";
 import { SliderControls, SnapshotSlider, useSlider } from "#/components/snapshot-slider";
@@ -39,7 +39,16 @@ type Shots = {
   names?: BaseNames;
 };
 
-/** Main (or the earlier build) and Branch next to each other, each at its own measured size. */
+/** The box both panes are fitted into: the wider and the taller side; none when nothing measured. */
+function pairBox(result: DiffResult | null): FitTo | null {
+  if (!result) return null;
+  return {
+    width: Math.max(result.mainWidth, result.branchWidth),
+    height: Math.max(result.mainHeight, result.branchHeight),
+  };
+}
+
+/** Main (or the earlier build) and Branch next to each other, at one scale for the pair. */
 function SideBySide({
   name,
   names = MAIN_NAMES,
@@ -59,6 +68,7 @@ function SideBySide({
   Marking & { showFindings: boolean; highlight: boolean; scale: Scale; crop: Crop | null }) {
   const marking = { marks, onDraw, ignored };
   const regions = result && highlight ? result.regions : null;
+  const fitTo = pairBox(result);
   return (
     <CardGrid columns={2}>
       <Pane
@@ -68,6 +78,7 @@ function SideBySide({
         alt={`${name} ${names.alt}`}
         empty="No baseline to compare with."
         boxes={regions}
+        fitTo={fitTo}
         scale={scale}
         crop={crop}
         {...marking}
@@ -79,6 +90,7 @@ function SideBySide({
         alt={`${name} on the branch`}
         empty={removed ? "The branch no longer has this shot." : "This shot has no branch image."}
         boxes={regions}
+        fitTo={fitTo}
         scale={scale}
         crop={crop}
         composition={showFindings ? composition : null}
@@ -157,6 +169,27 @@ function useHighlight(snapshotId: string, byDefault: boolean) {
   return [on, (next: boolean) => setAsked({ snapshotId, on: next })] as const;
 }
 
+/**
+ * Publishes the height of the viewer's own bar (the compare switch, when there is one, and the
+ * controls, however many rows they wrap to) as `--viewer-bar` on the viewer, so the stage's height
+ * leaves exactly that room above a fitted shot.
+ */
+function useViewerBar() {
+  const viewer = useRef<HTMLElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const section = viewer.current;
+    const top = bar.current;
+    if (!section || !top || typeof ResizeObserver === "undefined") return undefined;
+    const publish = () => section.style.setProperty("--viewer-bar", `${top.offsetHeight}px`);
+    publish();
+    const observer = new ResizeObserver(publish);
+    observer.observe(top);
+    return () => observer.disconnect();
+  }, []);
+  return { viewer, bar };
+}
+
 /** The toolbar part that belongs to the slider or the overlay; nothing for side by side. */
 function modeControlsOf(
   mode: Mode,
@@ -226,27 +259,33 @@ export function SnapshotViewer({
   const crop = cropOf(result);
   const draw = overlapDraw(onDraw, result);
   const shown = { highlight, scale, crop };
+  const { viewer, bar } = useViewerBar();
+  // The stage: the screen under the app header, the shot's bar and the viewer's own bar (each
+  // measured), less the room the page and a pane's label take above and below the image.
   return (
     <section
+      ref={viewer}
       aria-label="Snapshot viewer"
-      className="[--stage-h:max(12rem,calc(100dvh-var(--app-header,0px)-var(--shot-bar,6rem)-7rem))]"
+      className="[--stage-h:max(12rem,calc(100dvh-var(--app-header,0px)-var(--shot-bar,6rem)-var(--viewer-bar,2.25rem)-4.75rem))]"
     >
-      {compareSwitch(bases, base, (id) => view.onBase({ snapshotId, id }))}
-      <ViewerControls
-        mode={mode}
-        onMode={view.onMode}
-        highlight={highlight}
-        onHighlight={setHighlight}
-        scale={scale}
-        onScale={view.onScale}
-        measured={result !== null}
-        crop={crop}
-        composition={shots.composition}
-        showFindings={showFindings}
-        onShowFindings={setShowFindings}
-        modeControls={modeControlsOf(mode, slider, overlay, shots)}
-        panel={panel}
-      />
+      <div ref={bar}>
+        {compareSwitch(bases, base, (id) => view.onBase({ snapshotId, id }))}
+        <ViewerControls
+          mode={mode}
+          onMode={view.onMode}
+          highlight={highlight}
+          onHighlight={setHighlight}
+          scale={scale}
+          onScale={view.onScale}
+          measured={result !== null}
+          crop={crop}
+          composition={shots.composition}
+          showFindings={showFindings}
+          onShowFindings={setShowFindings}
+          modeControls={modeControlsOf(mode, slider, overlay, shots)}
+          panel={panel}
+        />
+      </div>
       {mode === "side" && (
         <SideBySide
           {...shots}

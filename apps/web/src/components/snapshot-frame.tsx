@@ -94,10 +94,12 @@ const FRAME_BORDER = 2;
 function FitBox({
   width,
   height,
+  fitTo,
   children,
 }: {
   width: number;
   height: number | null;
+  fitTo: FitTo | null;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -106,17 +108,25 @@ function FitBox({
     const box = ref.current;
     if (!box || typeof ResizeObserver === "undefined") return undefined;
     const observer = new ResizeObserver(([entry]) => {
-      if (entry) setUpscaled(entry.contentRect.width > width + 0.5);
+      // The box holds the frame's border as well as the image.
+      if (entry) setUpscaled(entry.contentRect.width > width + FRAME_BORDER + 0.5);
     });
     observer.observe(box);
     return () => observer.disconnect();
   }, [width]);
-  const bounds = [`100%`, `${width * MAX_ZOOM}px`];
-  // The image keeps its aspect inside the frame's border, so the border is taken off the height
-  // before the ratio and added back to the width.
-  if (height)
+  // Scaled as the larger box of the pair would be, so both sides of a pair share one scale. The
+  // image keeps its aspect inside the frame's border, so the border is taken off each bound before
+  // the ratio and added back to the width.
+  const boundW = fitTo?.width ?? width;
+  const boundH = fitTo?.height ?? height;
+  const border = `${FRAME_BORDER}px`;
+  const bounds = [
+    `calc((100% - ${border}) * ${width / boundW} + ${border})`,
+    `${width * MAX_ZOOM + FRAME_BORDER}px`,
+  ];
+  if (boundH)
     bounds.push(
-      `calc((var(${STAGE_HEIGHT_VAR}, 100dvh) - ${FRAME_BORDER}px) * ${width / height} + ${FRAME_BORDER}px)`,
+      `calc((var(${STAGE_HEIGHT_VAR}, 100dvh) - ${border}) * ${width / boundH} + ${border})`,
     );
   return (
     <div
@@ -130,6 +140,13 @@ function FitBox({
     </div>
   );
 }
+
+/**
+ * The box a pair is fitted into at Fit: the wider and the taller of the two shots. Side by side, each
+ * pane is fitted as if it held that box, so a shot that grew is drawn at the same scale as the one
+ * it is compared with, and the same element is the same size on either side.
+ */
+export type FitTo = { width: number; height: number };
 
 /** One side's measured size, for `Viewport`; nulls when nothing measured it. */
 export function viewportSize(result: DiffResult | null, side: "main" | "branch") {
@@ -148,6 +165,7 @@ export function viewportSize(result: DiffResult | null, side: "main" | "branch")
 export function Viewport({
   width,
   height,
+  fitTo = null,
   scale,
   crop,
   children,
@@ -156,6 +174,8 @@ export function Viewport({
   width: number | null;
   /** The image's height in px, which bounds Fit by the stage's height; null when not measured. */
   height: number | null;
+  /** The pair's box, which Fit scales by so the two sides match; null fits the shot on its own. */
+  fitTo?: FitTo | null;
   scale: Scale;
   crop: Crop | null;
   children: ReactNode;
@@ -192,7 +212,7 @@ export function Viewport({
       </div>
     );
   }
-  if (width) return <FitBox {...{ width, height, children }} />;
+  if (width) return <FitBox {...{ width, height, fitTo, children }} />;
   // Nothing measured the shot: it is drawn at its own size, down to the pane's width.
   return (
     <div data-scale="fit" className="w-fit max-w-full">

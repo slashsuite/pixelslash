@@ -72,13 +72,13 @@ export async function checkSnapshotViewer(page: Page) {
   await highlightToggle(page).click();
   await expect(highlightToggle(page)).toHaveText("Highlight off");
   await expect(regionBoxes(page)).toHaveCount(0);
-  // An off is the reviewer's, so another mode or scale keeps it.
-  await page.getByRole("radio", { name: "Overlay", exact: true }).click();
-  await page.getByRole("radio", { name: "1:1", exact: true }).click();
-  await page.getByRole("radio", { name: "Side by side", exact: true }).click();
-  await page.getByRole("radio", { name: "Fit", exact: true }).click();
-  await expect(highlightToggle(page)).toHaveAttribute("aria-pressed", "false");
-  await expect(regionBoxes(page)).toHaveCount(0);
+  // An off is the reviewer's, so another mode or scale keeps it: read in each, not only on return.
+  await inOrder(["Overlay", "1:1", "Side by side", "Fit"], async (name) => {
+    await page.getByRole("radio", { name, exact: true }).click();
+    await expect(highlightToggle(page), `off at ${name}`).toHaveAttribute("aria-pressed", "false");
+    await expect(regionBoxes(page)).toHaveCount(0);
+    return true;
+  });
   await highlightToggle(page).click();
   await expect(regionBoxes(page).first()).toBeVisible();
 
@@ -123,11 +123,13 @@ export async function walkViewModes(
 }
 
 /**
- * The branch pane of shot `name` at Fit: the pane's width, the stage's height (the viewer's
- * `--stage-h`, read through a probe of that height) and the fitted box, in CSS px.
+ * One pane of shot `name` at Fit (the branch's unless `side` is "main"): the pane's width, the
+ * stage's height (the viewer's `--stage-h`, read through a probe of that height), the fitted box and
+ * the image's drawn width, in CSS px.
  */
-export async function fitOf(page: Page, name: string) {
-  const image = page.getByRole("img", { name: `${name} on the branch`, exact: true });
+export async function fitOf(page: Page, name: string, side: "main" | "branch" = "branch") {
+  const alt = side === "main" ? `${name} on main` : `${name} on the branch`;
+  const image = page.getByRole("img", { name: alt, exact: true });
   await expect(image).toBeVisible();
   return image.evaluate((img) => {
     const fit = img.closest<HTMLElement>('[data-scale="fit"]');
@@ -141,6 +143,7 @@ export async function fitOf(page: Page, name: string) {
     const stage = probe.getBoundingClientRect().height;
     probe.remove();
     const { width, height, bottom } = fit.getBoundingClientRect();
+    const drawn = img.getBoundingClientRect().width;
     const paneWidth = pane.getBoundingClientRect().width;
     return {
       pane: paneWidth,
@@ -148,6 +151,7 @@ export async function fitOf(page: Page, name: string) {
       width,
       height,
       bottom,
+      drawn,
       upscaled: fit.dataset["upscaled"],
     };
   });

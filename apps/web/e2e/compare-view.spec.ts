@@ -159,6 +159,8 @@ const SIZES = {
   tall: changedPair(400, 1600),
   wide: changedPair(1300, 500),
   tiny: changedPair(60, 30),
+  // A full page that grew: the branch is 400 px taller than main.
+  grown: { main: png(400, 1200), branch: changedPair(400, 1600).branch },
 };
 
 const named = (side: "main" | "branch") =>
@@ -176,8 +178,20 @@ test("at Fit a shot fills the pane's width or the stage's height, whichever bind
     { branch: "work", commitSha: SHA_WORK, mergeBaseSha: SHA_MAIN, ancestorShas: [SHA_MAIN] },
     named("branch"),
   );
-  const shot = async (name: string) => {
-    await open(page, `/projects/${projectId}/builds/${buildId}`);
+  // The same pixels again: every shot is carried, so its page shows the "Compared with" switch
+  // above the controls, one more row the stage must leave room for.
+  const carriedId = await uploadBuild(
+    token,
+    {
+      branch: "work",
+      commitSha: "c".repeat(40),
+      mergeBaseSha: SHA_MAIN,
+      ancestorShas: [SHA_WORK, SHA_MAIN],
+    },
+    named("branch"),
+  );
+  const shot = async (name: string, build = buildId) => {
+    await open(page, `/projects/${projectId}/builds/${build}`);
     await page
       .getByRole("link", { name: new RegExp(name, "i") })
       .first()
@@ -202,9 +216,26 @@ test("at Fit a shot fills the pane's width or the stage's height, whichever bind
     expect(fit.height).toBeLessThanOrEqual(fit.stage + 0.5);
   });
 
+  await test.step("a pair of two heights is drawn at one scale, bound by the taller", async () => {
+    const branch = await shot("grown");
+    const main = await fitOf(page, "grown", "main");
+    const pair = JSON.stringify({ main, branch });
+    // Both are 400 px wide, so one scale draws them the same width.
+    expect(Math.abs(main.drawn - branch.drawn), pair).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(branch.height - branch.stage), pair).toBeLessThanOrEqual(2);
+    expect(main.height, pair).toBeLessThan(branch.height);
+  });
+
+  await test.step("with the compare switch above the controls, the tall shot still ends on screen", async () => {
+    await shot("tall", carriedId);
+    await expect(page.getByRole("radiogroup", { name: "Compared with" })).toBeVisible();
+    const fit = await fitOf(page, "tall");
+    expect(fit.bottom, JSON.stringify(fit)).toBeLessThanOrEqual(900);
+  });
+
   await test.step("a small shot is blown up no more than six times, pixelated", async () => {
     const fit = await shot("tiny");
-    expect(Math.abs(fit.width - 60 * 6), JSON.stringify(fit)).toBeLessThanOrEqual(2);
+    expect(Math.abs(fit.drawn - 60 * 6), JSON.stringify(fit)).toBeLessThanOrEqual(0.5);
     expect(fit.upscaled).toBe("true");
   });
 });
