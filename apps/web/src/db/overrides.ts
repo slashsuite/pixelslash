@@ -5,8 +5,10 @@ import type { Db } from "./db";
 import { getProjectWithOrg } from "./orgs";
 import { NotFoundError } from "./db";
 import { isDiffKey } from "#/api/validate";
-import { type DiffOptions, type OptionSource, type ResolvedDiff, snapshots, users } from "./schema";
+import { type DiffOptions, type OptionSource, type ResolvedDiff, users } from "./schema";
 import { diffOverrideChanges, diffOverrides } from "./schema-overrides";
+import { buildShots } from "./schema-unchanged-shots";
+import { shotById } from "./unchanged-shots";
 
 /**
  * Diff options set in the review UI (ob 1495): per test (a shot name, every variant) or per
@@ -180,8 +182,8 @@ export async function shotTarget(
 ): Promise<OverrideTarget> {
   const [shot] = await db
     .select()
-    .from(snapshots)
-    .where(and(eq(snapshots.id, snapshotId), eq(snapshots.buildId, buildId)));
+    .from(buildShots)
+    .where(and(shotById(snapshotId), eq(buildShots.buildId, buildId)));
   if (!shot) throw new NotFoundError("snapshot");
   return { name: shot.name, variant: scope === "variant" ? variantKeyOf(shot) : null };
 }

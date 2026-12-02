@@ -3,7 +3,8 @@ import { P99_MIN_BUILDS, P99_MIN_COMPARES, type StepStats, gatedStats } from "#/
 import { atRank, ranCompare } from "./build-compares";
 import type { Db } from "./db";
 import { heldShot } from "./markers";
-import { builds, orgs, projects, snapshots } from "./schema";
+import { buildShots } from "./schema-unchanged-shots";
+import { amongBuilds } from "./unchanged-shots";
 
 /**
  * The window-wide figures of the operator page (PS-342): how many shots a build holds and how
@@ -26,12 +27,9 @@ export type WindowFigures = {
 async function snapshotsPerBuild(db: Db, inWindow: SQL | undefined): Promise<StepStats | null> {
   const perBuild = db
     .select({ held: sql<number>`count(*)`.as("held") })
-    .from(snapshots)
-    .innerJoin(builds, eq(builds.id, snapshots.buildId))
-    .innerJoin(projects, eq(projects.id, builds.projectId))
-    .innerJoin(orgs, eq(orgs.id, projects.orgId))
-    .where(and(inWindow, heldShot()))
-    .groupBy(snapshots.buildId)
+    .from(buildShots)
+    .where(and(amongBuilds(inWindow), heldShot(buildShots)))
+    .groupBy(buildShots.buildId)
     .as("per_build");
   const ranked = db
     .select({
@@ -48,16 +46,18 @@ async function snapshotsPerBuild(db: Db, inWindow: SQL | undefined): Promise<Ste
 function timeSample(db: Db, inWindow: SQL | undefined) {
   return db
     .select({
-      ms: sql<number>`snapshots.diff_ms`.as("ms"),
-      rn: sql<number>`row_number() over (order by snapshots.diff_ms)`.as("rn"),
+      ms: sql<number>`${buildShots.diffMs}`.as("ms"),
+      rn: sql<number>`row_number() over (order by ${buildShots.diffMs})`.as("rn"),
       n: sql<number>`count(*) over ()`.as("n"),
     })
-    .from(snapshots)
-    .innerJoin(builds, eq(builds.id, snapshots.buildId))
-    .innerJoin(projects, eq(projects.id, builds.projectId))
-    .innerJoin(orgs, eq(orgs.id, projects.orgId))
+    .from(buildShots)
     .where(
-      and(inWindow, eq(snapshots.measuredBy, "server"), isNotNull(snapshots.diffMs), ranCompare()),
+      and(
+        amongBuilds(inWindow),
+        eq(buildShots.measuredBy, "server"),
+        isNotNull(buildShots.diffMs),
+        ranCompare(buildShots),
+      ),
     )
     .as("ranked");
 }

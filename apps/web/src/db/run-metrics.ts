@@ -3,7 +3,8 @@ import { type BranchBuildRow, BRANCH_WINDOW } from "#/lib/branch-metrics";
 import { compareMsOf, compared } from "#/lib/run-metrics";
 import { cacheHit } from "./cache-hit";
 import type { Db } from "./db";
-import { builds, flakes, snapshots } from "./schema";
+import { builds, flakes } from "./schema";
+import { buildShots } from "./schema-unchanged-shots";
 
 /**
  * What the build and branch pages' metrics read beyond the build view (PS-233). Read only: every
@@ -44,17 +45,17 @@ export async function branchWindow(
   if (recent.length === 0) return [];
   const shots = await db
     .select({
-      buildId: snapshots.buildId,
-      diffStatus: snapshots.diffStatus,
-      rebaselineNeeded: snapshots.rebaselineNeeded,
-      measuredBy: snapshots.measuredBy,
-      diffMs: snapshots.diffMs,
-      cacheHit: cacheHit(),
+      buildId: buildShots.buildId,
+      diffStatus: buildShots.diffStatus,
+      rebaselineNeeded: buildShots.rebaselineNeeded,
+      measuredBy: buildShots.measuredBy,
+      diffMs: buildShots.diffMs,
+      cacheHit: cacheHit(buildShots),
     })
-    .from(snapshots)
+    .from(buildShots)
     .where(
       inArray(
-        snapshots.buildId,
+        buildShots.buildId,
         recent.map((b) => b.id),
       ),
     );

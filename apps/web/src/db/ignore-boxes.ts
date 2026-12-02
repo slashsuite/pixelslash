@@ -4,9 +4,11 @@ import type { SnapshotKey } from "./baselines";
 import type { Db } from "./db";
 import { getProjectWithOrg } from "./orgs";
 import { NO_VARIANT, OverrideError, type OverrideTarget, variantOf } from "./overrides";
-import { type IgnoreRect, type UiIgnoreBox, snapshots, users } from "./schema";
+import { type IgnoreRect, type UiIgnoreBox, users } from "./schema";
 import { NotFoundError } from "./db";
 import { ignoreBoxes } from "./schema-overrides";
+import { buildShots } from "./schema-unchanged-shots";
+import { shotById } from "./unchanged-shots";
 
 /**
  * Ignore boxes drawn in the review UI (ob 1499): a rectangle in image px the server diff skips on
@@ -168,9 +170,9 @@ type UploadedSource = "config" | "manifest";
  */
 export async function uploadedIgnoreSource(db: Db, snapshotId: string): Promise<UploadedSource> {
   const [row] = await db
-    .select({ fingerprint: snapshots.envFingerprint })
-    .from(snapshots)
-    .where(eq(snapshots.id, snapshotId));
+    .select({ fingerprint: buildShots.envFingerprint })
+    .from(buildShots)
+    .where(shotById(snapshotId));
   if (!row) throw new NotFoundError("snapshot");
   try {
     const parsed: unknown = JSON.parse(row.fingerprint);

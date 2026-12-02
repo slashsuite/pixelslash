@@ -1,4 +1,6 @@
 import { sql } from "drizzle-orm";
+import { snapshots } from "./schema";
+import { type ShotSource, sourceName } from "./schema-unchanged-shots";
 
 /**
  * A shot whose bytes matched its baseline (PS-336): the server read nothing and ran no compare, so
@@ -9,7 +11,9 @@ import { sql } from "drizzle-orm";
  * with the table's own name because a query without a join would leave a Drizzle column unqualified,
  * and inside the subquery that would read the baseline's row. Always 0 or 1, never NULL.
  */
-export const cacheHit = () =>
-  sql<boolean>`coalesce(snapshots.measured_by is not 'ci' and snapshots.diff_status = 'unchanged' and (snapshots.diff_ms = 0 or snapshots.image_sha256 = (select baseline.image_sha256 from snapshots as baseline where baseline.id = snapshots.baseline_snapshot_id)), 0)`.mapWith(
+export const cacheHit = (t: ShotSource = snapshots) => {
+  const s = sql.identifier(sourceName(t));
+  return sql<boolean>`coalesce(${s}.measured_by is not 'ci' and ${s}.diff_status = 'unchanged' and (${s}.diff_ms = 0 or ${s}.image_sha256 = (select baseline.image_sha256 from snapshots as baseline where baseline.id = ${s}.baseline_snapshot_id)), 0)`.mapWith(
     Boolean,
   );
+};

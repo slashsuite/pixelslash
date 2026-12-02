@@ -3,6 +3,7 @@ import { inChunks } from "./chunks";
 import type { Db } from "./db";
 import { builds, projects, snapshots, users } from "./schema";
 import { effectiveDefaultBranch, parentJoin, parentProjects } from "./effective";
+import { buildShots } from "./schema-unchanged-shots";
 
 /**
  * Where an unchanged shot's difference from the default branch was decided (ob 1722). Since 1712 a
@@ -121,17 +122,18 @@ export async function pixelsOf(db: Db, keys: string[]): Promise<Map<string, stri
 
 /**
  * The unchanged shots of this build, waiting on the shot each was compared against, and the
- * default branch image each was measured against (null when it was not).
+ * default branch image each was measured against (null when it was not). Read through the view, so
+ * a row-less shot waits on its base, the build its pixels came from; the links after it are rows.
  */
 async function firstHop(db: Db, buildId: string) {
   const rows = await db
     .select({
-      id: snapshots.id,
-      baselineSnapshotId: snapshots.baselineSnapshotId,
-      mainBaselineKey: snapshots.mainBaselineKey,
+      id: buildShots.id,
+      baselineSnapshotId: buildShots.baselineSnapshotId,
+      mainBaselineKey: buildShots.mainBaselineKey,
     })
-    .from(snapshots)
-    .where(and(eq(snapshots.buildId, buildId), eq(snapshots.diffStatus, "unchanged")));
+    .from(buildShots)
+    .where(and(eq(buildShots.buildId, buildId), eq(buildShots.diffStatus, "unchanged")));
   const waiting: Waiting = new Map();
   const mainKeys = new Map<string, string | null>();
   for (const row of rows) {

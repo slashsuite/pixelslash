@@ -27,6 +27,8 @@ import {
   snapshots,
   users,
 } from "./schema";
+import { buildShots, unchangedShots } from "./schema-unchanged-shots";
+import { materialise, shotById } from "./unchanged-shots";
 
 /** The builds a decision moved besides the decided one: one that is not at a verdict is left as it is. */
 async function refreshBuilds(db: Db, buildIds: string[]): Promise<void> {
@@ -170,47 +172,47 @@ export function scaleOf(fingerprint: string): number | null {
 /** The columns of each shot the build page draws, the reviewer's login among them. */
 function viewColumns() {
   return {
-    id: snapshots.id,
-    name: snapshots.name,
-    platform: snapshots.platform,
-    browser: snapshots.browser,
-    envFingerprint: snapshots.envFingerprint,
-    viewport: snapshots.viewport,
-    theme: snapshots.theme,
-    tags: snapshots.tags,
-    diffStatus: snapshots.diffStatus,
-    reviewState: snapshots.reviewState,
-    reviewedAt: snapshots.reviewedAt,
+    id: buildShots.id,
+    name: buildShots.name,
+    platform: buildShots.platform,
+    browser: buildShots.browser,
+    envFingerprint: buildShots.envFingerprint,
+    viewport: buildShots.viewport,
+    theme: buildShots.theme,
+    tags: buildShots.tags,
+    diffStatus: buildShots.diffStatus,
+    reviewState: buildShots.reviewState,
+    reviewedAt: buildShots.reviewedAt,
     reviewer: users.login,
-    diffOptions: snapshots.diffOptions,
-    resolvedDiff: snapshots.resolvedDiff,
-    ignore: snapshots.ignore,
-    imageKey: snapshots.imageKey,
-    metricsKey: snapshots.metricsKey,
-    baselineKey: snapshots.baselineKey,
-    diffKey: snapshots.diffKey,
-    diffResult: snapshots.diffResult,
-    rebaselineNeeded: snapshots.rebaselineNeeded,
-    carriedFrom: snapshots.carriedFrom,
-    staleOf: snapshots.staleOf,
-    measuredBy: snapshots.measuredBy,
-    engineVersion: snapshots.engineVersion,
-    diffMs: snapshots.diffMs,
-    cacheHit: cacheHit(),
-    diffError: snapshots.diffError,
-    flakeId: snapshots.flakeId,
-    flakyPolicy: snapshots.flakyPolicy,
-    mainBaselineKey: snapshots.mainBaselineKey,
-    mainDiffStatus: snapshots.mainDiffStatus,
-    mainDiffResult: snapshots.mainDiffResult,
-    changeNote: snapshots.changeNote,
-    composition: snapshots.composition,
-    a11y: snapshots.a11y,
-    baselineSnapshotId: snapshots.baselineSnapshotId,
-    aiReview: snapshots.aiReview,
-    aiQueuedAt: snapshots.aiQueuedAt,
-    aiError: snapshots.aiError,
-    createdAt: snapshots.createdAt,
+    diffOptions: buildShots.diffOptions,
+    resolvedDiff: buildShots.resolvedDiff,
+    ignore: buildShots.ignore,
+    imageKey: buildShots.imageKey,
+    metricsKey: buildShots.metricsKey,
+    baselineKey: buildShots.baselineKey,
+    diffKey: buildShots.diffKey,
+    diffResult: buildShots.diffResult,
+    rebaselineNeeded: buildShots.rebaselineNeeded,
+    carriedFrom: buildShots.carriedFrom,
+    staleOf: buildShots.staleOf,
+    measuredBy: buildShots.measuredBy,
+    engineVersion: buildShots.engineVersion,
+    diffMs: buildShots.diffMs,
+    cacheHit: cacheHit(buildShots),
+    diffError: buildShots.diffError,
+    flakeId: buildShots.flakeId,
+    flakyPolicy: buildShots.flakyPolicy,
+    mainBaselineKey: buildShots.mainBaselineKey,
+    mainDiffStatus: buildShots.mainDiffStatus,
+    mainDiffResult: buildShots.mainDiffResult,
+    changeNote: buildShots.changeNote,
+    composition: buildShots.composition,
+    a11y: buildShots.a11y,
+    baselineSnapshotId: buildShots.baselineSnapshotId,
+    aiReview: buildShots.aiReview,
+    aiQueuedAt: buildShots.aiQueuedAt,
+    aiError: buildShots.aiError,
+    createdAt: buildShots.createdAt,
   };
 }
 
@@ -226,9 +228,9 @@ export async function buildView(db: Db, projectId: string, buildId: string): Pro
   if (!build) throw new NotFoundError("build");
   const rows = await db
     .select(viewColumns())
-    .from(snapshots)
-    .leftJoin(users, eq(users.id, snapshots.reviewedBy))
-    .where(eq(snapshots.buildId, buildId));
+    .from(buildShots)
+    .leftJoin(users, eq(users.id, buildShots.reviewedBy))
+    .where(eq(buildShots.buildId, buildId));
   const approved = await approvedEarlier(db, build);
   const roots = await carriedRootBuilds(db, buildId);
   const a11yDiffs = await a11yDiffsOf(db, rows);
@@ -276,13 +278,13 @@ async function reviewableSnapshot(
 ): Promise<{ buildId: string; carriedFrom: string | null }> {
   const [row] = await db
     .select({
-      buildId: snapshots.buildId,
-      carriedFrom: snapshots.carriedFrom,
+      buildId: buildShots.buildId,
+      carriedFrom: buildShots.carriedFrom,
       status: builds.status,
     })
-    .from(snapshots)
-    .innerJoin(builds, eq(builds.id, snapshots.buildId))
-    .where(and(eq(snapshots.id, snapshotId), eq(builds.projectId, projectId)));
+    .from(buildShots)
+    .innerJoin(builds, eq(builds.id, buildShots.buildId))
+    .where(and(shotById(snapshotId), eq(builds.projectId, projectId)));
   if (!row) throw new NotFoundError("snapshot");
   if (row.status !== "changes" && row.status !== "passed") throw new NotReviewableError(row.status);
   return row;
@@ -304,16 +306,21 @@ export async function reviewSnapshot(db: Db, input: ShotDecision): Promise<Verdi
  * `reviewSnapshot`, also naming the builds it moved: the carried shots' builds as well (PS-23).
  * Only a member of the project's org may decide; anyone else gets the not-found of a missing project.
  */
-export async function decideShot(db: Db, input: ShotDecision): Promise<Decided> {
+export async function decideShot(
+  db: Db,
+  input: ShotDecision,
+): Promise<Decided & { snapshotId: string }> {
   await getProject(db, input.userId, input.projectId);
   const shot = await reviewableSnapshot(db, input.projectId, input.snapshotId);
+  // A row-less shot gets its row here, so the decision (and who made it) is written to it.
+  const snapshotId = await materialise(db, input.snapshotId);
   const decision = { reviewState: input.state, reviewedBy: input.userId, reviewedAt: new Date() };
-  await db.update(snapshots).set(decision).where(eq(snapshots.id, input.snapshotId));
-  const group = groupOfShot(shot.carriedFrom ?? input.snapshotId);
+  await db.update(snapshots).set(decision).where(eq(snapshots.id, snapshotId));
+  const group = groupOfShot(shot.carriedFrom ?? snapshotId);
   const moved = await decideGroup(db, input.projectId, group, decision);
   await refreshBuilds(db, moved);
   const verdict = await refreshDecided(db, shot.buildId);
-  return { buildId: shot.buildId, verdict, buildIds: [shot.buildId, ...moved] };
+  return { buildId: shot.buildId, snapshotId, verdict, buildIds: [shot.buildId, ...moved] };
 }
 
 /**
@@ -367,6 +374,11 @@ export async function decideAll(db: Db, input: BuildDecision): Promise<Decided> 
     .where(
       and(eq(snapshots.buildId, buildId), ne(snapshots.reviewState, "accepted"), notSkippedFlaky()),
     );
+  // The build's row-less shots, in one statement: an entry is never flaky, so none is skipped.
+  await db
+    .update(unchangedShots)
+    .set({ reviewState: "accepted" })
+    .where(and(eq(unchangedShots.buildId, buildId), ne(unchangedShots.reviewState, "accepted")));
   const group = groupsOfBuild(db, buildId);
   const moved = await decideGroup(db, input.projectId, group, decision);
   await refreshBuilds(db, moved);

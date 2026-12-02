@@ -8,7 +8,7 @@ import { ABANDONED_REASON } from "#/db/abandoned";
 import { acceptSettledFlakyShots } from "#/db/flaky-main";
 import { isMarker } from "#/db/markers";
 import { markStale } from "#/db/stale-apply";
-import { snapshots } from "#/db/schema";
+import { type DiffStatus, snapshots } from "#/db/schema";
 import { NoRecoveryError, claimForRerun } from "./claim";
 import type { SnapshotRow } from "./compare";
 import { type ProjectOfBuild, projectOf } from "./build-writes";
@@ -16,6 +16,8 @@ import { endErrored, endRun } from "./run-end";
 import { assertMeasured } from "./measured";
 import { type ProcessDeps, type ProcessResult, measureAll, processBuild } from "./process";
 import { RunTimer } from "./run-timer";
+import { materialiseAll } from "#/db/unchanged-shots";
+import { buildShots } from "#/db/schema-unchanged-shots";
 
 /**
  * Partial re-runs (ob 1738): measure again only the shots of a build that errored, or one shot
@@ -33,7 +35,10 @@ export class RerunError extends Error {
 }
 
 /** The picked shot, which must be one of the build's own shots with an image. */
-function targetOf(rows: SnapshotRow[], snapshotId: string): SnapshotRow {
+function targetOf<T extends { id: string; name: string; diffStatus: DiffStatus | null }>(
+  rows: T[],
+  snapshotId: string,
+): T {
   const row = rows.find((r) => r.id === snapshotId);
   if (!row) throw new RerunError(`shot ${snapshotId} is not in this build`);
   if (isMarker(row)) throw new RerunError(`${row.name} was removed: there is no shot to re-diff`);
@@ -175,14 +180,23 @@ export async function rediffShots(
 ): Promise<ProcessResult> {
   const project = await projectOf(deps.db, build);
   if (project.diffLocation === "ci") throw new NoRecoveryError();
-  const rows = await deps.db.select().from(snapshots).where(eq(snapshots.buildId, build.id));
-  const targets = snapshotIds.map((id) => targetOf(rows, id));
-  if (targets.length === 0) throw new RerunError("no shot to re-diff");
+  // Checked with nothing written: every id must name a shot of this build.
+  const shown = await deps.db
+    .select({ id: buildShots.id, name: buildShots.name, diffStatus: buildShots.diffStatus })
+    .from(buildShots)
+    .where(eq(buildShots.buildId, build.id));
+  if (snapshotIds.map((id) => targetOf(shown, id)).length === 0)
+    throw new RerunError("no shot to re-diff");
   const timer = new RunTimer(deps.now ?? Date.now, build, true);
   if (!(await claimForRerun(deps.db, build, timer.startedAt)))
     throw new RerunError(`build is ${build.status}: a diff run holds it or it has no verdict yet`);
-  const ids = targets.map((t) => t.id);
+  let ids: string[] = [];
   try {
+    // A re-diff writes its shots: one held without a row of its own gets one first.
+    const wanted = await materialiseAll(deps.db, snapshotIds);
+    const rows = await deps.db.select().from(snapshots).where(eq(snapshots.buildId, build.id));
+    const targets = wanted.map((id) => targetOf(rows, id));
+    ids = targets.map((t) => t.id);
     await clearResults(deps.db, targets);
     const held = rows.filter((row) => !isMarker(row));
     const baselines = await selectBaselines(deps.db, build, new Set(held.map(snapshotKeyOf)));

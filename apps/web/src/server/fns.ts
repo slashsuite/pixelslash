@@ -259,7 +259,8 @@ export const reviewShot = createServerFn({ method: "POST" })
     const after = await nextAfterDecision(db, {
       projectId: data.projectId,
       buildId: decided.buildId,
-      snapshotId: data.snapshotId,
+      // The decided shot's own id: a row-less shot has a new one once it is decided.
+      snapshotId: decided.snapshotId,
     }).catch((e: unknown) => {
       warn(`reviewShot: next shot not read: ${e instanceof Error ? e.message : String(e)}`);
       return toBuild;

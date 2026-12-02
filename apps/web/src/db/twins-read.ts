@@ -3,7 +3,9 @@ import { type Platform, type Twin, platformOfServer } from "#/lib/twins";
 import { inChunks } from "./chunks";
 import type { Db } from "./db";
 import { heldShot, notSkippedFlaky } from "./markers";
-import { builds, snapshots } from "./schema";
+import { builds } from "./schema";
+import { buildShots } from "./schema-unchanged-shots";
+import { amongBuilds } from "./unchanged-shots";
 
 // The reads under the twin pairing (PS-295, `db/twins.ts`): which shots a build holds, which are
 // the current baselines on a platform, and which build of a project sits at a commit.
@@ -33,8 +35,8 @@ function platformSides(platforms: readonly Platform[]) {
 function onPlatforms(platforms: readonly Platform[]) {
   const { natives, web } = platformSides(platforms);
   return or(
-    natives.length > 0 ? inArray(snapshots.platform, natives) : undefined,
-    web ? notInArray(snapshots.platform, NATIVE_VALUES) : undefined,
+    natives.length > 0 ? inArray(buildShots.platform, natives) : undefined,
+    web ? notInArray(buildShots.platform, NATIVE_VALUES) : undefined,
   );
 }
 
@@ -55,14 +57,14 @@ function otherParams(
 }
 
 const columns = {
-  id: snapshots.id,
-  name: snapshots.name,
-  theme: snapshots.theme,
-  stored: snapshots.platform,
-  browser: snapshots.browser,
-  viewport: snapshots.viewport,
-  metricsKey: snapshots.metricsKey,
-  buildId: snapshots.buildId,
+  id: buildShots.id,
+  name: buildShots.name,
+  theme: buildShots.theme,
+  stored: buildShots.platform,
+  browser: buildShots.browser,
+  viewport: buildShots.viewport,
+  metricsKey: buildShots.metricsKey,
+  buildId: buildShots.buildId,
   projectId: builds.projectId,
   commitSha: builds.commitSha,
   createdAt: builds.createdAt,
@@ -101,9 +103,9 @@ export function held(raw: Raw, projectName: (id: string) => string): Held {
 export async function shotsOf(db: Db, buildId: string): Promise<Raw[]> {
   return db
     .select(columns)
-    .from(snapshots)
-    .innerJoin(builds, eq(builds.id, snapshots.buildId))
-    .where(and(eq(snapshots.buildId, buildId), heldShot()));
+    .from(buildShots)
+    .innerJoin(builds, eq(builds.id, buildShots.buildId))
+    .where(and(eq(buildShots.buildId, buildId), heldShot(buildShots)));
 }
 
 /** What makes a shot a current baseline, as in `db/baselines.ts`: a removed marker or a skipped flaky shot never is. */
@@ -113,14 +115,18 @@ function baselineWhere(
   exceptBuild: string | undefined,
 ) {
   return and(
-    inArray(builds.projectId, projectIds),
-    exceptBuild === undefined ? undefined : ne(builds.id, exceptBuild),
-    inArray(builds.status, ["changes", "passed"]),
+    amongBuilds(
+      and(
+        inArray(builds.projectId, projectIds),
+        exceptBuild === undefined ? undefined : ne(builds.id, exceptBuild),
+        inArray(builds.status, ["changes", "passed"]),
+      ),
+    ),
     // Accepted: the build passed, or a reviewer accepted the shot; and measured, or accepted as it is.
-    or(eq(builds.status, "passed"), eq(snapshots.reviewState, "accepted")),
-    or(isNotNull(snapshots.diffStatus), eq(snapshots.reviewState, "accepted")),
-    heldShot(),
-    notSkippedFlaky(),
+    or(eq(builds.status, "passed"), eq(buildShots.reviewState, "accepted")),
+    or(isNotNull(buildShots.diffStatus), eq(buildShots.reviewState, "accepted")),
+    heldShot(buildShots),
+    notSkippedFlaky(buildShots),
     onPlatforms(platforms),
   );
 }
@@ -143,15 +149,15 @@ export async function baselinesOf(
   const read = (names: string[] | undefined) =>
     db
       .select(columns)
-      .from(snapshots)
-      .innerJoin(builds, eq(builds.id, snapshots.buildId))
+      .from(buildShots)
+      .innerJoin(builds, eq(builds.id, buildShots.buildId))
       .where(
         and(
           baselineWhere(input.projectIds, input.platforms, input.exceptBuild),
-          names === undefined ? undefined : inArray(snapshots.name, names),
+          names === undefined ? undefined : inArray(buildShots.name, names),
         ),
       )
-      .orderBy(desc(builds.createdAt), desc(snapshots.id));
+      .orderBy(desc(builds.createdAt), desc(buildShots.id));
   const rows =
     input.names === undefined
       ? await read(undefined)
@@ -186,9 +192,9 @@ export async function hasBaselines(
   input: { projectIds: string[]; platform: Platform; exceptBuild: string },
 ): Promise<boolean> {
   const [row] = await db
-    .select({ id: snapshots.id })
-    .from(snapshots)
-    .innerJoin(builds, eq(builds.id, snapshots.buildId))
+    .select({ id: buildShots.id })
+    .from(buildShots)
+    .innerJoin(builds, eq(builds.id, buildShots.buildId))
     .where(baselineWhere(input.projectIds, [input.platform], input.exceptBuild))
     .limit(1);
   return row !== undefined;

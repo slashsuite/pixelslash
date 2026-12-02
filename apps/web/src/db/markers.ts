@@ -1,5 +1,6 @@
 import { type SQL, eq, isNull, ne, or } from "drizzle-orm";
 import { type DiffStatus, snapshots } from "./schema";
+import type { ShotSource } from "./schema-unchanged-shots";
 
 /**
  * The one place that decides a `snapshots` row is a removed marker (ob 1558): a row the diff
@@ -12,19 +13,19 @@ export function isMarker(row: { diffStatus: DiffStatus | null }): boolean {
 }
 
 /** Every row that is not a marker: a shot the build holds. A re-baseline row has no status yet. */
-export function heldShot(): SQL | undefined {
-  return or(isNull(snapshots.diffStatus), ne(snapshots.diffStatus, "removed"));
+export function heldShot(t: ShotSource = snapshots): SQL | undefined {
+  return or(isNull(t.diffStatus), ne(t.diffStatus, "removed"));
 }
 
 /**
  * Every row that is not a skipped flaky shot left undecided (ob 1724): a `skip` shot never becomes
  * a baseline while its build passes around it. One a reviewer accepted anyway is a baseline.
  */
-export function notSkippedFlaky(): SQL | undefined {
+export function notSkippedFlaky(t: ShotSource = snapshots): SQL | undefined {
   return or(
-    isNull(snapshots.flakeId),
-    isNull(snapshots.flakyPolicy),
-    ne(snapshots.flakyPolicy, "skip"),
-    eq(snapshots.reviewState, "accepted"),
+    isNull(t.flakeId),
+    isNull(t.flakyPolicy),
+    ne(t.flakyPolicy, "skip"),
+    eq(t.reviewState, "accepted"),
   );
 }

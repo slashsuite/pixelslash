@@ -13,6 +13,7 @@ import { regionCounts } from "#/lib/region-counts";
 import { tooManyChanges } from "#/lib/summary-limit";
 import { MODEL_TIMEOUT_MS, ModelError, type ModelFetch, complete } from "./model";
 import { tally } from "./usage";
+import { buildShots } from "../db/schema-unchanged-shots";
 
 /**
  * A build's summary (ob 1668): one text-only call to the project's own model, after the diff and
@@ -251,20 +252,21 @@ async function ask(deps: SummaryDeps, build: Build): Promise<AiSummary | null> {
   if (!model) return null;
   const rows = await deps.db
     .select({
-      id: snapshots.id,
-      name: snapshots.name,
-      viewport: snapshots.viewport,
-      theme: snapshots.theme,
-      diffStatus: snapshots.diffStatus,
-      rebaselineNeeded: snapshots.rebaselineNeeded,
-      diffResult: snapshots.diffResult,
-      aiReview: snapshots.aiReview,
+      id: buildShots.id,
+      name: buildShots.name,
+      viewport: buildShots.viewport,
+      theme: buildShots.theme,
+      diffStatus: buildShots.diffStatus,
+      rebaselineNeeded: buildShots.rebaselineNeeded,
+      diffResult: buildShots.diffResult,
+      aiReview: buildShots.aiReview,
     })
-    .from(snapshots)
-    .where(eq(snapshots.buildId, build.id))
+    .from(buildShots)
+    .where(eq(buildShots.buildId, build.id))
     // The order the shots were sent in, so the prompt reads as the upload did. No index gives it
     // since the shots' build index went (a lookup by build reads the unique index, in name order).
-    .orderBy(sql`rowid`);
+    // A row-less shot has no upload order of its own: it comes after the rows.
+    .orderBy(sql`${buildShots.seq} is null`, buildShots.seq, buildShots.id);
   // A build with many changes gets no summary and no call (ob 1833); its region labels are separate.
   if (tooManyChanges(rows.filter((row) => row.diffStatus === "changed").length)) return null;
   const input = summaryInput(rows, build.brief);

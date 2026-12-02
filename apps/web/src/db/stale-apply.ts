@@ -7,6 +7,8 @@ import { heldShot } from "./markers";
 import { builds, snapshots } from "./schema";
 import { NATIVE, type StaleScope, causeOf, keyOf, staleIndex, staleOf, staleScope } from "./stale";
 import { baselinesOf, held } from "./twins-read";
+import { buildShots } from "./schema-unchanged-shots";
+import { materialise } from "./unchanged-shots";
 
 /** What the stale rule (`./stale`) feeds: the stale mark a diff writes, and the baseline pairs of the release check. */
 
@@ -24,15 +26,19 @@ export async function markStale(db: Db, buildId: string): Promise<void> {
   if (!build) return;
   const mine = await db
     .select({
-      id: snapshots.id,
-      name: snapshots.name,
-      theme: snapshots.theme,
-      platform: snapshots.platform,
-      staleOf: snapshots.staleOf,
+      id: buildShots.id,
+      name: buildShots.name,
+      theme: buildShots.theme,
+      platform: buildShots.platform,
+      staleOf: buildShots.staleOf,
     })
-    .from(snapshots)
+    .from(buildShots)
     .where(
-      and(eq(snapshots.buildId, buildId), inArray(snapshots.platform, [...NATIVE]), heldShot()),
+      and(
+        eq(buildShots.buildId, buildId),
+        inArray(buildShots.platform, [...NATIVE]),
+        heldShot(buildShots),
+      ),
     );
   if (mine.length === 0) return;
   const scope = await staleScope(db, build.projectId);
@@ -40,8 +46,10 @@ export async function markStale(db: Db, buildId: string): Promise<void> {
   await inOrder(mine, async (shot) => {
     const cause = causeOf(stale, shot);
     const want = cause?.snapshotId ?? null;
-    if (want !== shot.staleOf)
-      await db.update(snapshots).set({ staleOf: want }).where(eq(snapshots.id, shot.id));
+    if (want !== shot.staleOf) {
+      const id = await materialise(db, shot.id);
+      await db.update(snapshots).set({ staleOf: want }).where(eq(snapshots.id, id));
+    }
     return true;
   });
 }
