@@ -132,7 +132,12 @@ async function startServers(tree: string, stubPort: number): Promise<Servers> {
     live.add(preview);
     const origin = `http://localhost:${port}`;
     await waitUp(origin, preview, join(tmp, "preview.log"));
-    return { origin, stop: async () => void (await Promise.all(started.map(stop))) };
+    return {
+      origin,
+      stop: async () => {
+        await Promise.all(started.map(stop));
+      },
+    };
   } catch (e) {
     await Promise.all(started.map(stop));
     throw e;

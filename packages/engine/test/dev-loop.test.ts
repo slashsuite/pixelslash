@@ -187,7 +187,9 @@ describe("dev session", () => {
       judge: undefined,
     });
     const live = serveDevPage(store, "index", ctl);
-    const bounce = debounce(50, async () => void (await ctl.run()));
+    const bounce = debounce(50, async () => {
+      await ctl.run();
+    });
     const stop = await watchTree({ root, paths: ["."] }, bounce.touch);
     const state = async (): Promise<DevState> => {
       const res = await fetch(`${live.url}/api/state`);
