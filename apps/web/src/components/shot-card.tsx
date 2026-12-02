@@ -22,6 +22,24 @@ import { THUMB_RATIO, coversMostOfShot, thumbWindow } from "#/lib/thumb-crop";
 import { hrefTo } from "#/lib/href";
 
 const THUMB_BOX = "w-full overflow-hidden rounded-md bg-slate-100";
+/** Centres what the box holds: a thumbnail is never drawn past 1x, so a small shot sits in the middle. */
+const THUMB_FRAME = `${THUMB_BOX} flex items-center justify-center`;
+
+/**
+ * The whole shot, never cut and never past its natural size: a small story shot scaled up to
+ * fill the card was soft and lost its sides. Capped by its own box, so the box is the drawn image.
+ */
+function WholeShot({ src }: { src: string }) {
+  return (
+    <img
+      src={src}
+      alt=""
+      loading="lazy"
+      className="max-h-full max-w-full object-scale-down"
+      data-testid="shot-thumb-image"
+    />
+  );
+}
 
 /** A thumbnail is as wide as its card and 16:10, whatever the shot or its crop (PS-419). */
 const THUMB_STYLE = { aspectRatio: String(THUMB_RATIO) };
@@ -30,7 +48,8 @@ const THUMB_STYLE = { aspectRatio: String(THUMB_RATIO) };
  * The change, cropped from the branch shot with the measured boxes drawn on it. The server holds no
  * crop: this is the stored branch image seen through a window shaped like `changeCrop` (the
  * report's own maths, over the stored regions), so nothing new is written. The inner `<svg>` is
- * the window that clips; the outer one only fits it to the card.
+ * the window that clips; the outer one fits it to the card, shrinking it to fit but never growing it
+ * past 1x, so a small shot stays sharp and sits centred in the 16:10 box.
  */
 export function ShotThumb({ shot, src }: { shot: SnapshotView; src: string | undefined }) {
   if (!src) {
@@ -42,18 +61,19 @@ export function ShotThumb({ shot, src }: { shot: SnapshotView; src: string | und
       ? changeCrop(result.regions, result.width, result.height)
       : null;
   if (!result || !crop) {
-    // A new shot, or a changed one with no box to zoom on: the shot itself, top-aligned.
+    // A new shot, or a changed one with no box to zoom on: the whole shot.
     return (
-      <div className={THUMB_BOX} style={THUMB_STYLE} data-testid="shot-thumb">
-        <img src={src} alt="" loading="lazy" className="size-full object-cover object-top" />
+      <div className={THUMB_FRAME} style={THUMB_STYLE} data-testid="shot-thumb">
+        <WholeShot src={src} />
       </div>
     );
   }
   if (coversMostOfShot(result.regions, result)) {
-    // The change spans the page: a tint over all of it hides the shot, so show it plainly with a badge.
+    // The change spans the page: a tint over all of it hides the shot, so show the whole of it plainly
+    // with a badge, which is then true of what the card shows.
     return (
-      <div className={`${THUMB_BOX} relative`} style={THUMB_STYLE} data-testid="shot-thumb">
-        <img src={src} alt="" loading="lazy" className="size-full object-cover object-top" />
+      <div className={`${THUMB_FRAME} relative`} style={THUMB_STYLE} data-testid="shot-thumb">
+        <WholeShot src={src} />
         {/* The kit's Pill has an opaque background, so it reads on a shot of any theme. */}
         <span className="absolute right-1.5 top-1.5">
           <Pill data-testid="shot-thumb-badge">Most of the page changed</Pill>
@@ -63,11 +83,14 @@ export function ShotThumb({ shot, src }: { shot: SnapshotView; src: string | und
   }
   const view = thumbWindow(crop, result.height);
   return (
-    <div className={THUMB_BOX} style={THUMB_STYLE} data-testid="shot-thumb">
+    <div className={THUMB_FRAME} style={THUMB_STYLE} data-testid="shot-thumb">
+      {/* At most the window's own size: one CSS px per shot px, never stretched past it. */}
       <svg
         viewBox={`0 0 ${view.w} ${view.h}`}
         preserveAspectRatio="xMidYMid meet"
         className="size-full"
+        style={{ maxWidth: `${view.w}px`, maxHeight: `${view.h}px` }}
+        data-testid="shot-thumb-crop"
         role="img"
         aria-label="The changed region, cropped"
       >
