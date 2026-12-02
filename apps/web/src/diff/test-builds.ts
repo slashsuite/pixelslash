@@ -41,6 +41,8 @@ export type Shot = {
   flake?: SentFlake | null;
   /** Send the shot by its hash alone, as a CLI does for an image the project holds (PS-424). */
   byHash?: boolean;
+  /** A layout metrics file (`docs/metrics.md`) sent with the shot, stored as the API upload stores it. */
+  metrics?: object;
 };
 
 export type Ctx = Awaited<ReturnType<typeof setup>> & {
@@ -102,6 +104,7 @@ async function open(ctx: Uploads, spec: BuildSpec): Promise<Build> {
       },
       png: s.byHash ? { sha256: await sha256Bytes(s.png.buffer) } : s.png.buffer,
       flake: s.flake ?? null,
+      metrics: s.metrics ? new TextEncoder().encode(JSON.stringify(s.metrics)).buffer : null,
     });
     return true;
   });

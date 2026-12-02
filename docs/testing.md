@@ -214,8 +214,8 @@ and the run from 178 s to 99 s (below).
 
 | Removed or cut | Still proved by |
 | --- | --- |
-| `rerun.spec.ts` | `components/rerun.test.tsx` (the button re-runs an errored build's shot against a seeded store and the page reloads with its verdict), `diff/process-rerun.test.ts` (which shots a re-run measures) |
-| `layout-metrics.spec.ts` | `components/metrics-panel.test.tsx` (the side panel's figures), `api/metrics.test.ts` (`loadMetrics` and the API read). The one line of `getSnapshotPage` that hands the loaded metrics to the page is not run by a test |
+| `rerun.spec.ts` | `components/rerun.test.tsx` (the button re-runs an errored build's shot against a seeded store and the page reloads with its verdict and `1 to review`, through `toReviewText` and `countBuilds`), `diff/process-rerun.test.ts` (which shots a re-run measures) |
+| `layout-metrics.spec.ts` | `components/metrics-panel.test.tsx` (the side panel's figures), `api/metrics.test.ts` (`loadMetrics` and the API read), `server/snapshot-page.test.ts` (`snapshotPageFor`, the body of `getSnapshotPage`, hands a shot's uploaded metrics to the page and null for a shot without them) |
 | `env-refused.spec.ts` | `diff/process-unmeasured.test.ts` (the refusal and its message, both environments and the way out), `components/build-error.test.tsx` (the build page prints that message in full, with the re-run the diff location allows) |
 | `action-row.spec.ts` | it measured layout only: that Accept keeps its place as j walks shots of different title widths, and the review chip stays on screen. That is the visual job's (the shot review page, light and dark); the j/k walk itself is `lib/review-walk.test.ts` and `lib/use-review-keys.hook.test.tsx` |
 | `compare-header.spec.ts` | the page loop (the phone's header and bar fit), `components/snapshot-viewer.test.tsx` (each pane's label names its side); the sticky labels and rail are looks, the visual job's |
