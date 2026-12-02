@@ -26,6 +26,7 @@ import {
 } from "./schema";
 import { buildShots, unchangedShots } from "./schema-unchanged-shots";
 import { shotById } from "./unchanged-shots";
+import { dropEntry } from "./held-entries";
 
 export type Build = typeof builds.$inferSelect;
 
@@ -266,6 +267,9 @@ export async function putSnapshot(
   const timed = timedBlobs(blobs, timer);
   const { fields, reuse } = await rowFields({ db, blobs: timed, timer }, build, stem, sent);
   const { flake = null } = sent;
+  const key = { name, platform, browser, viewport, theme };
+  // A key held as an `unchanged_shots` entry (sent by hash before) now takes this row instead.
+  await timeIf(timer, "db", () => dropEntry(db, build.id, key));
   // The row is written only while the build is still `uploading`, in the same statement: a
   // finalise between the check above and here (PS-398) leaves no row and no change to one.
   const [row] = await timeIf(timer, "db", () =>
@@ -299,7 +303,6 @@ export async function putSnapshot(
   if (!row) throw new BuildFinalisedError();
   if (await reuseRefused({ db, blobs: timed, hooks }, build.projectId, { rowId: row.id, ...reuse }))
     throw new ImageUnknownError();
-  const key = { name, platform, browser, viewport, theme };
   await timeIf(timer, "flake", () =>
     labelFlake(
       { db, blobs },

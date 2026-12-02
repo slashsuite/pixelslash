@@ -17,7 +17,6 @@ import { assertMeasured } from "./measured";
 import { type ProcessDeps, type ProcessResult, measureAll, processBuild } from "./process";
 import { RunTimer } from "./run-timer";
 import { materialiseAll } from "#/db/unchanged-shots";
-import { entriesOf } from "./held-reconcile";
 import { buildShots } from "#/db/schema-unchanged-shots";
 
 /**
@@ -199,8 +198,9 @@ export async function rediffShots(
     const targets = wanted.map((id) => targetOf(rows, id));
     ids = targets.map((t) => t.id);
     await clearResults(deps.db, targets);
-    // The entries are the build's shots too: a key held without a row is never taken for removed.
-    const held = [...rows.filter((row) => !isMarker(row)), ...(await entriesOf(deps.db, build.id))];
+    // Only the targets are measured and no removed marker is written here (`markRemoved` runs in
+    // `processBuild` alone), so the picks of the rows are all a re-diff reads.
+    const held = rows.filter((row) => !isMarker(row));
     const baselines = await selectBaselines(deps.db, build, new Set(held.map(snapshotKeyOf)));
     // As the rows now are: a write sets only what differs from the row it is given (`SnapshotWrites`).
     const cleared = targets.map((t) => ({ ...t, ...CLEARED }));

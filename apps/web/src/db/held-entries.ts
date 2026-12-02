@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, exists, inArray, sql } from "drizzle-orm";
 import {
   type Baselines,
   type SnapshotKey,
@@ -10,7 +10,7 @@ import type { Build } from "./builds";
 import { inChunks } from "./chunks";
 import type { Db } from "./db";
 import { effectiveDefaultBranch, parentJoin, parentProjects } from "./effective";
-import { flakes, projects, snapshots } from "./schema";
+import { builds, flakes, projects, snapshots } from "./schema";
 import { unchangedShots } from "./schema-unchanged-shots";
 import { NATIVE } from "./stale";
 
@@ -91,6 +91,23 @@ export const entryKeyed = (buildId: string, key: SnapshotKey) =>
     eq(unchangedShots.browser, key.browser),
     eq(unchangedShots.viewport, key.viewport),
     eq(unchangedShots.theme, key.theme),
+  );
+
+/**
+ * Delete the build's entry under `key`, only while the build is uploading: a shot sent again under
+ * the key takes a row, and a finalise between a check and this delete leaves the entry be.
+ */
+export const dropEntry = (db: Db, buildId: string, key: SnapshotKey) =>
+  db.delete(unchangedShots).where(
+    and(
+      entryKeyed(buildId, key),
+      exists(
+        db
+          .select({ one: sql`1` })
+          .from(builds)
+          .where(and(eq(builds.id, buildId), eq(builds.status, "uploading"))),
+      ),
+    ),
   );
 
 /** Whether the build's shots may be held at all (a server-diff project), and on which branch. */

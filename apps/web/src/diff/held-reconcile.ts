@@ -20,7 +20,7 @@ import type { SnapshotRow } from "./compare";
 type Entry = HoldShot & { id: string; baselineSnapshotId: string | null };
 
 /** The build's entries, read as the rows they stand for. */
-export async function entriesOf(db: Db, buildId: string): Promise<Entry[]> {
+async function entriesOf(db: Db, buildId: string): Promise<Entry[]> {
   return db
     .select()
     .from(buildShots)

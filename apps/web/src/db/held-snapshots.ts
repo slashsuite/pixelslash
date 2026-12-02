@@ -1,5 +1,5 @@
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
-import { Param, SQL, and, eq, exists, getTableColumns, is, sql } from "drizzle-orm";
+import { Param, SQL, eq, getTableColumns, is, sql } from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { timeIf, type PartTimer } from "#/server/server-timing";
 import { type SnapshotKey, snapshotKeyOf } from "./baselines";
@@ -15,9 +15,9 @@ import type { Db } from "./db";
 import { labelOpenFlakes } from "./flakes";
 import { heldImages } from "./held-images";
 import { type UploadHooks, refusedByHash } from "./image-deletes";
-import { entryKeyed, holdsOfSent } from "./held-entries";
+import { dropEntry, entryKeyed, holdsOfSent } from "./held-entries";
 import { tableCells } from "./insert-select";
-import { builds, snapshots } from "./schema";
+import { snapshots } from "./schema";
 import { unchangedShots } from "./schema-unchanged-shots";
 
 /**
@@ -97,9 +97,7 @@ export async function putHeldSnapshots(
   const holds = await timeIf(timer, "db", () => holdsOfSent(db, build, byKey));
   // A key sent again whose shot now takes a row loses the entry it had, before the row is written.
   await inOrder(holds.dropped, async (key) => {
-    await timeIf(timer, "db", () =>
-      db.delete(unchangedShots).where(and(entryKeyed(build.id, key), uploading(db, build.id))),
-    );
+    await timeIf(timer, "db", () => dropEntry(db, build.id, key));
     return true;
   });
   const rows = [...byKey].filter(([key]) => !holds.held.has(key)).map(([, row]) => row);
@@ -130,15 +128,6 @@ export async function putHeldSnapshots(
   await timeIf(timer, "flake", () => labelOpenFlakes(db, build.projectId, keptRows));
   return { stored: kept.length, missing: [...new Set([...missing, ...refusedHashes])] };
 }
-
-/** The build is still uploading: a finalise between the check and a delete leaves the entry be. */
-const uploading = (db: Db, buildId: string) =>
-  exists(
-    db
-      .select({ one: sql`1` })
-      .from(builds)
-      .where(and(eq(builds.id, buildId), eq(builds.status, "uploading"))),
-  );
 
 const fail = (): never => {
   throw new Error("a held key has no row");

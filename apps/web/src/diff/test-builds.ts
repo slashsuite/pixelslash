@@ -38,6 +38,7 @@ export type Shot = {
   fingerprint?: SnapshotInput["fingerprint"];
   diff?: object;
   ignore?: Array<{ x: number; y: number; width: number; height: number }>;
+  tags?: string[];
   flaky?: FlakyPolicy | null;
   flake?: SentFlake | null;
   /** Send the shot by its hash alone, as a CLI does for an image the project holds (PS-424). */
@@ -92,7 +93,7 @@ const createArgs = (spec: BuildSpec) => ({
 });
 
 /** Create a build and send its shots, as a client does before it finalises. */
-async function open(ctx: Uploads, spec: BuildSpec): Promise<Build> {
+export async function open(ctx: Uploads, spec: BuildSpec): Promise<Build> {
   const id = await createBuild(ctx.db, ctx.projectId, createArgs(spec));
   const build = await getBuild(ctx.db, ctx.projectId, id);
   await sendHeld(
@@ -121,7 +122,7 @@ const inputOf = (s: Shot): SnapshotInput => ({
   ...(s.renderer ?? { platform: "linux", browser: "chromium" }),
   viewport: "1280x720",
   theme: "light",
-  tags: [],
+  tags: s.tags ?? [],
   diff: s.diff ?? {},
   ignore: s.ignore ?? [],
   fingerprint: s.fingerprint ?? FINGERPRINT,
