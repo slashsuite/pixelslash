@@ -113,6 +113,16 @@ describe("a newer head of a pull request", () => {
     expect(deletes).toEqual(dropped(late));
   });
 
+  test("a chained run sends the run it follows, so the older push's later chained upload ends nothing", async () => {
+    const { deletes, open, statusOf } = await renderingServer();
+    // Push OLD started run 100, NEW run 101. NEW's run ended first, so its chained run (102) uploads
+    // first and OLD's (103) later; each sends the run it follows, not its own.
+    const fresh = await open(head(NEW, { ciRunId: 101 }));
+    await open(head(OLD, { ciRunId: 100 }));
+    expect((await statusOf(fresh))?.status).toBe("uploading");
+    expect(deletes).toEqual([]);
+  });
+
   test("a force-push back to an older commit is a new run, so it ends the head it replaced", async () => {
     const { open, statusOf } = await renderingServer();
     await open(head(OLD, { ciRunId: 100 }));
