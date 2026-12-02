@@ -1,15 +1,9 @@
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
-import { notFound } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
-import { baselineBuildOf } from "#/db/baseline-build";
-import { snapshotDiffOptions } from "#/db/builds";
-import { listFlags, snapshotFlags } from "#/db/flags";
-import { projectFlake } from "#/db/flakes";
-import { isMarker } from "#/db/markers";
+import { listFlags } from "#/db/flags";
 import { listOrgModelViews, projectModelSource } from "#/db/models";
-import { settingsOverrides, snapshotIgnoreBoxes, snapshotOverrides } from "#/db/override-export";
-import { uploadedIgnoreSource } from "#/db/ignore-boxes";
+import { settingsOverrides } from "#/db/override-export";
 import { overrideChanges } from "#/db/overrides";
 import {
   createOrg,
@@ -22,7 +16,7 @@ import {
 import { inviteMember, withdrawInvite } from "#/db/invites";
 import { listBuilds } from "#/db/build-list";
 import { NotReviewableError, buildView, decideAll, decideShot } from "#/db/review";
-import { type NextStep, changeSetOf, nextAfterDecision, positionInSet } from "#/db/change-set";
+import { type NextStep, nextAfterDecision } from "#/db/change-set";
 import { flakeRecaptures } from "#/db/run-metrics";
 import { isFirstBuild } from "#/db/first-build";
 import { DIFF_LOCATIONS } from "#/db/schema";
@@ -30,10 +24,8 @@ import { issueCiToken, listCiTokens, listOrgTokens, revokeCiToken } from "#/db/t
 import { projectStale } from "#/db/stale";
 import { twinsOfBuild } from "#/db/twins";
 import { warn } from "#/lib/log";
-import { walkAround } from "#/lib/review-walk";
 import { buildExpiry } from "#/lib/retention";
 import { reviewGroupOf } from "#/lib/snapshot-groups";
-import { twinEntryOf } from "#/lib/twins";
 import { THEME_COOKIE, parseTheme } from "#/lib/theme";
 import {
   database,
@@ -43,10 +35,9 @@ import {
   sentryConfig,
   syncChecks,
 } from "./env";
-import { signFlakeOrNull } from "./flake-images";
 import { imageUrls } from "./image-urls";
 import { serverUrl } from "./server-url";
-import { snapshotMetrics } from "./snapshot-metrics";
+import { snapshotPageFor } from "./snapshot-page";
 import { field, or404 } from "./input";
 import { requireViewer, viewer } from "./session";
 
@@ -242,71 +233,7 @@ export const getSnapshotPage = createServerFn()
     buildId: field(d, "buildId"),
     snapshotId: field(d, "snapshotId"),
   }))
-  .handler(async ({ data }) => {
-    const user = await requireViewer();
-    const db = database();
-    const { project, org } = await or404(getProjectWithOrg(db, user.id, data.projectId));
-    const view = await or404(buildView(db, project.id, data.buildId));
-    const walk = walkAround(view.snapshots, data.snapshotId);
-    if (!walk) throw notFound();
-    const { shot: snapshot, position, total, previousId, nextId } = walk;
-    const twins = await twinsOfBuild(db, view.build.id);
-    const changeSet = await changeSetOf(db, project.id, view.build.id);
-    const images = await imageUrls(project.orgId, {
-      main: snapshot.baselineKey,
-      branch: isMarker(snapshot) ? null : snapshot.imageKey,
-      diff: snapshot.diffKey,
-      mainBaseline: snapshot.mainBaselineKey,
-    });
-    return {
-      org,
-      project,
-      build: view.build,
-      snapshot,
-      /** The build behind the left pane's image, so the viewer names it and does not say "Main". */
-      baselineBuild: await baselineBuildOf(db, {
-        projectId: project.id,
-        snapshotId: snapshot.id,
-        defaultBranch: project.defaultBranch,
-      }),
-      /** This shot's twins on the other platforms (PS-295); null when no other platform is in play. */
-      twins: twinEntryOf(twins, snapshot.id),
-      images,
-      metrics: await snapshotMetrics(project.orgId, snapshot.metricsKey),
-      /** The options the config asked for (ob 1494); `snapshot.resolvedDiff` holds what was measured. */
-      diffOptions: await snapshotDiffOptions(db, snapshot.id),
-      /** The review-UI overrides on this shot's test and variant (ob 1495), each with its snippet. */
-      overrides: await snapshotOverrides(db, user.id, project.id, snapshot),
-      /** The review-UI ignore boxes on this shot's test and variant (ob 1499), and the source of its own. */
-      ignoreBoxes: await snapshotIgnoreBoxes(db, user.id, project.id, snapshot),
-      uploadedIgnore: await uploadedIgnoreSource(db, snapshot.id),
-      /** Every reviewer's detection flag on this shot (ob 1721); the viewer's own is `mine`. */
-      flags: await snapshotFlags(db, {
-        userId: user.id,
-        projectId: project.id,
-        snapshotId: snapshot.id,
-      }),
-      /** The flaky-shot record the shot is labelled with (ob 1724), its evidence's images signed. */
-      flake: await signFlakeOrNull(
-        project.orgId,
-        await projectFlake(db, project.id, snapshot.flakeId),
-      ),
-      /** The j/k order is the build's order, so a walk visits every shot once. */
-      position,
-      total,
-      previousId,
-      nextId,
-      /** Every name in the build, so the label reads the same as on the build page. */
-      names: view.snapshots.map((shot) => shot.name),
-      /**
-       * Where this shot sits among the ones a reviewer decides on (`holdsChange`): the changed
-       * shots and the unchanged ones that carry an open change. Null off that set. When the build
-       * is one of a commit's subprojects (or their parent), it counts the commit's whole change
-       * set, since an accept walks on through it.
-       */
-      review: positionInSet(changeSet, view.snapshots, snapshot.id),
-    };
-  });
+  .handler(async ({ data }) => snapshotPageFor(database(), await requireViewer(), data));
 
 export const reviewShot = createServerFn({ method: "POST" })
   .validator((d: unknown) => {

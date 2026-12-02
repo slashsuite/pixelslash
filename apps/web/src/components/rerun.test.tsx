@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 import { diffPngs } from "@slashsuite/pixelslash-engine/diff";
 import { expect, test, vi } from "vitest";
+import { countBuilds } from "#/db/build-counts";
 import { getBuild } from "#/db/builds";
 import { type Ctx, context, sha, upload } from "#/diff/test-builds";
 import { RED, shot } from "#/diff/test-shots";
 import { render, screen, signInTo, waitFor } from "#/test/render";
 import { BuildError } from "./build-error";
+import { toReviewText } from "./build-header";
 
 /**
  * The build page's "Re-run errored shots" (ob 1738) with its server function running against a
@@ -68,7 +70,13 @@ async function erroredBuild(ctx: Ctx) {
   );
 }
 
-type Loaded = { projectId: string; buildId: string; status: string; error: string | null };
+type Loaded = {
+  projectId: string;
+  buildId: string;
+  status: string;
+  error: string | null;
+  toReview: number;
+};
 
 /** The route's loader: the build as the store has it now, so a reload reads the re-run's verdict. */
 const loadBuild =
@@ -80,14 +88,16 @@ const loadBuild =
       buildId: build.id,
       status: build.status,
       error: build.error,
+      toReview: (await countBuilds(ctx.db, [build.id])).get(build.id)?.toReview ?? 0,
     };
   };
 
-/** The build page's status and its real error callout, which holds the Re-run button. */
+/** The build page's status, its "to review" count and its real error callout, which holds the Re-run button. */
 function BuildStatus({ data }: { data: Loaded }) {
   return (
     <>
       <p data-testid="build-status">{data.status}</p>
+      <p data-testid="to-review">{toReviewText(false, data.toReview)}</p>
       <BuildError
         project={{ id: data.projectId, diffLocation: "server" }}
         build={{ id: data.buildId, status: data.status, error: data.error }}
@@ -112,10 +122,12 @@ test("an errored build's shots are re-run from its page, and the build gets its 
   );
   expect(screen.getByTestId("build-status").textContent).toBe("errored");
   expect(screen.getByText(/could not be measured/)).toBeTruthy();
+  expect(screen.getByTestId("to-review").textContent).toBe("nothing to review");
 
   await user.click(screen.getByRole("button", { name: "Re-run errored shots" }));
   await waitFor(() => expect(screen.getByTestId("build-status").textContent).toBe("changes"));
   expect(screen.queryByRole("button", { name: "Re-run errored shots" })).toBeNull();
   expect(screen.queryByText(/could not be measured/)).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByTestId("to-review").textContent).toBe("1 to review");
 });
