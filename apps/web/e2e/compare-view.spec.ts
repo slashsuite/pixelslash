@@ -236,6 +236,92 @@ test("at Fit a pair fills the pane's width at one scale, up to 6x", async ({ pag
 });
 
 /**
+ * The tops and bottoms of the Main and Branch panes of shot `name` (the figures round its images),
+ * and the empty band under the page's content at the top of the page: the viewport's height less
+ * the lowest bottom of the viewer and the side panel, in CSS px.
+ */
+async function layoutOf(page: Page, name: string) {
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const pane = (alt: string) =>
+    page.getByRole("img", { name: alt, exact: true }).evaluate((img) => {
+      const figure = img.closest("figure");
+      if (!figure) throw new Error("the image is not in a pane");
+      const { top, bottom, width } = figure.getBoundingClientRect();
+      return { top, bottom, width };
+    });
+  const main = await pane(`${name} on main`);
+  const branch = await pane(`${name} on the branch`);
+  const { viewer, band } = await page.evaluate(() => {
+    const parts = [
+      document.querySelector('section[aria-label="Snapshot viewer"]'),
+      document.querySelector('[aria-label="Review panel"]'),
+    ].flatMap((part) => (part ? [part.getBoundingClientRect()] : []));
+    const lowest = Math.max(...parts.map((rect) => rect.bottom));
+    return {
+      viewer: parts[0]?.width ?? 0,
+      band: window.innerHeight - Math.min(lowest, window.innerHeight),
+    };
+  });
+  return { main, branch, viewer, band };
+}
+
+test("at Fit a short wide pair stacks and fills the screen, light and dark", async ({
+  page,
+  provision,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { token, projectId } = await provision({ org: "Short Co", project: "short" });
+  // A short wide strip, as a changed toolbar or banner is, and a tall page beside it.
+  const pairs = { banner: changedPair(604, 62), tall: changedPair(400, 1600) };
+  const side = (s: "main" | "branch") =>
+    Object.entries(pairs).map(([name, pair]) => ({ name, png: pair[s] }));
+  await uploadBuild(token, { branch: "main", commitSha: SHA_MAIN }, side("main"));
+  const buildId = await uploadBuild(
+    token,
+    { branch: "work", commitSha: SHA_WORK, mergeBaseSha: SHA_MAIN, ancestorShas: [SHA_MAIN] },
+    side("branch"),
+  );
+  const shot = async (name: string) => {
+    await open(page, `/projects/${projectId}/builds/${buildId}`);
+    await page
+      .getByRole("link", { name: new RegExp(name, "i") })
+      .first()
+      .click();
+    await expect(page).toHaveURL(/\/snapshots\//);
+    await expectHydrated(page);
+    await expect(radioOf(page)("Fit")).toHaveAttribute("aria-checked", "true");
+  };
+
+  await test.step("a short pair stacks, each side wider than half the viewer", async () => {
+    await shot("banner");
+    const theme = page.getByRole("button", { name: /^Switch to (dark|light) theme$/ });
+    await inOrder(["first", "second"], async (pass) => {
+      const layout = await layoutOf(page, "banner");
+      const seen = `the ${pass} theme: ${JSON.stringify(layout)}`;
+      expect(layout.branch.top, seen).toBeGreaterThanOrEqual(layout.main.bottom);
+      expect(layout.main.width, seen).toBeGreaterThan(layout.viewer / 2);
+      expect(layout.branch.width, seen).toBeGreaterThan(layout.viewer / 2);
+      // Under a third of the screen is left empty below the pair.
+      expect(layout.band, seen).toBeLessThan(300);
+      test.info().annotations.push({
+        type: "band",
+        description: `${pass} theme: ${Math.round(layout.band)} px`,
+      });
+      await theme.click();
+      return true;
+    });
+  });
+
+  await test.step("a tall pair keeps its two columns", async () => {
+    await shot("tall");
+    const layout = await layoutOf(page, "tall");
+    const seen = JSON.stringify(layout);
+    expect(Math.abs(layout.main.top - layout.branch.top), seen).toBeLessThanOrEqual(1);
+    expect(layout.branch.width, seen).toBeLessThan(layout.viewer / 2);
+  });
+});
+
+/**
  * How far the controls row reaches past its own right edge, or the viewer's, in px (0 or less:
  * inside). The row is the nearest box round the scale picker that also holds the highlight toggle.
  */

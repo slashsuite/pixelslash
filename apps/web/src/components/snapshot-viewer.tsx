@@ -1,4 +1,4 @@
-import { CardGrid } from "@slashsuite/ui-react";
+import { CardGrid, Stack } from "@slashsuite/ui-react";
 import { type ReactNode, useState } from "react";
 import { type Crop, changeCrop } from "../../../../packages/engine/src/report-crop.ts";
 import type { Composition } from "#/components/composition";
@@ -39,7 +39,22 @@ type Shots = {
   names?: BaseNames;
 };
 
-/** Main (or the earlier build) and Branch next to each other, at one scale for the pair. */
+/** A pair shorter than this (the taller of its two shots, in px) is stacked at Fit, side by side. */
+const SHORT_PAIR = 200;
+
+/**
+ * Whether a pair is short: both shots measured and the taller under `SHORT_PAIR`. Two columns would
+ * draw a short wide strip at about half the pane, a thin band over an empty screen; stacked, each
+ * side gets the whole width and Fit scales it up. Nothing measured reads as not short.
+ */
+function isShortPair(result: DiffResult | null): boolean {
+  return result ? Math.max(result.mainHeight, result.branchHeight) < SHORT_PAIR : false;
+}
+
+/**
+ * Main (or the earlier build) and Branch next to each other, at one scale for the pair. At Fit a
+ * short pair stacks, Main above Branch, so each fills the pane's width.
+ */
 function SideBySide({
   name,
   names = MAIN_NAMES,
@@ -60,8 +75,8 @@ function SideBySide({
   const marking = { marks, onDraw, ignored };
   const regions = result && highlight ? result.regions : null;
   const widest = widestOf(result);
-  return (
-    <CardGrid columns={2}>
+  const panes = (
+    <>
       <Pane
         label={names.pane}
         {...sideSize(result, "main")}
@@ -87,8 +102,10 @@ function SideBySide({
         composition={showFindings ? composition : null}
         {...marking}
       />
-    </CardGrid>
+    </>
   );
+  if (scale === "fit" && isShortPair(result)) return <Stack gap="sm">{panes}</Stack>;
+  return <CardGrid columns={2}>{panes}</CardGrid>;
 }
 
 /**
