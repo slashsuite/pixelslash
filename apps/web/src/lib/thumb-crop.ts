@@ -1,4 +1,3 @@
-import { changeCrop } from "../../../../packages/engine/src/report-crop.ts";
 import type { DiffResult, DiffStatus } from "#/db/schema";
 
 type Box = { w: number; h: number; kind: string };
@@ -24,7 +23,7 @@ export function coversMostOfShot(
 
 /**
  * Whether a shot's thumbnail is the whole shot because its change spans the page: a measured change
- * with a box to zoom on, whose boxes cover most of it. The thumbnail and the "Most of the page
+ * whose boxes cover most of it. The thumbnail and the "Most of the page
  * changed" badge beside it both read this, so they never disagree.
  */
 export function wholePageChange(shot: {
@@ -32,9 +31,7 @@ export function wholePageChange(shot: {
   diffResult: DiffResult | null;
 }): boolean {
   const result = shot.diffResult;
-  if (shot.diffStatus !== "changed" || !result) return false;
-  if (!changeCrop(result.regions, result.width, result.height)) return false;
-  return coversMostOfShot(result.regions, result);
+  return shot.diffStatus === "changed" && !!result && coversMostOfShot(result.regions, result);
 }
 
 /** Every thumbnail box is 16:10 (PS-419), so cards in a row line up and a thin change is never a strip. */

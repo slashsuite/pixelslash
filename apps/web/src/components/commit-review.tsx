@@ -128,7 +128,7 @@ function ChangeRow({
             {viewportLabel(shot.viewport)}
             {shot.theme}
           </MetaList>
-          {src !== undefined && <WholePageBadge shot={shot} />}
+          <WholePageBadge shot={shot} />
         </Cluster>
         <Text>{measured(shot, false)}</Text>
         {shot.reviewedBy && (

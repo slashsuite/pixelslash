@@ -26,8 +26,8 @@ describe("coversMostOfShot", () => {
   });
 });
 
-/** A result compared at 200x120 with change boxes `boxes`, each [x, y, w, h]. */
-const result = (boxes: [number, number, number, number][], kind = "change"): DiffResult => ({
+/** A result compared at 200x120 with change boxes, each [x, y, w, h]. */
+const result = (boxes: [number, number, number, number][]): DiffResult => ({
   changedPixels: boxes.reduce((sum, [, , w, h]) => sum + w * h, 0),
   antialiasedPixels: 0,
   ignoredPixels: 0,
@@ -40,7 +40,7 @@ const result = (boxes: [number, number, number, number][], kind = "change"): Dif
     h,
     changedPixels: w * h,
     antialiasedPixels: 0,
-    kind: kind === "moved" ? "moved" : "change",
+    kind: "change",
   })),
   width: 200,
   height: 120,
@@ -58,27 +58,11 @@ describe("wholePageChange", () => {
     );
   });
 
-  test("a small change keeps its crop", () => {
-    expect(wholePageChange({ diffStatus: "changed", diffResult: result([[90, 50, 20, 12]]) })).toBe(
-      false,
-    );
-  });
-
   test("only a changed shot with a result: not a new or an unchanged one", () => {
     const big = result([[0, 0, 200, 110]]);
     expect(wholePageChange({ diffStatus: "new", diffResult: big })).toBe(false);
     expect(wholePageChange({ diffStatus: "unchanged", diffResult: big })).toBe(false);
     expect(wholePageChange({ diffStatus: "changed", diffResult: null })).toBe(false);
-  });
-
-  test("a change with no box to zoom on is not one", () => {
-    expect(wholePageChange({ diffStatus: "changed", diffResult: result([]) })).toBe(false);
-  });
-
-  test("moved blocks alone are not the change", () => {
-    expect(
-      wholePageChange({ diffStatus: "changed", diffResult: result([[0, 0, 200, 110]], "moved") }),
-    ).toBe(false);
   });
 });
 

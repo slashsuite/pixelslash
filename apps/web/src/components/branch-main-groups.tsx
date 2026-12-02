@@ -124,7 +124,7 @@ function MainRow({
             {viewportLabel(shot.viewport)}
             {shot.theme}
           </MetaList>
-          {shown && <WholePageBadge shot={thumb} />}
+          <WholePageBadge shot={thumb} />
         </Cluster>
         <Text data-testid="main-row-what">{againstMainText(shot)}</Text>
         {shot.decision && (
