@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { expect, open, test } from "./fixtures";
 import { CHANGED, SHA_MAIN, SHA_WORK, WHITE, uploadBuild } from "./api-upload";
@@ -7,7 +8,8 @@ import { CHANGED, SHA_MAIN, SHA_WORK, WHITE, uploadBuild } from "./api-upload";
  * keeps its newest build in the list and folds the rest behind a line that says how many; a build
  * with work to review is never folded, and the line opens the run in place. What each row and card
  * shows, and the status a stale `passed` build reads, is `components/builds-list.test.tsx`'s;
- * which builds fold is `lib/build-folds.test.ts`'s; the phone's width is the page loop's.
+ * which builds fold is `lib/build-folds.test.ts`'s; the phone's width is the page loop's. That a
+ * branch reads in one colour on a phone and on a desktop is read here, since happy-dom has no CSS.
  */
 
 const SHOTS = [
@@ -15,6 +17,49 @@ const SHOTS = [
   { name: "ticker", png: WHITE },
   { name: "footer", png: WHITE },
 ];
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`a branch reads in one colour on a phone and on a desktop (${scheme})`, async ({
+    page,
+    provision,
+  }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    const { projectId, token } = await provision({ org: "Ink Co", project: "ink" });
+    await uploadBuild(token, { branch: "main", commitSha: SHA_MAIN }, SHOTS);
+
+    /**
+     * The branch's computed colour at this width. The colour is the one value this check is for: it
+     * is read, so the two sizes can be compared, not a look asserted.
+     */
+    const branchColour = async (width: number, height: number, branch: Locator) => {
+      await page.setViewportSize({ width, height });
+      await open(page, `/projects/${projectId}`);
+      expect(await page.evaluate(() => document.documentElement.matches(".dark"))).toBe(
+        scheme === "dark",
+      );
+      await expect(branch).toBeVisible();
+      return branch.evaluate((el) => el.ownerDocument.defaultView?.getComputedStyle(el).color);
+    };
+
+    // From sm up the table's branch is a link of its own; a phone draws the card, where the branch
+    // is a word in the row's one link.
+    const desktop = await branchColour(
+      1440,
+      900,
+      page.getByTestId("build-row").getByRole("link", { name: "main", exact: true }),
+    );
+    const phone = await branchColour(
+      390,
+      844,
+      page.getByTestId("build-card").getByTestId("build-branch"),
+    );
+    test.info().annotations.push({
+      type: `branch colour (${scheme})`,
+      description: `1440: ${desktop}, 390: ${phone}`,
+    });
+    expect(phone).toBe(desktop);
+  });
+}
 
 test("a run of auto-accepted main builds folds behind one line, and opens in place", async ({
   page,
