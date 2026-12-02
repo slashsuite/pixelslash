@@ -6,7 +6,7 @@ import { shotLabeller } from "#/lib/shot-label";
 import { render, screen } from "#/test/render";
 import { snapshotView } from "#/test/snapshot-view";
 import type { Composition } from "./composition";
-import { ShotCard, measured } from "./shot-card";
+import { ShotCard, ShotThumb, measured } from "./shot-card";
 
 // The card's flaky-shot badge imports a server function, which loads the Worker's env and session.
 vi.mock("#/server/env", () => import("#/test/render").then((m) => m.serverEnv));
@@ -104,5 +104,99 @@ describe("the card line for a shot approved earlier", () => {
     expect(approvedLine(false)).toBe(
       "no change since build 61f0c17 · change from main approved by ada",
     );
+  });
+});
+
+/** A changed result over `regions`, compared at `w`×`h`, the branch image `bw`×`bh`. */
+const changedResult = (
+  regions: DiffResult["regions"],
+  [w, h]: [number, number],
+  [bw, bh]: [number, number] = [w, h],
+): DiffResult => ({
+  ...unchangedResult,
+  changedPixels: regions.reduce((sum, r) => sum + r.w * r.h, 0),
+  regions,
+  width: w,
+  height: h,
+  mainWidth: w,
+  mainHeight: h,
+  branchWidth: bw,
+  branchHeight: bh,
+  sizeChanged: bw !== w || bh !== h,
+});
+
+const change = (x: number, y: number, w: number, h: number): DiffResult["regions"][number] => ({
+  x,
+  y,
+  w,
+  h,
+  changedPixels: w * h,
+  antialiasedPixels: 0,
+  kind: "change",
+});
+
+const thumb = (s: SnapshotView) => render(<ShotThumb shot={s} src="/shot.png" />);
+const badge = () => screen.queryByTestId("shot-thumb-badge");
+const image = () => screen.queryByTestId("shot-thumb-image");
+const crop = () => screen.queryByTestId("shot-thumb-crop");
+
+/**
+ * The card's thumbnail: never drawn past 1x, never cutting the shot's sides, and its badge
+ * true of what it shows. Its three paths: the whole shot (new, or changed with nothing to zoom on),
+ * the whole shot with the "most of the page" badge, and the crop.
+ */
+describe("the card thumbnail", () => {
+  test("a new shot is the whole shot, with no badge", async () => {
+    await thumb(snapshotView({ diffStatus: "new" }));
+    // Its drawn size against its natural size is build-page.spec.ts's: a DOM here has no layout.
+    expect(image()?.getAttribute("src")).toBe("/shot.png");
+    expect(crop()).toBeNull();
+    expect(badge()).toBeNull();
+  });
+
+  test("a change over most of the page shows the whole shot, and says so", async () => {
+    await thumb(
+      snapshotView({
+        diffStatus: "changed",
+        diffResult: changedResult([change(0, 0, 200, 100)], [200, 110]),
+      }),
+    );
+    expect(badge()?.textContent).toBe("Most of the page changed");
+    expect(image()?.getAttribute("src")).toBe("/shot.png");
+    expect(crop()).toBeNull();
+  });
+
+  test("a crop is capped at its window's size and never carries the whole-page badge", async () => {
+    await thumb(
+      snapshotView({
+        diffStatus: "changed",
+        diffResult: changedResult([change(600, 400, 40, 30)], [1280, 2000]),
+      }),
+    );
+    const svg = crop();
+    // changeCrop pads the region by 24 px on each side: 88 x 78, narrower than 16:10, so the window.
+    expect(svg?.getAttribute("viewBox")).toBe("0 0 88 78");
+    expect(svg?.style.maxWidth).toBe("88px");
+    expect(svg?.style.maxHeight).toBe("78px");
+    expect(badge()).toBeNull();
+    expect(image()).toBeNull();
+  });
+
+  test("a 36 px tall pill strip keeps its whole strip, inside the branch image", async () => {
+    // 408x36 compared, 422x36 on the branch, one change across the pills: the window is the whole
+    // compared strip at 1x, a 36 px band centred in the 16:10 box.
+    await thumb(
+      snapshotView({
+        diffStatus: "changed",
+        diffResult: changedResult([change(9, 8, 399, 20)], [408, 36], [422, 36]),
+      }),
+    );
+    const svg = crop();
+    expect(svg?.getAttribute("viewBox")).toBe("0 0 408 36");
+    expect(svg?.style.maxHeight).toBe("36px");
+    const inner = svg?.querySelector("svg");
+    expect(inner?.getAttribute("viewBox")).toBe("0 0 408 36");
+    expect(inner?.querySelector("image")?.getAttribute("width")).toBe("422");
+    expect(badge()).toBeNull();
   });
 });
