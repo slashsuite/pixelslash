@@ -11,7 +11,7 @@ release is the tag `v<version>` (see `.github/workflows/release.yml`).
 
 - In GitHub Actions, `upload` sends a run id only when it follows the push: `GITHUB_RUN_ID` in a
   `pull_request`, `pull_request_target` or `push` run, the run a `workflow_run` run follows (its
-  `workflow_run.id`), and none for any other trigger. A `workflow_run` upload for an older push, or a
+  `workflow_run.id`) when a push started that run, and none for any other trigger. A `workflow_run` upload for an older push, or a
   late `workflow_dispatch` or `schedule` run, no longer ends a newer head's bundle builds.
 
 ## [0.10.0] - 2026-11-27

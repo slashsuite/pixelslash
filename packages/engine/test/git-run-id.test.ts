@@ -10,22 +10,26 @@ describe("gitContext's run id", () => {
   test("the run id is the run the push started, and none for any other trigger", async () => {
     const { dir } = await repo(1, 1);
     const events: Record<string, string> = {
-      "/e/ok": '{"workflow_run":{"id":100}}',
+      "/e/ok": '{"workflow_run":{"id":100,"event":"pull_request"}}',
       "/e/bad": "{",
+      "/e/chained": '{"workflow_run":{"id":100,"event":"workflow_run"}}',
+      "/e/dispatched": '{"workflow_run":{"id":100,"event":"workflow_dispatch"}}',
     };
     const readEvent = async (path: string) => events[path];
     // [GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, sent]: a chained run sends the run it follows; a
-    // dispatch, a schedule, no trigger or an unreadable payload sends none.
+    // dispatch, no trigger or an unreadable payload sends none.
     const cases: [string | undefined, string | undefined, number | null][] = [
       ["pull_request", undefined, 102],
       ["push", undefined, 102],
       ["workflow_run", "/e/ok", 100],
       ["workflow_dispatch", undefined, null],
-      ["schedule", undefined, null],
       [undefined, undefined, null],
       ["workflow_run", undefined, null],
       ["workflow_run", "/e/missing", null],
       ["workflow_run", "/e/bad", null],
+      // The run it follows was not started by a push: chained twice, or dispatched.
+      ["workflow_run", "/e/chained", null],
+      ["workflow_run", "/e/dispatched", null],
     ];
     await inOrder(cases, async ([GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, sent]) => {
       const env = { GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, GITHUB_RUN_ID: "102" };

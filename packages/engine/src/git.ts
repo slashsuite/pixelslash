@@ -17,8 +17,8 @@ export type GitContext = {
    * The id of the CI run the push started, so the server can order a pull request's heads by it
    * (`supersedeBundleBuilds`): GitHub creates that run when the push comes in, and a re-run keeps
    * its id. In a `pull_request`, `pull_request_target` or `push` run that is `GITHUB_RUN_ID`; in a
-   * `workflow_run` run it is the run it follows (`workflow_run.id` in the event payload), since its
-   * own run is created only when that one ends. Any other trigger (a `workflow_dispatch`, a
+   * `workflow_run` run it is the run it follows (`workflow_run.id` in the event payload), when a
+   * push started that one, since its own run is created only when that one ends. Any other trigger (a `workflow_dispatch`, a
    * `schedule`), or none, sends null, and the server orders that build by arrival.
    */
   ciRunId: number | null;
@@ -79,16 +79,27 @@ function isObject(value: unknown): value is object {
   return typeof value === "object" && value !== null;
 }
 
-/** `workflow_run.id` from a `workflow_run` event payload, or null when it is not there. */
-function followedRunId(payload: string | undefined): number | null {
+/** The run a `workflow_run` event payload follows, or null when it is not there. */
+function followedRun(payload: string | undefined): object | null {
   try {
     const event: unknown = JSON.parse(payload ?? "");
     const run = isObject(event) && "workflow_run" in event ? event.workflow_run : null;
-    const id = isObject(run) && "id" in run ? run.id : null;
-    return typeof id === "number" ? runId(String(id)) : null;
+    return isObject(run) ? run : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * `workflow_run.id` from a `workflow_run` event payload, when the push started that run: a run
+ * that itself followed another run, or a dispatch or a schedule, was not created at push time.
+ */
+function followedRunId(payload: string | undefined): number | null {
+  const run = followedRun(payload);
+  if (!run || !("event" in run) || typeof run.event !== "string" || !PUSH_EVENTS.has(run.event))
+    return null;
+  const id = "id" in run ? run.id : null;
+  return typeof id === "number" ? runId(String(id)) : null;
 }
 
 /** The id of the run the push started (`GitContext.ciRunId`), or null when this run has none. */

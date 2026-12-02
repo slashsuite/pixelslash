@@ -208,7 +208,7 @@ export const builds = sqliteTable(
     prNumber: integer("pr_number"),
     /**
      * The id of the CI run the push started, null when the client sent none: a `pull_request` or
-     * `push` run's `GITHUB_RUN_ID`, or the run a `workflow_run` run follows; other triggers send
+     * `push` run's `GITHUB_RUN_ID`, or the run a `workflow_run` run follows when a push started it; other triggers send
      * none. It orders a pull request's heads when two runs upload out of order
      * (`supersedeBundleBuilds`).
      */

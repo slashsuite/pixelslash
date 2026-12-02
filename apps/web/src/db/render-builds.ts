@@ -43,7 +43,7 @@ const supersededReason = (commitSha: string, prNumber: number) =>
  *
  * Older is by the CI run the push started: a waiting build is older when its `ciRunId` is lower
  * than the new build's. The client sends the id of the run the push started (a `pull_request` or
- * `push` run, or the run a `workflow_run` run follows), which GitHub creates as the push comes in
+ * `push` run, or the run a `workflow_run` run follows when a push started it), which GitHub creates as the push comes in
  * and which survives a re-run; other triggers (a `workflow_dispatch`, a `schedule`) send none. So push A then B stays A older even when B's run uploads first, a late
  * build of A's run (one CI did not cancel in time) ends nothing of B's, and a force-push back to A
  * is a new run that ends B's. When either build has no run id (another CI, a local upload), it
