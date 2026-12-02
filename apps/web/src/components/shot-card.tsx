@@ -18,7 +18,7 @@ import {
   skippedFlaky,
 } from "#/lib/snapshot-groups";
 import { type ShotLabel, shownChips } from "#/lib/shot-label";
-import { THUMB_RATIO, coversMostOfShot, thumbWindow } from "#/lib/thumb-crop";
+import { THUMB_RATIO, thumbWindow, wholePageChange } from "#/lib/thumb-crop";
 import { hrefTo } from "#/lib/href";
 
 const THUMB_BOX = "w-full overflow-hidden rounded-md bg-slate-100";
@@ -60,24 +60,12 @@ export function ShotThumb({ shot, src }: { shot: SnapshotView; src: string | und
     shot.diffStatus === "changed" && result
       ? changeCrop(result.regions, result.width, result.height)
       : null;
-  if (!result || !crop) {
-    // A new shot, or a changed one with no box to zoom on: the whole shot.
+  // A new shot, a changed one with no box to zoom on, or a change that spans the page (a tint over
+  // all of it hides the shot; the row says so with WholePageBadge, beside the name): the whole shot.
+  if (!result || !crop || wholePageChange(shot)) {
     return (
       <div className={THUMB_FRAME} style={THUMB_STYLE} data-testid="shot-thumb">
         <WholeShot src={src} />
-      </div>
-    );
-  }
-  if (coversMostOfShot(result.regions, result)) {
-    // The change spans the page: a tint over all of it hides the shot, so show the whole of it plainly
-    // with a badge, which is then true of what the card shows.
-    return (
-      <div className={`${THUMB_FRAME} relative`} style={THUMB_STYLE} data-testid="shot-thumb">
-        <WholeShot src={src} />
-        {/* The kit's Pill has an opaque background, so it reads on a shot of any theme. */}
-        <span className="absolute right-1.5 top-1.5">
-          <Pill data-testid="shot-thumb-badge">Most of the page changed</Pill>
-        </span>
       </div>
     );
   }
@@ -122,6 +110,15 @@ export function ShotThumb({ shot, src }: { shot: SnapshotView; src: string | und
       </svg>
     </div>
   );
+}
+
+/**
+ * "Most of the page changed", for a shot whose thumbnail is the whole shot because the change spans
+ * it. Drawn beside the shot's name, never over the picture, where it would cover the shot's own content.
+ */
+export function WholePageBadge({ shot }: { shot: Parameters<typeof wholePageChange>[0] }) {
+  if (!wholePageChange(shot)) return null;
+  return <Pill data-testid="shot-thumb-badge">Most of the page changed</Pill>;
 }
 
 /** The thumbnail's boxes: red for a change, the calm dashed outline of the viewer for a moved block. */
@@ -304,8 +301,9 @@ export function ShotCard({
             <ReviewChip state={shot.reviewState} by={shot.reviewedBy} />
           )}
         </Cluster>
-        {chips.length > 0 && (
+        {(chips.length > 0 || wholePageChange(shot)) && (
           <Cluster gap="xs" data-testid="shot-chips">
+            <WholePageBadge shot={shot} />
             {chips.map((chip) => (
               <Pill key={chip}>{chip}</Pill>
             ))}

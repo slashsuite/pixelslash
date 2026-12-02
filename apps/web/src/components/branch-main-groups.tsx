@@ -10,7 +10,7 @@ import {
   TextLink,
   Text,
 } from "@slashsuite/ui-react";
-import { ShotThumb } from "#/components/shot-card";
+import { ShotThumb, WholePageBadge } from "#/components/shot-card";
 import { ReviewChip, useHydrated } from "#/components/ui";
 import {
   MAIN_GROUPS,
@@ -124,6 +124,7 @@ function MainRow({
             {viewportLabel(shot.viewport)}
             {shot.theme}
           </MetaList>
+          <WholePageBadge shot={thumb} />
         </Cluster>
         <Text data-testid="main-row-what">{againstMainText(shot)}</Text>
         {shot.decision && (

@@ -10,7 +10,7 @@ import {
   TextLink,
   Text,
 } from "@slashsuite/ui-react";
-import { ShotThumb, measured } from "#/components/shot-card";
+import { ShotThumb, WholePageBadge, measured } from "#/components/shot-card";
 import { ReviewChip, StatusBadge, useHydrated } from "#/components/ui";
 import type { MemberBuild } from "#/db/commit-group";
 import type { ChangeTotals, CommitReviewGroup } from "#/db/commit-review";
@@ -128,6 +128,7 @@ function ChangeRow({
             {viewportLabel(shot.viewport)}
             {shot.theme}
           </MetaList>
+          <WholePageBadge shot={shot} />
         </Cluster>
         <Text>{measured(shot, false)}</Text>
         {shot.reviewedBy && (

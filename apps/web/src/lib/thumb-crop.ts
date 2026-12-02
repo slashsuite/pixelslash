@@ -1,3 +1,5 @@
+import type { DiffResult, DiffStatus } from "#/db/schema";
+
 type Box = { w: number; h: number; kind: string };
 
 /** Past this share of the compared area, the change boxes tint the thumbnail until it cannot be read. */
@@ -17,6 +19,19 @@ export function coversMostOfShot(
     .filter((region) => region.kind === "change")
     .reduce((sum, region) => sum + region.w * region.h, 0);
   return area > 0 && changed / area >= WHOLE_SHOT_SHARE;
+}
+
+/**
+ * Whether a shot's thumbnail is the whole shot because its change spans the page: a measured change
+ * whose boxes cover most of it. The thumbnail and the "Most of the page
+ * changed" badge beside it both read this, so they never disagree.
+ */
+export function wholePageChange(shot: {
+  diffStatus: DiffStatus | null;
+  diffResult: DiffResult | null;
+}): boolean {
+  const result = shot.diffResult;
+  return shot.diffStatus === "changed" && !!result && coversMostOfShot(result.regions, result);
 }
 
 /** Every thumbnail box is 16:10 (PS-419), so cards in a row line up and a thin change is never a strip. */

@@ -9,7 +9,7 @@ import { png } from "./png";
  * The build page puts the work first (PS-419): the changed shots come before the run's diagnostics,
  * on the first screen, and "This run" is folded until it is opened. The summary's lead (three
  * sentences, eight links) is `components/build-summary-lead.test.tsx`'s, a thumbnail's 16:10 crop
- * is `lib/thumb-crop.test.ts`'s, its three paths and their badge `components/shot-card.test.tsx`'s,
+ * is `lib/thumb-crop.test.ts`'s, its three paths and the card's badge `components/shot-card.test.tsx`'s,
  * and the phone's width is the page loop's (`pages.spec.ts`). Here: the drawn size of each thumbnail.
  */
 
@@ -288,6 +288,46 @@ for (const deviceScaleFactor of [1, 2]) {
         return true;
       });
     });
+  });
+}
+
+/**
+ * The whole-page badge sits beside the shot's name, never over its picture: on a tall, narrow shot
+ * it covered the shot's own content. "small-whole" is changed from its top right corner down, where
+ * the badge used to sit. How the chip reads beside the name is the PixelSlash build's to show.
+ */
+for (const scheme of ["light", "dark"] as const) {
+  test(`the "Most of the page changed" badge never covers the thumbnail (${scheme})`, async ({
+    page,
+    provision,
+  }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    const { token, projectId } = await provision({ org: "Badge Co", project: "badge" });
+    await uploadBuild(
+      token,
+      { branch: "main", commitSha: SHA_MAIN },
+      SMALL.map(({ name, main }) => ({ name, png: main })),
+    );
+    const buildId = await uploadBuild(
+      token,
+      { branch: "work", commitSha: SHA_WORK, mergeBaseSha: SHA_MAIN, ancestorShas: [SHA_MAIN] },
+      SMALL.map(({ name, branch }) => ({ name, png: branch })),
+    );
+    /** The badge is a chip beside the name: in the card's chips row, never inside its thumbnail. */
+    const besideTheName = (width: number, height: number) =>
+      test.step(`at ${width} wide`, async () => {
+        await page.setViewportSize({ width, height });
+        await open(page, `/projects/${projectId}/builds/${buildId}`);
+        const badge = page.getByTestId("shot-thumb-badge");
+        await expect(badge).toHaveCount(1);
+        await expect(badge).toBeVisible();
+        const card = page.getByTestId("snapshot-row").filter({ has: badge });
+        await expect(card.getByTestId("shot-chips").getByTestId("shot-thumb-badge")).toBeVisible();
+        await expect(card.getByTestId("shot-thumb").getByTestId("shot-thumb-badge")).toHaveCount(0);
+        await expect(card.getByTestId("shot-thumb-image")).toBeVisible();
+      });
+    await besideTheName(1440, 900);
+    await besideTheName(390, 844);
   });
 }
 
