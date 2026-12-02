@@ -1,7 +1,7 @@
 import type { A11y } from "@slashsuite/pixelslash-engine/a11y-entry";
 import type { Composition } from "@slashsuite/pixelslash-engine/composition-entry";
 import { readPngSize } from "@slashsuite/pixelslash-engine/diff";
-import { Param, SQL, and, count, eq, sql } from "drizzle-orm";
+import { SQL, and, count, eq, sql } from "drizzle-orm";
 import type { CiUpload } from "#/diff/ci-result";
 import { sha256Bytes } from "#/lib/crypto";
 import { type PartTimer, timeIf, timedBlobs } from "#/server/server-timing";
@@ -227,10 +227,6 @@ async function putCiResults(
   return putMasks(blobs, stem, { ...ci, image: size });
 }
 
-/** A `snapshots` row's cells for `insert ... select` (`tableCells`). */
-export const cellsOf = (row: typeof snapshots.$inferInsert): (SQL | Param)[] =>
-  tableCells(snapshots, row);
-
 /** `where` clause shared by every insert-select: the build is still uploading. */
 export const stillUploading = (buildId: string): SQL =>
   sql`where exists (select 1 from ${builds} where ${builds.id} = ${buildId} and ${builds.status} = 'uploading')`;
@@ -240,7 +236,7 @@ export const stillUploading = (buildId: string): SQL =>
  * comes out once the build has left `uploading`, so the insert (and its upsert) writes nothing.
  */
 function whileUploading(buildId: string, row: typeof snapshots.$inferInsert): SQL {
-  return sql`select ${sql.join(cellsOf(row), sql`, `)} ${stillUploading(buildId)}`;
+  return sql`select ${sql.join(tableCells(snapshots, row), sql`, `)} ${stillUploading(buildId)}`;
 }
 
 /**
