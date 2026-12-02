@@ -377,7 +377,7 @@ export async function decideAll(db: Db, input: BuildDecision): Promise<Decided> 
   // The build's row-less shots, in one statement: an entry is never flaky, so none is skipped.
   await db
     .update(unchangedShots)
-    .set({ reviewState: "accepted" })
+    .set(decision)
     .where(and(eq(unchangedShots.buildId, buildId), ne(unchangedShots.reviewState, "accepted")));
   const group = groupsOfBuild(db, buildId);
   const moved = await decideGroup(db, input.projectId, group, decision);

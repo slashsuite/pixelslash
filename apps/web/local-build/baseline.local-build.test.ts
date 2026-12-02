@@ -3,7 +3,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, test } from "vitest";
-import { builds, snapshots } from "#/db/schema";
+import { builds } from "#/db/schema";
+import { buildShots } from "#/db/schema-unchanged-shots";
 import { png } from "../e2e/png";
 import { buildIdOf, cliUpload, db, removeTemps, seed, tempDir, withoutTiming } from "./harness";
 
@@ -65,18 +66,19 @@ function shots(image: Buffer, fingerprint = FINGERPRINT) {
   return dir;
 }
 
+/** The build's one shot, as the review reads it: a row, or an entry held on its pick. */
 async function shotOf(buildId: string) {
   const [row] = await db()
     .select({
-      imageKey: snapshots.imageKey,
-      baselineKey: snapshots.baselineKey,
-      diffStatus: snapshots.diffStatus,
+      imageKey: buildShots.imageKey,
+      baselineKey: buildShots.baselineKey,
+      diffStatus: buildShots.diffStatus,
       status: builds.status,
       error: builds.error,
     })
-    .from(snapshots)
-    .innerJoin(builds, eq(builds.id, snapshots.buildId))
-    .where(eq(snapshots.buildId, buildId));
+    .from(buildShots)
+    .innerJoin(builds, eq(builds.id, buildShots.buildId))
+    .where(eq(buildShots.buildId, buildId));
   if (!row) throw new Error(`no shot in build ${buildId}`);
   return row;
 }

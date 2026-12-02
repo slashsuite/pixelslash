@@ -198,6 +198,8 @@ export async function rediffShots(
     const targets = wanted.map((id) => targetOf(rows, id));
     ids = targets.map((t) => t.id);
     await clearResults(deps.db, targets);
+    // Only the targets are measured and no removed marker is written here (`markRemoved` runs in
+    // `processBuild` alone), so the picks of the rows are all a re-diff reads.
     const held = rows.filter((row) => !isMarker(row));
     const baselines = await selectBaselines(deps.db, build, new Set(held.map(snapshotKeyOf)));
     // As the rows now are: a write sets only what differs from the row it is given (`SnapshotWrites`).

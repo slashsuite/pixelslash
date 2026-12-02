@@ -1,19 +1,15 @@
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import type { diffPngs } from "@slashsuite/pixelslash-engine/diff";
-import { eq } from "drizzle-orm";
 import {
   type Baseline,
   type Baselines,
   type BaselineSnapshot,
   baselineFor,
   pickOptions,
-  selectBaselines,
-  snapshotKeyOf,
 } from "#/db/baselines";
 import type { Db } from "#/db/db";
 import { type Build, getBuild } from "#/db/builds";
 import { markStale } from "#/db/stale-apply";
-import { snapshots } from "#/db/schema";
 import { SnapshotWrites } from "#/db/snapshot-writes";
 import { written } from "./written";
 import { type PartTimer, timeIf } from "#/server/server-timing";
@@ -21,6 +17,7 @@ import type { BlobStore } from "#/storage/blobs";
 import { CiResultError, refusedMessage } from "./ci-result";
 import { NoRecoveryError, claim, dead } from "./claim";
 import { RunTimer } from "./run-timer";
+import { shotsToMeasure } from "./held-reconcile";
 import {
   type Comparer,
   type Measured,
@@ -403,9 +400,8 @@ export async function processBuild(deps: ProcessDeps, build: Build): Promise<Pro
     return heldElsewhere(deps.db, build, ci);
   try {
     await clearMarkers(deps, build);
-    const rows = await deps.db.select().from(snapshots).where(eq(snapshots.buildId, build.id));
-    const baselines: Baselines = await timeIf(deps.timer, "baselines", () =>
-      selectBaselines(deps.db, build, new Set(rows.map(snapshotKeyOf)), pickOptions(build, ci)),
+    const { rows, baselines } = await timeIf(deps.timer, "baselines", () =>
+      shotsToMeasure(deps.db, build, pickOptions(build, ci)),
     );
     await timeIf(deps.timer, "measure", () =>
       timer.diff(() => measureAll(deps, { build, project }, rows, baselines)),

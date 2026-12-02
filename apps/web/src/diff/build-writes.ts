@@ -8,6 +8,7 @@ import { acceptSettledFlakyShots } from "#/db/flaky-main";
 import { type DiffLocation, builds, projects, snapshots } from "#/db/schema";
 import type { ProcessDeps } from "./process";
 import { effectiveDefaultBranch, parentJoin, parentProjects } from "#/db/effective";
+import { unchangedShots } from "#/db/schema-unchanged-shots";
 
 /**
  * What a diff run writes on a build as a whole, beside each shot's result: its removed markers, the
@@ -77,6 +78,12 @@ export async function acceptDefaultBranchBuild(
         ne(snapshots.reviewState, "accepted"),
       ),
     );
+  // The row-less shots, in one statement. An entry is written accepted on the default branch, so
+  // this writes only one held while the build's branch was not yet the default.
+  await db
+    .update(unchangedShots)
+    .set({ reviewState: "accepted", reviewedAt: new Date() })
+    .where(and(eq(unchangedShots.buildId, build.id), ne(unchangedShots.reviewState, "accepted")));
   await acceptSettledFlakyShots(db, build);
 }
 
