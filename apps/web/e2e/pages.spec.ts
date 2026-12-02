@@ -8,8 +8,9 @@ import { png } from "./png";
 
 /**
  * The page loop, run by the `phone` project only (playwright.config.ts): every route of the app is
- * opened once at a phone's width, and none scrolls sideways. It is the one measurement the browser
- * layer keeps (docs/testing.md): what each page shows is proved lower, its look by the visual job.
+ * opened once at a phone's width, and none scrolls sideways. It is one of the two measurements the
+ * browser layer keeps, with the type floor (`type-floor.spec.ts`, docs/testing.md): what each page
+ * shows is proved lower, its look by the visual job.
  *
  * The seed is the case that widens a page: a tall shot with a thin change, a 1300 px shot, a shot
  * with a long name that a summary link must cut, and a branch build carried over from the one
