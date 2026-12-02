@@ -223,7 +223,7 @@ function BuildCard({
     >
       <Stack gap="xs" data-testid="build-card">
         <Cluster justify="between" gap="sm">
-          <Text as="span" strong>
+          <Text as="span" strong tone="accent" data-testid="build-branch">
             {build.branch}
           </Text>
           <StatusBadge status={listStatus(build)} />

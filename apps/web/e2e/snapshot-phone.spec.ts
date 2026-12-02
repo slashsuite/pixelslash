@@ -125,6 +125,74 @@ async function noControlCovered(page: Page) {
   expect(await onTop(label), "a stuck pane label").toBe(true);
 }
 
+/**
+ * Each line of the breadcrumb as it is drawn: the text of every element in the trail with no element
+ * inside it, grouped by the top of its box, left to right. A separator is such an element ("/"), so
+ * a line that starts with one shows here as a line whose first word is "/".
+ */
+const crumbLines = (page: Page) =>
+  page
+    .getByRole("navigation", { name: "Breadcrumb" })
+    .filter({ visible: true })
+    .evaluate((nav) => {
+      const words: { top: number; left: number; text: string }[] = [];
+      for (const el of Array.from(nav.querySelectorAll("*"))) {
+        const text = el.children.length === 0 ? (el.textContent ?? "").trim() : "";
+        const rect = el.getBoundingClientRect();
+        if (text && rect.width > 0) words.push({ top: rect.top, left: rect.left, text });
+      }
+      // A line's words share a top to within a few pixels (the mono sha sits a little lower).
+      const lineTops: number[] = [];
+      for (const word of words) {
+        if (!lineTops.some((top) => Math.abs(top - word.top) < 8)) lineTops.push(word.top);
+      }
+      return lineTops
+        .toSorted((a, b) => a - b)
+        .map((top) =>
+          words
+            .filter((word) => Math.abs(top - word.top) < 8)
+            .toSorted((a, b) => a.left - b.left)
+            .map((word) => word.text),
+        );
+    });
+
+test("on a phone, no line of a wrapped breadcrumb starts with a separator", async ({
+  page,
+  provision,
+}) => {
+  // Names long enough that the trail wraps at 390: the seed's short ones fit on one line.
+  const { token, projectId } = await provision({
+    org: "Breadcrumb Co",
+    project: "a-project-with-a-long-name",
+  });
+  await uploadBuild(token, { branch: "main", commitSha: SHA_MAIN }, MAIN.slice(0, 1));
+  const buildId = await uploadBuild(
+    token,
+    {
+      branch: "feature/a-long-branch-name",
+      mergeBaseSha: SHA_MAIN,
+      commitSha: SHA_WORK,
+      ancestorShas: [SHA_MAIN],
+    },
+    WORK.slice(0, 1),
+  );
+  await open(page, `/projects/${projectId}/builds/${buildId}`);
+  await page.getByRole("link", { name: "Review next" }).click();
+  await expect(page).toHaveURL(/\/snapshots\//);
+  await expectHydrated(page);
+
+  // The trail ends at the shot, so the page it reads is the snapshot's.
+  await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText("page-1");
+  const lines = await crumbLines(page);
+  test.info().annotations.push({
+    type: "breadcrumb lines at 390",
+    description: lines.map((line) => line.join(" ")).join(" | "),
+  });
+  // The trail does wrap, so the check below has a second line to read.
+  expect(lines.length).toBeGreaterThan(1);
+  for (const line of lines) expect(line[0], line.join(" ")).not.toBe("/");
+});
+
 for (const scheme of ["light", "dark"] as const) {
   test.describe(scheme, () => {
     test.use({ colorScheme: scheme });
