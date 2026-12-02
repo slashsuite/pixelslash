@@ -75,7 +75,7 @@ describe("pixelslash upload --subproject", () => {
       env,
     });
     expect(code).toBe(2);
-    expect(cap.stderr).toContain("upload names this one with --project web --subproject e2e");
+    expect(cap.stderr).toContain("name it with --project web --subproject e2e");
     expect(api.calls.some((c) => c.path === "/api/v1/builds")).toBe(false);
 
     // With one top-level project, a personal token needs no --project: the subproject does not count.

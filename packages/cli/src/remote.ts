@@ -107,7 +107,7 @@ function notASubproject(project: Project, projects: Project[]): Project {
   if (project.parentId === null) return project;
   const parent = projects.find((p) => p.id === project.parentId);
   throw new UsageError(
-    `"${project.name}" is a subproject: --project names a top-level project; upload names this one with --project ${parent?.name ?? project.parentId} --subproject ${project.name}`,
+    `"${project.name}" is a subproject: --project names a top-level project; name it with --project ${parent?.name ?? project.parentId} --subproject ${project.name}`,
   );
 }
 
