@@ -36,7 +36,9 @@ function isReadConfig(x: unknown): x is ReadConfig {
 }
 
 function read(env?: string): ReadConfig {
-  const config: unknown = unstable_readConfig({ config: CONFIG, env });
+  const config: unknown = unstable_readConfig(
+    env === undefined ? { config: CONFIG } : { config: CONFIG, env },
+  );
   if (!isReadConfig(config))
     throw new Error(`wrangler.jsonc (${env ?? "top"}) did not read as a config`);
   return config;

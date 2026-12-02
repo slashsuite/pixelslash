@@ -128,7 +128,9 @@ describe("settleCapture with an in-flight tracker", () => {
     const inflight = trackInflight(eventPage());
     const budgets: unknown[] = [];
     const page: SettlePage = {
-      evaluate: async (_callback, arg) => void (arg !== undefined && budgets.push(arg)),
+      evaluate: async (_callback, arg) => {
+        if (arg !== undefined) budgets.push(arg);
+      },
       waitForFunction: async () => {},
       waitForLoadState: async () => {},
     };
