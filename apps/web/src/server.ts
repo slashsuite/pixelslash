@@ -92,7 +92,6 @@ export default withOptionalSentry({
     if (orphans.plan.orphans.length > 0) warn(orphanSummary(orphans.plan, orphans.result));
     // Last, so a deleted org that keeps failing to purge cannot stop the sweeps above.
     // Never a dry run: the owner asked for the delete, and PIXELSLASH_RETENTION_DELETE guards only the age-based sweeps.
-    // One org that fails is logged and reported, and does not stop the others.
     const purges = await purgeDeletedOrgs(db, store);
     for (const line of purgeSummary(purges)) warn(line);
     for (const { orgId, error } of purges)
