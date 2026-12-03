@@ -306,9 +306,10 @@ left alone, and each write is fenced on the status it read, so a decision made m
 second run lists nothing. `--persist-to` is as for `retention.ts`.
 
 For the hosted app, `--remote` runs the same rule against the D1 that `env.production` in `wrangler.jsonc`
-names, through wrangler's remote bindings, instead of a state directory (the two flags do not mix).
+names, through Cloudflare's D1 HTTP API, instead of a state directory (the two flags do not mix).
 `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` must be in the environment: export them from your
-secret store, as for a deploy. It is a dry run unless `--apply` is passed, and `--apply` there also
+secret store, as for a deploy. The token needs D1 edit; the deploy token, which already runs
+`d1 migrations apply --remote`, has it. It is a dry run unless `--apply` is passed, and `--apply` there also
 needs `--confirm pixelslash`, the production `database_name`:
 
 ```bash
@@ -319,6 +320,9 @@ bun deploy/recompute-verdicts.ts --remote --apply --confirm pixelslash     # wri
 The first line of the output names the database it ran against (`database: pixelslash (remote)`, or the
 state directory and `(local)`). A dry run writes no rows. `--apply` writes 1 row per listed build (one
 `builds.status` update, which touches no index); it reads the finished builds once and each one's shots.
+Each statement is one HTTP request: 1, plus 1 per finished build, plus 1 per listed build with
+`--apply`. The last line gives the count.
+Past 1,000 requests in 5 minutes it waits, to stay under Cloudflare's API limit of 1,200.
 
 ### Abandoned builds (PS-324)
 
