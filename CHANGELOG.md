@@ -1,3 +1,19 @@
+## 0.11.0 (2026-12-03)
+
+### 🚀 Features
+
+- **cli:** compare --json, and CLI docs agree with the CLI, Lost Pixel leaves the matrix, a tighter report image, cost and glossary ([#408](https://github.com/slashsuite/pixelslash/pull/408))
+
+### 🩹 Fixes
+
+- **cli:** read a subproject's flakes with --subproject ([#384](https://github.com/slashsuite/pixelslash/pull/384))
+- **cli:** status --wait reads an errored build again before it ends ([#351](https://github.com/slashsuite/pixelslash/pull/351))
+- **engine:** send a run id only when it follows the push ([#386](https://github.com/slashsuite/pixelslash/pull/386))
+- **engine:** cap a capture advance at 60000 ms so it cannot hang a shot ([#373](https://github.com/slashsuite/pixelslash/pull/373))
+- **engine:** retry a fresh-page shot that timed out under load alone instead of failing the build ([#361](https://github.com/slashsuite/pixelslash/pull/361))
+- **engine:** wait for every image to decode before a shot, so an async-decoded image is not shot blank ([#360](https://github.com/slashsuite/pixelslash/pull/360))
+- **engine:** keep finalising a large build while the server still has shots to measure ([#349](https://github.com/slashsuite/pixelslash/pull/349))
+
 ## [0.10.0] - 2026-11-27
 
 ### Added
