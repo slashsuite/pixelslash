@@ -15,6 +15,8 @@ import { type GithubApp, createGithubApp, githubAppConfigOf } from "#/github/app
 import { type CheckRunDeps, syncCheckRuns } from "#/github/check-run";
 import { createGithubToken, githubTokenConfigOf } from "#/github/token";
 import type { DiffLocation } from "#/db/schema";
+import { warn } from "#/lib/log";
+import { type Plans, plansOf } from "#/lib/plans";
 import { retentionDaysOf } from "#/lib/retention";
 import { type BlobStore, type SweepBlobStore, r2BlobStore, r2SweepStore } from "#/storage/blobs";
 import type { RateLimiter } from "./rate-limit";
@@ -42,6 +44,21 @@ export const retentionDays = (): number | undefined =>
  */
 export const retentionMainDays = (): number | undefined =>
   retentionDaysOf(env.PIXELSLASH_RETENTION_MAIN_DAYS);
+
+let plansWarned = false;
+
+/**
+ * The plans (`PIXELSLASH_PLANS`, a secret: `#/lib/plans`); unset is none. A value that does not
+ * parse is none too, and is logged once per isolate rather than failing a request.
+ */
+export function plans(): Plans {
+  const parsed = plansOf(env.PIXELSLASH_PLANS);
+  if (parsed.problem && !plansWarned) {
+    plansWarned = true;
+    warn(`${parsed.problem}; treating it as no plans`);
+  }
+  return parsed.plans;
+}
 
 /** Where the database size alert is posted, once a day (a secret, never in config); unset is log only. */
 export const alertWebhookUrl = (): string | undefined =>

@@ -101,6 +101,7 @@
   // The hourly sweep: abandoned builds, retention (a no-op while both windows are empty), the orphaned
   // images (listed only, unless PIXELSLASH_RETENTION_DELETE) and the database size alert. The alert's
   // webhook, PIXELSLASH_ALERT_WEBHOOK_URL, is a secret (`wrangler secret put`); unset, it only logs.
+  // PIXELSLASH_PLANS (README, "Plans") is a secret too, never a var here: unset is no plans.
   "triggers": { "crons": ["17 * * * *"] },
   // `CLOUDFLARE_ENV=e2e`: the Playwright build, signing in against the local GitHub stub
   // (e2e/github-stub.ts). Bindings are not inherited by an env, so they repeat here.

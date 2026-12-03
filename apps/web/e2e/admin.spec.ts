@@ -72,7 +72,7 @@ test("only a listed operator gets the health page, and it reads every group", as
     await expect(page.getByTestId("admin-rows-builds")).toBeVisible();
     await expect(page.getByTestId("admin-r2")).toContainText("unavailable:");
     await expect(page.getByTestId("admin-24h-summary-failures")).toContainText("unavailable:");
-    // Read-only: nothing on the page acts.
+    // The health sections are read-only: only the plans section below them acts.
     await expect(page.getByTestId("operator-health").getByRole("button")).toHaveCount(0);
   });
 
@@ -88,5 +88,37 @@ test("only a listed operator gets the health page, and it reads every group", as
       await expect(figures).toContainText("a CI build's times are not in it");
       return true;
     });
+  });
+
+  await test.step("the operator sets an org's plan, clears it, and a made-up name is refused", async () => {
+    const plans = page.getByTestId("admin-plans");
+    const row = plans.getByTestId("admin-plan-row").filter({ hasText: "Window Figures Co" });
+    const select = row.getByRole("combobox", { name: "Plan for Window Figures Co" });
+    // This month's usage: the two builds above, one shot each, the second one changed.
+    await expect(row).toContainText("No plan");
+    await expect(row.getByRole("cell").nth(2)).toHaveText("2");
+    await expect(row.getByRole("cell").nth(4)).toHaveText("1");
+
+    await select.selectOption("fixture-small");
+    await row.getByRole("button", { name: "Save" }).click();
+    await expect(row.getByRole("cell").nth(1)).toHaveText("fixture-small");
+
+    await select.selectOption("");
+    await row.getByRole("button", { name: "Save" }).click();
+    await expect(row.getByRole("cell").nth(1)).toHaveText("No plan");
+
+    // A name the deployment does not define, as a crafted request would send it: a 400, kept out.
+    await select.evaluate((el) =>
+      el.insertAdjacentHTML("beforeend", '<option value="fixture-gone">fixture-gone</option>'),
+    );
+    await select.selectOption("fixture-gone");
+    const refused = page.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url().includes("_serverFn"),
+    );
+    await row.getByRole("button", { name: "Save" }).click();
+    expect((await refused).status()).toBe(400);
+    await expect(row.getByRole("alert")).toContainText('No plan is named "fixture-gone"');
+    await page.reload();
+    await expect(row.getByRole("cell").nth(1)).toHaveText("No plan");
   });
 });
