@@ -5,7 +5,7 @@ import { deleteOrgFn } from "#/server/fns";
 
 /**
  * An owner's way to delete the org. The dialog asks for the org's name: the server checks it again,
- * then the org is gone for every member at once, and its builds and images are removed within hours.
+ * then the org is gone for every member at once, and its builds and images are removed within the hour.
  */
 export function DeleteOrg({
   orgId,
@@ -30,7 +30,8 @@ export function DeleteOrg({
       <Stack gap="sm">
         <Text>
           Deleting {orgName} removes it for every member straight away, with its projects, tokens
-          and invites. Its builds and images are then deleted for good. This cannot be undone.
+          and invites. Its builds and images are then deleted for good within the hour. This cannot
+          be undone.
         </Text>
         <div>
           <Button

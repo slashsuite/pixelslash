@@ -1,6 +1,6 @@
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { and, asc, eq, inArray, isNotNull, isNull, notExists } from "drizzle-orm";
-import { type SweepBlobStore, orgSweepBlobs } from "#/storage/blobs";
+import { type SweepBlobStore, orgSweepBlobs, wholeOrgBlobs } from "#/storage/blobs";
 import { type Db, ForbiddenError, NotFoundError } from "./db";
 import { requireOwner } from "./members";
 import { builds, ciTokens, members, orgs, projects } from "./schema";
@@ -12,7 +12,8 @@ import { orgTokens } from "./schema-org-tokens";
  * every way in: its members, invites and org tokens, and the CI tokens of its projects. From then on
  * every gate reads the org as not found. The hourly sweep (`purgeDeletedOrgs`) then removes its
  * builds and blobs a batch at a time, and last the org row itself, whose remaining rows cascade.
- * Nothing is restored and there is no grace period.
+ * Nothing is restored and there is no grace period. The purge always deletes: the owner asked for
+ * it, so it never waits on `PIXELSLASH_RETENTION_DELETE`, which guards only the age-based sweeps.
  */
 
 /** The confirmation did not name the org exactly. */
@@ -50,7 +51,7 @@ export async function deleteOrg(
   ]);
 }
 
-/** What one sweep did to one deleted org (or, in a dry run, would do). */
+/** What one sweep did to one deleted org. */
 export type OrgPurge = {
   orgId: string;
   buildsDeleted: number;
@@ -62,8 +63,6 @@ export type OrgPurge = {
 export type PurgeOptions = {
   /** At most this many builds, and then this many emptied orgs, in one sweep. */
   limit: number;
-  /** List what would go and delete nothing. */
-  dryRun: boolean;
 };
 
 /** A build of an org that `orgs` names, joined through its project. */
@@ -83,7 +82,7 @@ const buildsOfOrg = (db: Db) =>
 export async function purgeDeletedOrgs(
   db: Db,
   store: SweepBlobStore,
-  { limit, dryRun }: PurgeOptions,
+  { limit }: PurgeOptions,
 ): Promise<OrgPurge[]> {
   const tally = new Map<string, OrgPurge>();
   const of = (orgId: string) => {
@@ -102,10 +101,8 @@ export async function purgeDeletedOrgs(
   await inOrder(doomed, async (build) => {
     const blobs = orgSweepBlobs(store, build.orgId);
     const keys = (await blobs.list(`builds/${build.id}`)).map((b) => b.key);
-    if (!dryRun) {
-      await blobs.deleteMany(keys);
-      await db.delete(builds).where(eq(builds.id, build.id));
-    }
+    await blobs.deleteMany(keys);
+    await db.delete(builds).where(eq(builds.id, build.id));
     const org = of(build.orgId);
     org.buildsDeleted += 1;
     org.blobsDeleted += keys.length;
@@ -118,11 +115,11 @@ export async function purgeDeletedOrgs(
     .orderBy(asc(orgs.deletedAt))
     .limit(limit);
   await inOrder(empty, async ({ id }) => {
-    const keys = (await store.list(`orgs/${id}`)).map((b) => b.key);
+    const blobs = wholeOrgBlobs(store, id);
+    const keys = (await blobs.list()).map((b) => b.key);
     const org = of(id);
     org.blobsDeleted += keys.length;
-    if (dryRun) return true;
-    await store.deleteMany(keys);
+    await blobs.deleteMany(keys);
     const gone = await db
       .delete(orgs)
       .where(and(eq(orgs.id, id), isNotNull(orgs.deletedAt), notExists(buildsOfOrg(db))))
@@ -134,10 +131,9 @@ export async function purgeDeletedOrgs(
 }
 
 /** One log line per org a sweep touched. */
-export function purgeSummary(purges: OrgPurge[], dryRun: boolean): string[] {
+export function purgeSummary(purges: OrgPurge[]): string[] {
   return purges.map(({ orgId, buildsDeleted, blobsDeleted, purged }) => {
     const counts = `${buildsDeleted} builds, ${blobsDeleted} blobs`;
-    if (dryRun) return `deleted org ${orgId} dry run: would delete ${counts}`;
     return `deleted org ${orgId}: deleted ${counts}${purged ? "; org purged" : ""}`;
   });
 }
