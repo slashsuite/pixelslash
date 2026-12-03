@@ -10,7 +10,7 @@ import type { Db } from "./db";
  */
 
 /** One foreign key of `table`: its columns, the table and columns they point at, and its ON DELETE. */
-export type ForeignKey = {
+type ForeignKey = {
   table: string;
   from: string[];
   parent: string;
@@ -123,7 +123,7 @@ function alongPath({ name, path }: OrgTable) {
  * How many rows of `table` belong to `orgId`: a join along its path up to the key that names
  * the org. `orgId` is bound, never spliced.
  */
-export async function orgRowCount(db: Db, table: OrgTable, orgId: string): Promise<number> {
+async function orgRowCount(db: Db, table: OrgTable, orgId: string): Promise<number> {
   const { from, column } = alongPath(table);
   const query = sql`SELECT count(*) FROM ${sql.raw(from)} WHERE ${sql.raw(column)} = ${orgId}`;
   const [[count] = [0]] = await db.values<[number]>(query);
