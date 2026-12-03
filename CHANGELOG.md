@@ -1,19 +1,3 @@
-# Changelog
-
-All notable changes to the `@slashsuite/pixelslash` npm package (`packages/cli`) are listed here. The format
-follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
-[Semantic Versioning](https://semver.org/). The version is `packages/cli/package.json`'s, and a
-release is the tag `v<version>` (see `.github/workflows/release.yml`).
-
-## [Unreleased]
-
-### Fixed
-
-- In GitHub Actions, `upload` sends a run id only when it follows the push: `GITHUB_RUN_ID` in a
-  `pull_request`, `pull_request_target` or `push` run, the run a `workflow_run` run follows (its
-  `workflow_run.id`) when a push started that run, and none for any other trigger. A `workflow_run` upload for an older push, or a
-  late `workflow_dispatch` or `schedule` run, no longer ends a newer head's bundle builds.
-
 ## [0.10.0] - 2026-11-27
 
 ### Added
@@ -177,3 +161,16 @@ The first version of the package: a single bundle (`dist/index.js`) with
 
 - The capture image could not start (`Cannot find module '@pixelslash/engine'`): the CLI lists the
   engine as a devDependency, which the image's `--production` install skips. The Dockerfile now links it.
+
+## About this file
+
+All notable changes to the `@slashsuite/pixelslash` npm package (`packages/cli`) are listed above, newest
+first, and versions follow [Semantic Versioning](https://semver.org/). The version is
+`packages/cli/package.json`'s, and a release is the tag `v<version>` (see `.github/workflows/release.yml`).
+
+A release pull request is made with `bun run release:prepare` (`nx release --skip-publish`, set in
+`nx.json`): it reads the Conventional Commits that touch `packages/cli` since the last `v*` tag, picks the
+bump from them (`feat` a minor, `fix` and `perf` a patch, while the major is 0), writes the new
+`packages/cli/package.json` version and `bun.lock`, and adds the entry at the top of this file. It commits,
+tags and publishes nothing. Add `--dry-run` to see the entry first. The entries up to 0.10.0 were written
+by hand in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format and stay as they are.

@@ -5,3 +5,8 @@
 export function warn(message: string): void {
   console.warn(message);
 }
+
+/** A line about something expected that an operator may still want to see, such as a skipped call. */
+export function info(message: string): void {
+  console.info(message);
+}

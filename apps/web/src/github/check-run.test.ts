@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { setGithubRepo } from "#/db/orgs";
 import { decideAll } from "#/db/review";
-import { builds } from "#/db/schema";
+import { builds, projects } from "#/db/schema";
 import { sha } from "#/diff/test-builds";
 import * as Sentry from "@sentry/cloudflare";
 import { type Call, TEST_TOKEN, statusBody } from "./test-github";
@@ -143,6 +143,46 @@ describe("the PixelSlash commit status from the App", () => {
     const main = await w.finalise({ commit: sha(1), branch: "main", png: PLAIN });
     expect(main.body.status).toBe("passed");
     expect(w.github.calls).toEqual([]);
+  });
+
+  test("a sync that skips a project with no repo says so once, naming the project and the build", async () => {
+    const w = await world({ repo: null });
+    const main = await w.finalise({ commit: sha(1), branch: "main", png: PLAIN });
+    const line = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    await w.sync([main.id]);
+    expect(line.mock.calls).toEqual([
+      [`github status skipped for build ${main.id}: project ${w.acme.project.id} has no repo`],
+    ]);
+    expect(w.github.calls).toEqual([]);
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  test("a repo stored unchecked is skipped the same way, and the line says why", async () => {
+    const w = await world();
+    const main = await w.finalise({ commit: sha(1), branch: "main", png: PLAIN });
+    await w.db
+      .update(projects)
+      .set({ githubRepo: "not a repo" })
+      .where(eq(projects.id, w.acme.project.id));
+    const before = w.github.calls.length;
+    const line = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    await w.sync([main.id]);
+    expect(line.mock.calls).toEqual([
+      [
+        `github status skipped for build ${main.id}: project ${w.acme.project.id}'s repo is not an owner/name`,
+      ],
+    ]);
+    expect(w.github.calls.length).toBe(before);
+  });
+
+  test("a project with a repo writes no skip line", async () => {
+    const line = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const w = await world();
+    const main = await w.finalise({ commit: sha(1), branch: "main", png: PLAIN });
+    await w.sync([main.id]);
+    expect(line.mock.calls.filter(([l]) => String(l).includes("github status skipped"))).toEqual(
+      [],
+    );
   });
 
   test("a project moved to another repo posts its status there", async () => {
