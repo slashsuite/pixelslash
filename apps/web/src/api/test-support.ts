@@ -2,7 +2,7 @@ import { createOrg, createProject } from "#/db/orgs";
 import { TEST_MODEL_KEY_SECRET, testDb } from "#/test/store";
 import { issueCiToken } from "#/db/tokens";
 import { signInGithubUser } from "#/db/users";
-import type { SweepBlobStore } from "#/storage/blobs";
+import { type SweepBlobStore, rawStore } from "#/storage/blobs";
 import { type ApiDeps, handleApi } from "./handler";
 
 export const SHA = "a".repeat(40);
@@ -22,7 +22,8 @@ export const META = {
 /** A page of `memoryStore`'s `listPage`, as R2's. */
 const MEMORY_PAGE = 1000;
 
-export function memoryStore(failPuts = false) {
+/** An in-memory bucket that writes: the store behind `memoryStore`, for a test that wraps it first. */
+export function memoryBlobs(failPuts = false) {
   const data = new Map<string, ArrayBuffer>();
   const store: SweepBlobStore = {
     put: async (key, body) => {
@@ -51,6 +52,12 @@ export function memoryStore(failPuts = false) {
     },
   };
   return { store, data };
+}
+
+/** An in-memory bucket as the Worker's env hands one out: a raw store. */
+export function memoryStore(failPuts = false) {
+  const { store, data } = memoryBlobs(failPuts);
+  return { store: rawStore(store), data };
 }
 
 export async function setup(beforeQuery?: Parameters<typeof testDb>[0]) {

@@ -3,7 +3,7 @@ import { parityShotsOf } from "#/db/parity-columns";
 import type { ParityColumn, ParityView } from "#/lib/parity-view";
 import { twinSourceLabel } from "#/lib/twins";
 import { buildParityView } from "#/server/parity-view";
-import type { BlobStore } from "#/storage/blobs";
+import type { RawBlobStore } from "#/storage/blobs";
 import { type ReadCtx, buildUrl, imageUrl, reply } from "./read";
 import { causeJson } from "./twins-section";
 import { BadRequest } from "./validate";
@@ -14,7 +14,7 @@ import { BadRequest } from "./validate";
  * metrics files; the score is a hint and feeds no status, check or count.
  */
 
-export type ParityCtx = ReadCtx & { store: BlobStore };
+export type ParityCtx = ReadCtx & { store: RawBlobStore };
 
 const columnJson = (c: ParityColumn) =>
   c.kind === "missing"

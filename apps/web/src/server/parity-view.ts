@@ -23,7 +23,7 @@ import {
   similarityText,
 } from "#/lib/parity-view";
 import { PLATFORMS, twinLabel } from "#/lib/twins";
-import { type BlobStore, orgBlobs } from "#/storage/blobs";
+import { type RawBlobStore, orgBlobs } from "#/storage/blobs";
 import { loadMetrics } from "./metrics-read";
 
 /**
@@ -35,7 +35,7 @@ import { loadMetrics } from "./metrics-read";
 type Input = {
   columns: ParityColumns;
   orgId: string;
-  store: BlobStore;
+  store: RawBlobStore;
   /** A link to one of the org's blobs, signed for whoever the view goes to. */
   sign: (key: string) => Promise<string>;
   /**
@@ -45,7 +45,11 @@ type Input = {
   manifest?: ParityManifest;
 };
 
-async function bytesOf(store: BlobStore, orgId: string, key: string): Promise<Uint8Array | null> {
+async function bytesOf(
+  store: RawBlobStore,
+  orgId: string,
+  key: string,
+): Promise<Uint8Array | null> {
   try {
     const body = await orgBlobs(store, orgId).get(key);
     return body ? new Uint8Array(await new Response(body).arrayBuffer()) : null;

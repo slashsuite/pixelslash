@@ -1,6 +1,8 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 import { ABANDONED_AFTER_MS, ABANDONED_REASON, sweepAbandoned } from "./abandoned";
+import { deleteOrg } from "./org-delete";
+import { createOrg, createProject } from "./orgs";
 import { builds, snapshots } from "./schema";
 import { type TestDb, seededStore, testDb } from "#/test/store";
 import { must } from "#/test/must";
@@ -185,5 +187,17 @@ describe("sweepAbandoned", () => {
     const shotsAfter = await db.select().from(snapshots).where(eq(snapshots.buildId, id));
     expect(shotsAfter).toEqual(shotsBefore);
     expect(shotsAfter).toHaveLength(2);
+  });
+
+  test("a deleted org's idle build is left to its purge, swept for every project or for its own", async () => {
+    const { db, user, org, project } = await seededStore();
+    const other = await createOrg(db, user.id, "Other");
+    const live = await createProject(db, user.id, other.id, "web");
+    const gone = await build(db, project.id);
+    const idle = await build(db, live.id);
+    await deleteOrg(db, user.id, org.id, "Acme");
+    expect(await sweep(db, { projectId: project.id })).toEqual([]);
+    expect(await sweep(db)).toEqual([idle]);
+    expect((await read(db, gone)).status).toBe("uploading");
   });
 });

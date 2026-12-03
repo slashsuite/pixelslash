@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { type Db, NotFoundError } from "./db";
 import { effectiveProject } from "./effective";
 import type { Org, Project } from "./orgs";
@@ -25,13 +25,17 @@ export class SubprojectDepthError extends Error {
   }
 }
 
-/** A project the user can see, or NotFoundError: another org's project does not exist to them. */
+/**
+ * A project the user can see, or NotFoundError: another org's project, or a deleted org's, does not
+ * exist to them.
+ */
 export async function getProject(db: Db, userId: string, projectId: string): Promise<Project> {
   const [row] = await db
     .select({ project: projects })
     .from(projects)
+    .innerJoin(orgs, eq(orgs.id, projects.orgId))
     .innerJoin(members, and(eq(members.orgId, projects.orgId), eq(members.userId, userId)))
-    .where(eq(projects.id, projectId));
+    .where(and(eq(projects.id, projectId), isNull(orgs.deletedAt)));
   if (!row) throw new NotFoundError("project");
   return effectiveProject(db, row.project);
 }
@@ -50,7 +54,7 @@ export async function getProjectWithOrg(
     .from(projects)
     .innerJoin(orgs, eq(orgs.id, projects.orgId))
     .innerJoin(members, and(eq(members.orgId, projects.orgId), eq(members.userId, userId)))
-    .where(eq(projects.id, projectId));
+    .where(and(eq(projects.id, projectId), isNull(orgs.deletedAt)));
   if (!row) throw new NotFoundError("project");
   const project = await effectiveProject(db, row.project);
   return { project: { ...project, parent: await parentOf(db, project) }, org: row.org };

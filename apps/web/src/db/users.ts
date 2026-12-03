@@ -3,7 +3,7 @@ import { type SQL, and, eq, gt, or } from "drizzle-orm";
 import { randomToken, sha256Hex } from "#/lib/crypto";
 import { chunk } from "./chunks";
 import type { Db } from "./db";
-import { members, sessions, users } from "./schema";
+import { members, orgs, sessions, users } from "./schema";
 import { invites } from "./schema-invites";
 
 export type GithubProfile = {
@@ -126,7 +126,10 @@ async function insert(db: Db, values: Omit<typeof users.$inferInsert, "id">): Pr
   return user;
 }
 
-/** Every pending invite naming the user's GitHub login or verified email becomes a membership. */
+/**
+ * Every pending invite naming the user's GitHub login or verified email becomes a membership, unless
+ * its org was deleted: that invite is dropped with the rest.
+ */
 async function acceptInvites(db: Db, user: User): Promise<void> {
   const names = [
     user.githubId === null ? undefined : eq(invites.githubLogin, user.login.toLowerCase()),
@@ -134,8 +137,13 @@ async function acceptInvites(db: Db, user: User): Promise<void> {
   ].filter((c) => c !== undefined);
   if (names.length === 0) return;
   const matching = or(...names);
-  const pending = await db.select().from(invites).where(matching);
-  if (pending.length === 0) return;
+  const found = await db
+    .select({ orgId: invites.orgId, deletedAt: orgs.deletedAt })
+    .from(invites)
+    .innerJoin(orgs, eq(orgs.id, invites.orgId))
+    .where(matching);
+  if (found.length === 0) return;
+  const pending = found.filter((invite) => invite.deletedAt === null);
   // Three parameters a row (org, user, role); `createdAt` is a column default, not bound.
   await inOrder(chunk(pending, 0, 3), async (part) => {
     await db

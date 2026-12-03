@@ -2,7 +2,9 @@ import { eq } from "drizzle-orm";
 import { describe, expect, test, vi } from "vitest";
 import { ABANDONED_AFTER_MS, ABANDONED_REASON } from "#/db/abandoned";
 import { must } from "#/test/must";
-import { builds } from "#/db/schema";
+import { deleteOrg } from "#/db/org-delete";
+import { createOrg } from "#/db/orgs";
+import { builds, orgs } from "#/db/schema";
 import { memoryD1, seededStore } from "#/test/store";
 
 // The Worker reads its bindings from `cloudflare:workers`, which Node does not have: the test hands it
@@ -14,22 +16,36 @@ vi.mock("@tanstack/react-start/server-entry", () => ({ default: { fetch: () => n
 
 type Listed = { key: string; size: number; uploaded: Date };
 
-/** The slice of an R2 bucket the sweep uses, over a map; any delete is refused. */
-function r2Bucket(objects: Map<string, Listed>) {
+/** The slice of an R2 bucket the sweep uses, over a map; any delete is refused unless `deletes`. */
+function r2Bucket(objects: Map<string, Listed>, { deletes = false } = {}) {
   return {
     head: async (key: string) => objects.get(key) ?? null,
     get: async () => null,
     put: async () => {
       throw new Error("the sweep writes no blob");
     },
-    delete: async () => {
-      throw new Error("deleting is off: nothing may be deleted");
+    delete: async (keys: string | string[]) => {
+      if (!deletes) throw new Error("deleting is off: nothing may be deleted");
+      for (const key of [keys].flat()) objects.delete(key);
     },
     list: async ({ prefix }: { prefix: string }) => ({
       objects: [...objects.values()].filter((o) => o.key.startsWith(prefix)),
       truncated: false,
     }),
   };
+}
+
+const env = (d1: ReturnType<typeof memoryD1>, blobs: ReturnType<typeof r2Bucket>) => ({
+  DB: d1.d1,
+  BLOBS: blobs,
+  GITHUB_OAUTH_BASE: "https://github.com",
+  GITHUB_API_BASE: "https://api.github.com",
+});
+
+/** One scheduled run of the Worker; the module is imported once and reads `bindings.env` as it runs. */
+async function scheduled() {
+  const { default: worker } = await import("./server");
+  await Reflect.apply(must(worker.scheduled, "the scheduled handler"), worker, [{}, {}, {}]);
 }
 
 describe("the Worker's scheduled sweep", () => {
@@ -47,16 +63,10 @@ describe("the Worker's scheduled sweep", () => {
     // An image no shot names: the orphan sweep lists it, and with deleting off leaves it.
     const key = `orgs/${org.id}/images/ab.png`;
     const objects = new Map([[key, { key, size: 4, uploaded: new Date(0) }]]);
-    bindings.env = {
-      DB: d1.d1,
-      BLOBS: r2Bucket(objects),
-      GITHUB_OAUTH_BASE: "https://github.com",
-      GITHUB_API_BASE: "https://api.github.com",
-    };
+    bindings.env = env(d1, r2Bucket(objects));
     const logged = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 
-    const { default: worker } = await import("./server");
-    await Reflect.apply(must(worker.scheduled, "the scheduled handler"), worker, [{}, {}, {}]);
+    await scheduled();
 
     const [row] = await db.select().from(builds).where(eq(builds.id, "gone"));
     expect(row).toMatchObject({ status: "errored", error: ABANDONED_REASON });
@@ -64,5 +74,36 @@ describe("the Worker's scheduled sweep", () => {
     expect(logged).toHaveBeenCalledWith(
       expect.stringMatching(/^orphaned images dry run: would delete 1,/),
     );
+  });
+
+  test("with retention off it still purges an org its owner deleted, and leaves another org's blobs", async () => {
+    const d1 = memoryD1();
+    const { db, user, org, project } = await seededStore({ db: d1.db });
+    const other = await createOrg(db, user.id, "Other");
+    await db.insert(builds).values({
+      id: "deleted-org-build",
+      projectId: project.id,
+      commitSha: "abc",
+      branch: "main",
+      status: "passed",
+    });
+    const theirs = `orgs/${org.id}/images/ab.png`;
+    const kept = `orgs/${other.id}/images/cd.png`;
+    const objects = new Map(
+      [theirs, `orgs/${org.id}/builds/x/page.png`, kept].map((key) => [
+        key,
+        { key, size: 4, uploaded: new Date() },
+      ]),
+    );
+    await deleteOrg(db, user.id, org.id, "Acme");
+    bindings.env = env(d1, r2Bucket(objects, { deletes: true }));
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    await scheduled();
+
+    expect(await db.select().from(orgs).where(eq(orgs.id, org.id))).toEqual([]);
+    expect(await db.select().from(builds).where(eq(builds.projectId, project.id))).toEqual([]);
+    expect([...objects.keys()]).toEqual([kept]);
+    expect((await db.select().from(orgs)).map((o) => o.id)).toEqual([other.id]);
   });
 });

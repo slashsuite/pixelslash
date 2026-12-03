@@ -1,6 +1,6 @@
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { and, asc, eq, inArray, isNotNull, isNull, notExists } from "drizzle-orm";
-import { type SweepBlobStore, wholeOrgBlobs } from "#/storage/blobs";
+import { type RawSweepStore, wholeOrgBlobs } from "#/storage/blobs";
 import { type Db, ForbiddenError, NotFoundError } from "./db";
 import { requireOwner } from "./members";
 import { builds, ciTokens, members, orgs, projects } from "./schema";
@@ -104,7 +104,7 @@ type Purging = OrgPurge & { blobsLeft: boolean; buildsLeft: boolean };
 type Budget = { pages: number; builds: number };
 
 /** What every turn of one sweep shares. */
-type Sweep = { db: Db; store: SweepBlobStore; budget: Budget; buildChunk: number };
+type Sweep = { db: Db; store: RawSweepStore; budget: Budget; buildChunk: number };
 
 /**
  * One sweep over deleted orgs. A deleted org has no member, token or invite left, so no upload can
@@ -118,7 +118,7 @@ type Sweep = { db: Db; store: SweepBlobStore; budget: Budget; buildChunk: number
  */
 export async function purgeDeletedOrgs(
   db: Db,
-  store: SweepBlobStore,
+  store: RawSweepStore,
   caps: PurgeCaps = PURGE_CAPS,
 ): Promise<OrgPurge[]> {
   const deleted = await db

@@ -6,14 +6,14 @@ import type { DiffLocation } from "#/db/schema";
 import type { CheckRunDeps } from "#/github/check-run";
 import type { RateLimiter } from "#/server/rate-limit";
 import type { ServerTimer } from "#/server/server-timing";
-import type { BlobStore } from "#/storage/blobs";
+import type { RawBlobStore } from "#/storage/blobs";
 import type { RenderDispatch } from "./render";
 
 /** What the API is handed: the shapes `handler.ts` and the endpoint modules share. */
 
 export type ApiDeps = {
   db: Db;
-  store: BlobStore;
+  store: RawBlobStore;
   /** Signs the image URLs the read API returns; read only when one is. */
   imageSecret: () => string;
   /** The oldest CLI (`x.y.z`) this server takes; unset takes any. */

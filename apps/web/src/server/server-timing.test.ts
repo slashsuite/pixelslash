@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { memoryStore } from "#/api/test-support";
+import { memoryBlobs } from "#/api/test-support";
 import { ServerTimer, timeIf, timedBlobs, withServerTiming } from "./server-timing";
 
 /** The `Server-Timing` arithmetic on a fake clock: which part a stretch counts under, and how long. */
@@ -58,7 +58,7 @@ describe("timeIf", () => {
 
 describe("timedBlobs", () => {
   test("counts writes and existence checks under blob, and reads and deletes under nothing", async () => {
-    const { store } = memoryStore();
+    const { store } = memoryBlobs();
     const slow = {
       ...store,
       put: async (...args: Parameters<typeof store.put>) => {
@@ -84,7 +84,7 @@ describe("timedBlobs", () => {
   });
 
   test("without a timer the store is the one given", () => {
-    const { store } = memoryStore();
+    const { store } = memoryBlobs();
     expect(timedBlobs(store, undefined)).toBe(store);
   });
 });

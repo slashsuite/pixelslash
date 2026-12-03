@@ -10,7 +10,7 @@ import type { Db } from "#/db/db";
 import { errorRenderBuild, renderBuildRow, supersedeBundleBuilds } from "#/db/render-builds";
 import { type CheckRunDeps, syncCheckRuns } from "#/github/check-run";
 import { reportError } from "#/server/sentry";
-import { type BlobStore, orgBlobs } from "#/storage/blobs";
+import { type RawBlobStore, orgBlobs } from "#/storage/blobs";
 import { BadRequest, Unprocessable, bad } from "./errors";
 import { json } from "./endpoint";
 import { jsonBody } from "./json-body";
@@ -39,7 +39,7 @@ const MAX_RENDER_ERROR = 4000;
 
 type RenderCtx = {
   db: Db;
-  store: BlobStore;
+  store: RawBlobStore;
   request: Request;
   imageSecret: () => string;
   render?: RenderDispatch | undefined;

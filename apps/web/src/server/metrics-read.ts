@@ -1,5 +1,5 @@
 import { parseMetricsText, type Metrics } from "@slashsuite/pixelslash-engine/metrics-entry";
-import { orgBlobs, type BlobStore } from "#/storage/blobs";
+import { orgBlobs, type RawBlobStore } from "#/storage/blobs";
 
 /**
  * The layout metrics of a stored shot (PS-294, `docs/metrics.md`), or null when it has none. The
@@ -7,7 +7,7 @@ import { orgBlobs, type BlobStore } from "#/storage/blobs";
  * sweep, a reader that learned to refuse more) shows nothing rather than failing the shot's page.
  */
 export async function loadMetrics(
-  store: BlobStore,
+  store: RawBlobStore,
   orgId: string,
   key: string | null,
 ): Promise<Metrics | null> {

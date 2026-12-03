@@ -5,7 +5,7 @@ import { type Db, NotFoundError } from "./db";
 import { refuseOnSubproject } from "./effective";
 import { requireOwner } from "./members";
 import { getProject } from "./orgs";
-import { ciTokens, members, projects, userTokens } from "./schema";
+import { ciTokens, members, orgs, projects, userTokens } from "./schema";
 import { orgTokens } from "./schema-org-tokens";
 
 const PREFIX = "psci_";
@@ -68,13 +68,20 @@ export async function revokeCiToken(db: Db, userId: string, tokenId: string): Pr
     .where(and(eq(ciTokens.id, tokenId), isNull(ciTokens.revokedAt)));
 }
 
-/** What CI authenticates with: the project a live token belongs to, or null. */
+/** What CI authenticates with: the project a live token of a live org belongs to, or null. */
 export async function verifyCiToken(db: Db, token: string, now = new Date()) {
   const [row] = await db
     .select({ tokenId: ciTokens.id, projectId: projects.id, orgId: projects.orgId })
     .from(ciTokens)
     .innerJoin(projects, eq(projects.id, ciTokens.projectId))
-    .where(and(eq(ciTokens.tokenHash, await sha256Hex(token)), isNull(ciTokens.revokedAt)));
+    .innerJoin(orgs, eq(orgs.id, projects.orgId))
+    .where(
+      and(
+        eq(ciTokens.tokenHash, await sha256Hex(token)),
+        isNull(ciTokens.revokedAt),
+        isNull(orgs.deletedAt),
+      ),
+    );
   if (!row) return null;
   await db
     .update(ciTokens)
@@ -101,12 +108,13 @@ export async function issueOrgToken(db: Db, userId: string, orgId: string, name:
   return { id, token };
 }
 
-/** The org tokens of every org the user belongs to, for the organizations page: never the hash. */
+/** The org tokens of every live org the user belongs to, for the organizations page: never the hash. */
 export async function listOrgTokens(db: Db, userId: string) {
   const orgIds = db
     .select({ orgId: members.orgId })
     .from(members)
-    .where(eq(members.userId, userId));
+    .innerJoin(orgs, eq(orgs.id, members.orgId))
+    .where(and(eq(members.userId, userId), isNull(orgs.deletedAt)));
   return db
     .select({
       id: orgTokens.id,
@@ -137,12 +145,19 @@ export async function revokeOrgToken(db: Db, userId: string, tokenId: string): P
     .where(and(eq(orgTokens.id, tokenId), isNull(orgTokens.revokedAt)));
 }
 
-/** What CI authenticates with when it names its project: the org a live org token belongs to, or null. */
+/** What CI authenticates with when it names its project: the live org a live org token belongs to, or null. */
 export async function verifyOrgToken(db: Db, token: string, now = new Date()) {
   const [row] = await db
     .select({ tokenId: orgTokens.id, orgId: orgTokens.orgId })
     .from(orgTokens)
-    .where(and(eq(orgTokens.tokenHash, await sha256Hex(token)), isNull(orgTokens.revokedAt)));
+    .innerJoin(orgs, eq(orgs.id, orgTokens.orgId))
+    .where(
+      and(
+        eq(orgTokens.tokenHash, await sha256Hex(token)),
+        isNull(orgTokens.revokedAt),
+        isNull(orgs.deletedAt),
+      ),
+    );
   if (!row) return null;
   await db
     .update(orgTokens)

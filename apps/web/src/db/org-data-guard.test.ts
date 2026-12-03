@@ -10,9 +10,11 @@ import { orgDataMap } from "./org-data-kit";
  *
  * - Tables: each one reaches `orgs` through ON DELETE CASCADE foreign keys on NOT NULL columns,
  *   read from the migrated schema, or is in `NOT_ORG_DATA` with the reason it is not an org's.
- * - Blobs: only `src/storage/blobs.ts` writes or deletes on a raw store, and every other write goes
- *   through `orgBlobs` (under `orgs/<id>/`) or, on a raw store, takes its key from a helper in
- *   `RAW_KEY_HELPERS`, whose prefix is outside every org's.
+ * - Blobs: the bucket reaches the code only as a raw store, which only reads (`tsc` refuses a
+ *   write on one; `src/storage/blobs-bypass.typetest.ts` pins that). Every write goes through a
+ *   wrapper in `src/storage/blobs.ts`: `orgBlobs` and the sweeps under `orgs/<id>/`, and the one
+ *   operator marker under `ops/`. The scan below keeps the bucket itself from being reached any
+ *   other way: only a few files may name the binding or the functions that wrap it.
  */
 
 const RULE =
@@ -69,109 +71,80 @@ describe("every table is purged with its org, or says why it is not org data", (
   });
 });
 
-/** `apps/web/src`. */
-const SRC = join(import.meta.dirname, "..");
-
-/** The only file that may call a bucket's or a raw store's put and delete. */
-const STORE_SEAM = "storage/blobs.ts";
-
-/** The only file that may name the R2 binding. */
-const BINDING_SEAM = "server/env.ts";
+/** `apps/web`: the scan reads `src` and `deploy`, by path from here. */
+const WEB = join(import.meta.dirname, "..", "..");
 
 /**
- * Helpers that make a key for a raw store, outside every org's `orgs/<id>/`, by the prefix their
- * definition must start with. Such a blob is the operator's, never a customer's.
+ * Who may name what. `BLOBS` is the R2 binding; `r2BlobStore` and `r2SweepStore` turn a bucket
+ * into a raw store. Anything else reaches the bucket through `server/env.ts` and its wrappers.
  */
-const RAW_KEY_HELPERS: Record<string, string> = { sizeAlertKey: "ops/" };
+const MAY_NAME: { name: string; pattern: RegExp; files: string[] }[] = [
+  {
+    name: "the R2 binding BLOBS",
+    pattern: /\bBLOBS\b/,
+    files: ["src/server/env.ts", "deploy/retention.ts"],
+  },
+  {
+    name: "r2BlobStore or r2SweepStore",
+    pattern: /\br2(?:Blob|Sweep)Store\b/,
+    files: ["src/storage/blobs.ts", "src/server/env.ts", "deploy/retention.ts"],
+  },
+];
 
-/** A receiver that is a raw store or the bucket: `store`, `ctx.store`, `sweepStore`, `bucket`, `env.BLOBS`. */
-const RAW_RECEIVER = /(?:^|\.)(?:\w*[sS]tore|\w*[bB]ucket|BLOBS)$/;
-
-/** `receiver.put(`, `.delete(` or `.deleteMany(`, with the first argument's leading identifier. */
-const WRITE_CALL =
-  /([A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)*)(?:\(\))?\??\.(put|delete|deleteMany)\(\s*([A-Za-z_$][\w$]*\()?/g;
-
-/** Whether a raw-store write whose key starts with a call of `helper` makes an operator's key. */
-function operatorKey(helper: string | undefined, source: string) {
-  const prefix = helper === undefined ? undefined : RAW_KEY_HELPERS[helper];
-  if (helper === undefined || prefix === undefined) return false;
-  return new RegExp(`const ${helper} = \\([^)]*\\)(?:: \\w+)? => \`${prefix}`).test(source);
+/** Each file in `files` (path to source) that names something only other files may. */
+function strayNames(files: Record<string, string>): string[] {
+  return Object.entries(files).flatMap(([path, source]) =>
+    MAY_NAME.filter((rule) => !rule.files.includes(path) && rule.pattern.test(source)).map(
+      (rule) => `${path}: names ${rule.name} (only ${rule.files.join(", ")} may)`,
+    ),
+  );
 }
 
-/** The writes and deletes on a raw store in one file that no rule allows. */
-function strayIn(path: string, source: string): string[] {
-  const lines = source.split("\n");
-  return [...source.matchAll(WRITE_CALL)]
-    .filter(([, receiver = ""]) => RAW_RECEIVER.test(receiver.replaceAll("?", "")))
-    .filter(([, , , arg]) => !operatorKey(arg?.slice(0, -1), source))
-    .map((found) => {
-      const line = source.slice(0, found.index).split("\n").length;
-      return `${path}:${line}: ${found[2]} on a raw store: ${lines[line - 1]?.trim()}`;
-    });
-}
-
-/** Each blob write in `files` (path to source) that no rule allows. */
-export function strayBlobWrites(files: Record<string, string>): string[] {
-  return Object.entries(files).flatMap(([path, source]) => {
-    const binding =
-      path !== BINDING_SEAM && /\bBLOBS\b/.test(source)
-        ? [`${path}: names the R2 binding (only ${BINDING_SEAM} may)`]
-        : [];
-    return binding.concat(path === STORE_SEAM ? [] : strayIn(path, source));
-  });
-}
-
-/** Every source file under `src` but the tests, by its path from `src`. */
+/** Every source file under `src` and `deploy` but the tests, by its path from `apps/web`. */
 function sources(): Record<string, string> {
   const files: Record<string, string> = {};
   const walk = (dir: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) walk(path);
-      else if (/\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name))
-        files[relative(SRC, path)] = readFileSync(path, "utf8");
+      else if (/\.[cm]?tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name))
+        files[relative(WEB, path)] = readFileSync(path, "utf8");
     }
   };
-  walk(SRC);
+  walk(join(WEB, "src"));
+  walk(join(WEB, "deploy"));
   return files;
 }
 
-describe("every blob is under its org's prefix, or under an operator's prefix", () => {
+describe("the bucket is reached only through the blob wrappers", () => {
   const BLOB_RULE =
-    "A blob lives under orgs/<id>/ (write it through orgBlobs) so the org's purge takes it (AGENTS.md, Repo invariants). Only src/storage/blobs.ts touches a raw store; an operator's key comes from a helper in RAW_KEY_HELPERS.";
+    "A blob lives under orgs/<id>/ (write it through orgBlobs) so the org's purge takes it (AGENTS.md, Repo invariants). The bucket reaches the code only as a raw store from server/env.ts.";
 
-  test("no source writes or deletes on a raw store but through the helpers", () => {
-    expect({ rule: BLOB_RULE, stray: strayBlobWrites(sources()) }).toEqual({
+  test("no other source names the binding or the raw store's makers", () => {
+    expect({ rule: BLOB_RULE, stray: strayNames(sources()) }).toEqual({
       rule: BLOB_RULE,
       stray: [],
     });
   });
 
-  test("the scan sees the store's writes, so a pass means something", () => {
+  test("the scan reads both trees, so a pass means something", () => {
     const files = sources();
-    expect(files[STORE_SEAM]).toMatch(/bucket\.put\(/);
-    expect(files["server.ts"]).toMatch(/store\.put\(sizeAlertKey\(/);
+    expect(files["src/server/env.ts"]).toMatch(/\bBLOBS\b/);
+    expect(files["deploy/retention.ts"]).toMatch(/\br2SweepStore\b/);
+    expect(files["src/storage/blobs.ts"]).toMatch(/export function r2SweepStore/);
   });
 
-  test("a put or a delete on a raw store with any other key is caught", () => {
-    const scratch = {
-      "scratch.ts": [
-        "const sizeAlertKey = (day: string) => `ops/size-alert/${day}`;",
-        "await store.put(sizeAlertKey(day), body, 'text/plain');",
-        "await store.put(`exports/${orgId}.zip`, body, 'application/zip');",
-        "await ctx.store.delete(key);",
-        "await sweepStore().deleteMany(keys);",
-        "await env.BLOBS.put('x', body);",
-        "await orgBlobs(ctx.store, orgId).put(key, body, 'image/png');",
-        "await db.delete(builds);",
-      ].join("\n"),
-    };
-    expect(strayBlobWrites(scratch)).toEqual([
-      "scratch.ts: names the R2 binding (only server/env.ts may)",
-      "scratch.ts:3: put on a raw store: await store.put(`exports/${orgId}.zip`, body, 'application/zip');",
-      "scratch.ts:4: delete on a raw store: await ctx.store.delete(key);",
-      "scratch.ts:5: deleteMany on a raw store: await sweepStore().deleteMany(keys);",
-      "scratch.ts:6: put on a raw store: await env.BLOBS.put('x', body);",
+  test("a file that names the binding or a maker is caught, wherever it is", () => {
+    expect(
+      strayNames({
+        "src/api/export.ts": "const bucket = env.BLOBS;",
+        "deploy/wipe.ts": "const store = r2SweepStore(bucket);",
+        "src/server/env.ts": "export const blobStore = () => r2BlobStore(env.BLOBS);",
+        "src/lib/note.ts": "const blobs = 'BLOBSTORE';",
+      }),
+    ).toEqual([
+      "src/api/export.ts: names the R2 binding BLOBS (only src/server/env.ts, deploy/retention.ts may)",
+      "deploy/wipe.ts: names r2BlobStore or r2SweepStore (only src/storage/blobs.ts, src/server/env.ts, deploy/retention.ts may)",
     ]);
   });
 });

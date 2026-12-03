@@ -1,6 +1,6 @@
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { describe, expect, onTestFinished, test } from "vitest";
-import { orgSweepBlobs, r2SweepStore } from "./blobs";
+import { orgSweepBlobs, r2SweepStore, wholeOrgBlobs } from "./blobs";
 
 /** The test's own empty R2 bucket (miniflare), disposed when the test ends. */
 async function freshBucket(): Promise<R2Bucket> {
@@ -76,7 +76,7 @@ describe("the R2 sweep store", () => {
     const store = r2SweepStore(view, { pageSize: PAGE, deleteBatch: BATCH });
     const listed = await store.list("orgs/o1/builds/big");
     expect(listed).toHaveLength(5);
-    await store.deleteMany(listed.map((o) => o.key));
+    await wholeOrgBlobs(store, "o1").deleteMany(listed.map((o) => o.key));
     expect(deletes).toEqual([2, 2, 1]);
     expect(await store.list("orgs/o1/builds/big")).toEqual([]);
     expect(await store.list("orgs/o1/builds/big-neighbour")).toHaveLength(1);
@@ -86,7 +86,9 @@ describe("the R2 sweep store", () => {
     const { view, lists, deletes } = recording(await freshBucket());
     const store = r2SweepStore(view);
     await store.list("orgs/none");
-    await store.deleteMany(Array.from({ length: 2001 }, (_, i) => `orgs/none/k${i}`));
+    await wholeOrgBlobs(store, "none").deleteMany(
+      Array.from({ length: 2001 }, (_, i) => `orgs/none/k${i}`),
+    );
     expect(lists).toEqual([{ prefix: "orgs/none/" }]);
     expect(deletes).toEqual([1000, 1000, 1]);
   });
