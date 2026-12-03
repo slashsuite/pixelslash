@@ -1,9 +1,9 @@
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, onTestFinished, test } from "vitest";
-import { memoryStore } from "#/api/test-support";
+import { memoryBlobs } from "#/api/test-support";
 import { sha, upload } from "#/diff/test-builds";
 import { shot } from "#/diff/test-shots";
-import { type SweepBlobStore, orgBlobs } from "#/storage/blobs";
+import { type RawSweepStore, type SweepBlobStore, orgBlobs, rawStore } from "#/storage/blobs";
 import { d1Db, seededStore } from "#/test/store";
 import type { Db } from "./db";
 import { type PurgeCaps, deleteOrg, purgeDeletedOrgs } from "./org-delete";
@@ -42,7 +42,8 @@ async function seeded() {
   const { db, user, org, project } = await seededStore<Db>({ db: held.db });
   const other = await createOrg(db, user.id, "Other");
   const otherProject = await createProject(db, user.id, other.id, "web");
-  const { store, data } = memoryStore();
+  const { store: writable, data } = memoryBlobs();
+  const store = rawStore(writable);
   const real = (orgId: string, projectId: string) =>
     upload(
       { db, projectId, scoped: orgBlobs(store, orgId) },
@@ -81,7 +82,20 @@ async function seeded() {
   data.set(`orgs/${org.id}/images/loose`, new ArrayBuffer(4));
   const before = await orgRowCounts(db, map, org.id);
   await deleteOrg(db, user.id, org.id, "Acme");
-  return { db, d1: held.d1, map, before, store, data, user, org, project, other, otherProject };
+  return {
+    db,
+    d1: held.d1,
+    map,
+    before,
+    store,
+    writable,
+    data,
+    user,
+    org,
+    project,
+    other,
+    otherProject,
+  };
 }
 
 type Seeded = Awaited<ReturnType<typeof seeded>>;
@@ -93,14 +107,14 @@ const keysOf = (fx: Seeded, orgId: string) =>
 const rowsOf = (fx: Seeded, orgId: string) => orgRowCounts(fx.db, fx.map, orgId);
 
 /** `store`, whose deletes of `orgId`'s blobs throw, as an R2 outage for one org would. */
-function failsFor(store: SweepBlobStore, orgId: string): SweepBlobStore {
-  return {
+function failsFor(store: SweepBlobStore, orgId: string): RawSweepStore {
+  return rawStore({
     ...store,
     deleteMany: async (keys) => {
       if (keys.some((key) => key.startsWith(`orgs/${orgId}/`))) throw new Error("r2 refused");
       return store.deleteMany(keys);
     },
-  };
+  });
 }
 
 /** The tables where `counts` has no row. */
@@ -139,7 +153,7 @@ describe("purging a deleted org over several sweeps on a local D1", { timeout: 6
   test("an org whose purge throws does not stop another deleted org's", async () => {
     const fx = await seeded();
     await deleteOrg(fx.db, fx.user.id, fx.other.id, "Other");
-    const done = await purgeDeletedOrgs(fx.db, failsFor(fx.store, fx.org.id));
+    const done = await purgeDeletedOrgs(fx.db, failsFor(fx.writable, fx.org.id));
     expect(done.find((p) => p.orgId === fx.org.id)?.error).toEqual(new Error("r2 refused"));
     expect(done.find((p) => p.orgId === fx.other.id)?.purged).toBe(true);
     expect(keysOf(fx, fx.other.id)).toEqual([]);

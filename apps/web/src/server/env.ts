@@ -18,7 +18,7 @@ import type { DiffLocation } from "#/db/schema";
 import { warn } from "#/lib/log";
 import { type Plans, plansOf } from "#/lib/plans";
 import { retentionDaysOf } from "#/lib/retention";
-import { type BlobStore, type SweepBlobStore, r2BlobStore, r2SweepStore } from "#/storage/blobs";
+import { type RawBlobStore, type RawSweepStore, r2BlobStore, r2SweepStore } from "#/storage/blobs";
 import type { RateLimiter } from "./rate-limit";
 import type { RenderDispatch } from "#/api/render";
 import { type SentryConfig, sentryConfigOf } from "./sentry-config";
@@ -29,10 +29,11 @@ import { type SentryConfig, sentryConfigOf } from "./sentry-config";
  */
 export const database = (): Db => drizzle(retryBusy(env.DB));
 
-export const blobStore = (): BlobStore => r2BlobStore(env.BLOBS);
+/** The bucket, read only: a write goes through `orgBlobs` and the other wrappers in `#/storage/blobs`. */
+export const blobStore = (): RawBlobStore => r2BlobStore(env.BLOBS);
 
 /** The store with the listing and bulk delete the retention sweep needs (PS-239). */
-export const sweepStore = (): SweepBlobStore => r2SweepStore(env.BLOBS);
+export const sweepStore = (): RawSweepStore => r2SweepStore(env.BLOBS);
 
 /** How many days a PR build lives (PS-239); undefined is retention off, the default. */
 export const retentionDays = (): number | undefined =>

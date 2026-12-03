@@ -24,7 +24,7 @@ import { SWEEP_BATCH, orphanSummary, sweepSummary } from "#/lib/retention";
 import { checkDatabaseSize, webhookPost } from "#/lib/size-alert";
 import { syncEnded } from "#/api/abandoned";
 import { warn } from "#/lib/log";
-import { orgBlobs, orgSweepBlobs } from "#/storage/blobs";
+import { orgBlobs, orgSweepBlobs, sizeAlertMarks } from "#/storage/blobs";
 
 // A production build pointed at the GitHub stand-in does not start (PS-250): the throw fails the
 // Worker's load, so `wrangler deploy` and the self-host's start stop with this message.
@@ -35,7 +35,6 @@ if (refused) throw new Error(refused);
 const ORPHAN_BATCH = 1000;
 
 /** The size alert's daily marker, outside every org's `orgs/<id>/` prefix. */
-const sizeAlertKey = (day: string) => `ops/size-alert/${day}`;
 
 /**
  * The Worker's entry: TanStack Start's `fetch`, after the 301s of addresses that moved (`movedTo`:
@@ -61,6 +60,7 @@ export default withOptionalSentry({
       await syncEnded(checkRunDeps(db), ended);
     }
     const store = sweepStore();
+    const marks = sizeAlertMarks(store);
     // Before the sweeps, so one that throws (or runs out of time on a big database) cannot silence it.
     const url = alertWebhookUrl();
     await checkDatabaseSize({
@@ -68,8 +68,8 @@ export default withOptionalSentry({
       now: new Date(),
       log: warn,
       ...(url && { post: webhookPost(url) }),
-      alreadySent: (day) => store.has(sizeAlertKey(day)),
-      markSent: (day) => store.put(sizeAlertKey(day), new ArrayBuffer(0), "text/plain"),
+      alreadySent: marks.sent,
+      markSent: marks.mark,
     });
     const storeFor = (orgId: string) => orgSweepBlobs(store, orgId);
     const days = retentionDays();

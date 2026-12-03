@@ -181,11 +181,7 @@ describe("the orphan sweep", () => {
     const ctx = await context();
     const gone = await one(ctx, 2);
     await forget(ctx, gone.id);
-    await ctx.blobs.store.put(
-      `orgs/${ctx.orgId}/builds/${gone.id}/x.png`,
-      new ArrayBuffer(4),
-      "image/png",
-    );
+    ctx.blobs.data.set(`orgs/${ctx.orgId}/builds/${gone.id}/x.png`, new ArrayBuffer(4));
     await sweep(ctx);
     expect([...ctx.blobs.data.keys()]).toContain(`orgs/${ctx.orgId}/builds/${gone.id}/x.png`);
   });

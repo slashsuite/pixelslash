@@ -34,7 +34,8 @@
         "perf/diff-wasm/vite.config.ts",
         "local-build/server.ts",
         "deploy/ssh/render-worker.ts",
-        "src/preview/fresh-connection.repro.mts"
+        "src/preview/fresh-connection.repro.mts",
+        "**/*.typetest.ts"
       ],
       "project": [
         "src/**/*.{ts,tsx,css}",

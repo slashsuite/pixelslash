@@ -6,7 +6,7 @@ import { processBuild } from "#/diff/process";
 import { syncCheckRuns } from "#/github/check-run";
 import { overApiLimit, retryAfter } from "#/server/rate-limit";
 import { ServerTimer, withServerTiming } from "#/server/server-timing";
-import { type BlobStore, orgBlobs } from "#/storage/blobs";
+import { type RawBlobStore, orgBlobs } from "#/storage/blobs";
 import { endAbandoned } from "./abandoned";
 import { bearer } from "./authorize";
 import { snapshotForm } from "./snapshot-form";
@@ -160,7 +160,7 @@ async function me(ctx: Ctx): Promise<Response> {
   return json({ kind: "user", user: await actorUser(ctx.db, ctx.actor.userId) });
 }
 
-const reads = (ctx: Ctx): ReadCtx & { store: BlobStore } => ({
+const reads = (ctx: Ctx): ReadCtx & { store: RawBlobStore } => ({
   db: ctx.db,
   store: ctx.store,
   actor: ctx.actor,

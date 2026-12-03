@@ -1,7 +1,7 @@
 import { drizzle as drizzleD1 } from "drizzle-orm/d1";
 import { eq } from "drizzle-orm";
 import { describe, expect, onTestFinished, test } from "vitest";
-import type { BlobPage, SweepBlobStore } from "#/storage/blobs";
+import { type BlobPage, type SweepBlobStore, rawStore } from "#/storage/blobs";
 import { d1Db, seededStore } from "#/test/store";
 import type { Db } from "./db";
 import { type OrgPurge, PURGE_CAPS, deleteOrg, purgeDeletedOrgs } from "./org-delete";
@@ -75,7 +75,7 @@ function countingStore(keys: string[]) {
   };
   const left = (orgId: string) =>
     sorted.filter((key) => key.startsWith(`orgs/${orgId}/`) && !gone.has(key)).length;
-  return { store, calls, left };
+  return { store: rawStore(store), calls, left };
 }
 
 /** R2 deletes at most this many keys in one call (`r2SweepStore` splits a longer list). */

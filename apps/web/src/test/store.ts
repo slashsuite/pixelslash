@@ -155,8 +155,20 @@ export function memoryD1(): { db: Db; d1: D1Database } {
       first: async () => rows(false)[0] ?? null,
     };
   };
-  // Only `prepare`: nothing the Worker's sweep runs batches.
-  const d1: unknown = { prepare: (query: string) => statement(query) };
+  type Statement = ReturnType<typeof statement>;
+  /** All or nothing, as D1's: a test deletes an org (`deleteOrg` batches) before the Worker's sweep. */
+  const batch = async (statements: Statement[]) => {
+    sqlite.exec("BEGIN");
+    try {
+      const results = await Promise.all(statements.map((s) => s.all()));
+      sqlite.exec("COMMIT");
+      return results;
+    } catch (error) {
+      sqlite.exec("ROLLBACK");
+      throw error;
+    }
+  };
+  const d1: unknown = { prepare: (query: string) => statement(query), batch };
   if (!isD1(d1)) throw new Error("memoryD1 builds a binding with prepare");
   return { db: drizzleD1(d1), d1 };
 }
