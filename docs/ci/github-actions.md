@@ -2,14 +2,26 @@
 
 Capture the base branch and the pull request in the pinned image, compare them, keep the report as an artifact, and fail the job when anything differs.
 
-**Tested on** GitHub Actions, on an `ubuntu-24.04` runner, on 2026-11-04, on a private repository. Both the passing run and the failing run are below. The capture log is from that run; the two compare logs are from a local run of the same `ci/visual-gate.sh` on 2026-11-11 (see "What it prints").
+**Tested on** GitHub Actions, on an `ubuntu-24.04` runner, on 2026-11-04, on a private repository. Both the passing run and the failing run are below. The capture log is from that run. The gate has since moved to `compare --json`; the two compare logs are from a local run of the current `ci/visual-gate.sh` on 2026-12-03 (see "What it prints").
 
 ## The gate, first
 
-A pixel-only run exits 0, changed or not. When a run finishes, exit 1 means one thing: new design-system violations on Branch, from a run with `--ds` and a judge. A capture that cannot finish, such as a server that is down, also exits 1, and fails the job too. So `compare` will not fail a job because pixels moved, and there are two ways to make a gate:
+A pixel-only run exits 0, changed or not. Exit 1 has two meanings: new design-system violations on Branch, from a run with `--ds` and a judge, or a run that failed, such as a capture whose server is down. Either one fails the job. So `compare` will not fail a job because pixels moved, and there are two ways to make a gate:
 
-- **Without a server: a script over `compare`'s output.** `compare` prints a counts line made for scripts to read, `pixelslash: N changed, N unchanged, N new, N removed`. The script below exits 1 unless changed, new and removed are all 0. Any difference fails the job, wanted or not, and someone reads the report. This page sets up this gate.
-- **On review: a server.** On a server you run yourself ([self-hosting](../../apps/web/SELF-HOST.md)), `pixelslash upload --wait`, or `status --wait` on its own, holds the job until a person has decided: exit 0 for accepted or unchanged, 4 for rejected, 5 for still waiting. See [Run a review server](review-server.md).
+- **Without a server: a script over `compare --json`.** `compare --json` prints the run's counts as JSON. The script below reads them and exits 1 unless changed, new and removed are all 0, and passes `compare`'s own exit code through. Any difference fails the job, wanted or not, and someone reads the report. This page sets up this gate. `compare --json` is newer than the last release: the image this page pins is 0.10.0, which refuses `--json`, so this gate works once the next release ships and the pin moves to it.
+- **On review: a server.** On a server you run yourself ([self-hosting](../../apps/web/SELF-HOST.md)), `pixelslash upload --wait`, or `status --wait` on its own, holds the job until a person has decided, and exits with one of the codes below. See [Run a review server](review-server.md).
+
+The exits of `upload --wait` and `status --wait` ([every code](../cli.md#signing-in-and-reading-builds)):
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Every changed shot accepted, or nothing changed. |
+| 1 | `upload --wait` only: the upload failed, so nothing was waited on. |
+| 2 | A usage error: a bad flag, no server, not logged in. |
+| 3 | The server did not give what was asked: a server error, a build that `errored`, or no build at the commit or branch. |
+| 4 | A reviewer rejected a shot. |
+| 5 | The build still waits for processing or review when `--timeout` runs out. |
+| 7 | A bug in PixelSlash: escalate, do not retry. |
 
 ## The files
 
@@ -30,14 +42,14 @@ export default {
 ```sh
 #!/bin/sh
 # Usage: visual-gate.sh COMPARE_COMMAND...   (the command, ending at its --out DIR)
-# Exit 0 only when compare says nothing differs. compare's own code passes through.
-out=$("$@")
+# Runs it with --json and exits 0 only when nothing is changed, new or removed.
+# compare's own exit code passes through: 2 for a bad dir, 7 for a shot it could not diff.
+# Needs jq, and a pixelslash release after 0.10.0: compare --json is not in 0.10.0.
+json=$("$@" --json)
 code=$?
-printf '%s\n' "$out"
 [ "$code" -eq 0 ] || exit "$code"
-case "$out" in
-  *"pixelslash: 0 changed, "*" unchanged, 0 new, 0 removed"*) exit 0 ;;
-esac
+printf '%s\n' "$json" | jq -r '"visual gate: \(.counts.changed) changed, \(.counts.unchanged) unchanged, \(.counts.new) new, \(.counts.removed) removed", "report: \(.report)"'
+printf '%s\n' "$json" | jq -e '.counts.changed + .counts.new + .counts.removed == 0' >/dev/null && exit 0
 echo "visual gate: differences found, read the report" >&2
 exit 1
 ```
@@ -106,7 +118,7 @@ Four things in it matter:
 - `--network host` lets the container reach the servers on the runner's `localhost`.
 - `if: always()` keeps the report when the gate fails, which is when you want it.
 
-The two `python3` lines stand for "start your app": put your own start command in their place, one server per version. The image is the whole CLI, so the runner installs nothing else.
+The two `python3` lines stand for "start your app": put your own start command in their place, one server per version. The image is the whole CLI, and the gate's `jq` is already on GitHub's Ubuntu runners, so the runner installs nothing else.
 
 ## What it prints
 
@@ -119,26 +131,24 @@ fingerprint: {"image":"ghcr.io/slashsuite/pixelslash-capture@sha256:845fc2e8788b
 manifest: /work/snapshots/main/manifest.json
 ```
 
-The compare step, with nothing different, passes: the script prints `compare`'s lines and exits 0.
+The compare step, with nothing different, passes: the gate prints the counts and the report's path, and exits 0.
 
 ```text
 timing: 1 shot, diff 0.0s, total 0.0s
-pixelslash: 0 changed, 1 unchanged, 0 new, 0 removed
-report: file://<run dir>/pixelslash-report/index.html
+visual gate: 0 changed, 1 unchanged, 0 new, 0 removed
+report: /work/pixelslash-report/index.html
 ```
 
-On a pull request that turned a button green, the same step fails, and the script adds its own line, `visual gate: differences found, read the report`, to the end:
+On a pull request that turned a button green, the same step fails, and the gate adds `visual gate: differences found, read the report` to the end:
 
 ```text
 timing: 1 shot, diff 0.0s, total 0.0s
-pixelslash: 1 changed, 0 unchanged, 0 new, 0 removed
-changed:
-  button (chromium 1280x720)
-report: file://<run dir>/pixelslash-report/index.html
+visual gate: 1 changed, 0 unchanged, 0 new, 0 removed
+report: /work/pixelslash-report/index.html
 visual gate: differences found, read the report
 ```
 
-The job exits 1. These two logs are what a passing run and a failing run print, from a local run of this page's `ci/visual-gate.sh` on 2026-11-11, not from a GitHub Actions run. It needed no browser: the run used `pixelslash import` on a PNG from the repo (`fixtures/ds/button.png`, once as it is and once with its blue recoloured green) and `pixelslash compare` on the two shot dirs; the workflow above captures the two servers' URLs in the pinned image instead. The report path is shortened. In the workflow it is `file:///work/pixelslash-report/index.html`, a path inside the container; the report is in the artifact.
+The job exits 1. These two logs are what a passing run and a failing run print, from a local run of this page's `ci/visual-gate.sh` on 2026-12-03, not from a GitHub Actions run. It needed no browser: the run used `pixelslash import` on a PNG from the repo (`fixtures/ds/button.png`, once as it is and once with its blue recoloured green) and `pixelslash compare --json` on the two shot dirs; the workflow above captures the two servers' URLs in the pinned image instead. The report path is the one inside the container; the report is in the artifact.
 
 ## Read the report
 

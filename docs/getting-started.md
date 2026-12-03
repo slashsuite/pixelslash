@@ -95,7 +95,7 @@ $ ls .pixelslash
 branch.png  diff.png  live.png  local.png  main.png  manifest.json  report.html
 ```
 
-`live.png` and `local.png` are the two captures, named after the flags. `main.png` and `branch.png` are what the report shows, `diff.png` marks the changed pixels, and `manifest.json` holds the numbers. `report.html` opens as a plain file in any browser.
+`live.png` and `local.png` are the raw captures, named after the `--live` and `--local` flags. Everywhere else these docs call the two sides `main.png` and `branch.png`, the copies the report shows. `diff.png` marks the changed pixels, and `manifest.json` holds the numbers. `report.html` opens as a plain file in any browser.
 
 ## Open the report
 
@@ -139,7 +139,16 @@ $ echo $?
 0
 ```
 
-The exit code is 0 for a pixel-only run, changed or not: the first run, with its green button, exited 0 too. When a run finishes, exit 1 means one thing only: new design-system violations on Branch, and you only get those when you ask for a judge with `--ds`, as [Your first review](tutorials/first-review.md) shows. A capture that cannot finish, such as a server that is down, also exits 1. To fail a CI job on a pixel difference, see [Run it in CI](ci/github-actions.md).
+The exit code is 0 for a pixel-only run, changed or not: the first run, with its green button, exited 0 too. The codes a run like this can end with ([every code](cli.md#signing-in-and-reading-builds)):
+
+| Code | Meaning |
+| --- | --- |
+| 0 | The run finished. Pixels that changed do not change this. |
+| 1 | One of two things: new design-system violations on Branch, which you only get when you ask for a judge with `--ds`, as [Your first review](tutorials/first-review.md) shows, or a run that failed, such as a capture whose server is down. |
+| 2 | A usage error: a flag or a value it does not take. |
+| 7 | A bug in PixelSlash: escalate, do not retry. |
+
+To fail a CI job on a pixel difference, see [Run it in CI](ci/github-actions.md).
 
 ## Compare two PNGs
 
