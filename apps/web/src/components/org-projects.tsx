@@ -137,6 +137,7 @@ export function WaitingStrip({ org }: { org: OrgOverview }) {
         <Button
           variant="outline"
           size="sm"
+          icon="chevron-right"
           href={hrefTo("/projects/$projectId/builds/$buildId", {
             projectId: next.id,
             buildId: next.latest.id,
