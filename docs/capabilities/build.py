@@ -47,11 +47,11 @@ for r in behind:
     if not r.get("gap"):
         raise SystemExit(f"{r['k']} is behind and has no gap sentence for the 'What is actually missing' card")
 level = len(rows) - len(behind)
-# "Nothing we have is unique" is prose below. A row only we have (we say y, every rival says n) would make
+# "Almost nothing we have is unique" is prose below. A row only we have (we say y, every rival says n) would make
 # it false, so the build stops until the text is changed because a landing changed it.
 unique = [r for r in rows if r["ps"]["v"] == "y" and all(SCORE[r["t"][k]] == 0 and r["t"][k] != "?" for k in COMPETITORS)]
 if unique:
-    raise SystemExit("rows only we have: " + ", ".join(r["k"] for r in unique) + "; rewrite the 'Nothing we have is unique' section")
+    raise SystemExit("rows only we have: " + ", ".join(r["k"] for r in unique) + "; rewrite the 'Almost nothing we have is unique' section")
 
 payload = json.dumps({
     "rows": rows,
@@ -141,9 +141,9 @@ html = f"""<!doctype html>
 <div class="scroll"><table><colgroup><col class="c0"><col span="{len(TOOLS)}"></colgroup>
 <thead><tr><th></th>{HEAD_HTML}</tr></thead><tbody id="tb"></tbody></table></div>
 
-<h2>Nothing we have is unique</h2>
-<p class="lede">Every capability in the table exists somewhere else. Two are rare rather than unique: a
-local-only mode where nothing is uploaded (one other tool, and it is archived), and an AI judgement
+<h2>Almost nothing we have is unique</h2>
+<p class="lede">Every capability in the table but one exists somewhere else, in full or in part. The one is a
+local-only mode where nothing is uploaded: none of the four does it in full (Percy comes closest: it captures without uploading, but diffs only on its servers). One more is rare: an AI judgement
 against design-system rasters (Applitools checks a build against a Figma design and Percy's AI reviews
 changes against a PR summary; no docs page we read describes checking a design-system ruleset). The diff's own accuracy is the other claim, and it is measured, not asserted: 35/37 real
 changes caught with 12/30 noise flagged, against Argos at 30/37 and 19/30
@@ -154,8 +154,6 @@ changes caught with 12/30 noise flagged, against Argos at 30/37 and 19/30
 
 <h2>The field, today</h2>
 <ul>
-  <li><b>Lost Pixel is gone.</b> The repository was archived on 22 April 2026; the README says it is joining
-    Figma and sunsetting the product. Its column is a historical comparison, not a live competitor.</li>
   <li><b>Argos is the closest thing to us</b>: MIT-licensed, a free hobby tier, merge-base
     baselines, and a diff its docs call deterministic, with any AI review left to an agent of your own. Its weakness is capture: it runs in
     your CI, so the renderer is whatever your runner has, and its ignore is per change fingerprint, not a

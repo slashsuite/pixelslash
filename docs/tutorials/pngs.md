@@ -16,7 +16,7 @@ report: file:///…/my-pngs/.pixelslash/report.html
 timing: 1 shot, diff 0.0s, total 0.0s
 ```
 
-The exit code is 0. `.pixelslash` holds `branch.png`, `diff.png`, `live.png`, `local.png`, `main.png`, `manifest.json` and `report.html`, and `--label` is kept in the manifest.
+The exit code is 0. `.pixelslash` holds `main.png`, `branch.png`, `diff.png`, `manifest.json` and `report.html`, and the raw inputs under the flags' names, [`live.png` and `local.png`](../getting-started.md#compare-two-urls). `--label` is kept in the manifest.
 
 ![The report for two PNGs: the crops, with the changed button](../../apps/site/public/docs-images/png-report.png)
 

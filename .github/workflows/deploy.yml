@@ -8,15 +8,15 @@ name: Deploy
 # - A push to main: `ci` waits for that commit's CI run (ci.yml, the push on main) and goes on only when
 #   its jobs changes, gate, web and example passed (below), then `deploy` deploys that head sha.
 # - A manual run (workflow_dispatch) with a sha, `main` by default: the same, for a commit on main whose CI
-#   push run passed those jobs. That is how a deploy someone rejected is run again, or an older commit rolled back to.
+#   push run passed those jobs. That is how a failed deploy is run again, or an older commit rolled back to.
 #
 # This waits on CI from inside a push run rather than triggering on `workflow_run`, which
 # scripts/check-workflows.ts refuses: a fork's pull request can drive a workflow_run with secrets.
 #
-# `deploy` runs in the `production` environment. Only `main` may deploy to it, it has a required reviewer
-# (every deploy waits for one approval), and it alone holds the secrets: CLOUDFLARE_API_TOKEN,
-# CLOUDFLARE_ACCOUNT_ID and SMOKE_TOKEN (the smoke account's token, apps/web/smoke). Its setup is in
-# apps/web/README.md. Actions are pinned to a commit; the tag is in the comment.
+# `deploy` runs in the `production` environment. Only `main` may deploy to it, it has no required reviewer
+# (every push to main deploys once its CI passes, with no approval), and it alone holds the secrets:
+# CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID and SMOKE_TOKEN (the smoke account's token,
+# apps/web/smoke). Its setup is in apps/web/README.md. Actions are pinned to a commit; the tag is in the comment.
 
 on:
   push:
@@ -49,7 +49,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       # The commit to deploy, in full, and on main: a manual run may name a sha, never one off main. The run's
-      # summary names the commit and its subject, so the approver sees what a manual run deploys.
+      # summary names the commit and its subject, so anyone reading the run sees what a manual run deploys.
       - id: sha
         env:
           WANTED: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || github.sha }}
@@ -178,10 +178,9 @@ jobs:
     timeout-minutes: 30
     # One production deploy at a time, and a running one is never cancelled (a deploy cut short could
     # leave the migrations applied and the Worker not). GitHub keeps one running and one pending job per
-    # group, and a newer job replaces the pending one, cancelled. Its docs do not say whether a job waiting
-    # for approval is the running one or the pending one, so assume either: a deploy left waiting can block
-    # the ones behind it, and a newer deploy can cancel one that is waiting, a manual rollback included.
-    # A rollback that shows cancelled is dispatched again.
+    # group, and a newer job replaces the pending one, cancelled: a deploy pending behind a running one,
+    # a manual rollback included, can be cancelled by a newer push. A rollback that shows cancelled is
+    # dispatched again.
     concurrency:
       group: production
       cancel-in-progress: false
@@ -200,10 +199,10 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .tool-versions
-      # A push run approved after main moved on would ship an older commit than the tip: it fails here,
-      # deploying nothing, and the newer push's run deploys. It fails rather than passing so the environment
-      # never records a deployment of a commit that is not live. A manual run deploys the sha it names (a
-      # rollback).
+      # A push run that starts after main moved on (it waited behind a running deploy) would ship an older
+      # commit than the tip: it fails here, deploying nothing, and the newer push's run deploys. It fails
+      # rather than passing so the environment never records a deployment of a commit that is not live. A
+      # manual run deploys the sha it names (a rollback).
       - name: Still main's tip
         if: github.event_name == 'push'
         run: |

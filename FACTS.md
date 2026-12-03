@@ -1,6 +1,6 @@
 # PixelSlash facts
 
-Checked against main at b580a910 on 2026-11-28.
+Checked against main at 772af248 on 2026-12-03.
 
 ## What it is
 PixelSlash shows what changed on a web page between two versions of it, Main and Branch, as a report you open in a browser, and can send those shots to a review app where a person accepts or rejects each change. It is in alpha, and the command line tool is at version 0.8.
@@ -45,7 +45,7 @@ PixelSlash shows what changed on a web page between two versions of it, Main and
 ## Planned
 
 ## Licence
-- `licence`: Elastic-2.0, source available under the Elastic License 2.0 (not open source).
+- `licence`: Elastic-2.0, the Elastic License 2.0: anyone may read the source, run it, self-host it and change it, but not offer it to others as a hosted service.
 
 ## Where it runs
 - `npm-cli`: the command line tool installs from npm as `@slashsuite/pixelslash` and runs on Bun, not Node.

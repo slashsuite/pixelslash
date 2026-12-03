@@ -279,4 +279,25 @@ describe("compare", () => {
       return true;
     });
   });
+  test("--json prints the counts, the report and the names, and nothing else on stdout", async () => {
+    const { main, branch } = await pair();
+    const out = await tmp();
+    const cap = capture();
+    const code = await run(["compare", main, branch, "--out", out, "--json"], cap.io, {});
+    expect(code).toBe(0);
+    const body: unknown = JSON.parse(cap.stdout);
+    expect(body).toMatchObject({
+      counts: {
+        changed: 2,
+        unchanged: 4,
+        new: 2,
+        removed: 1,
+        notCompared: 0,
+        mismatched: 0,
+      },
+      report: join(out, "index.html"),
+    });
+    expect(cap.stdout).not.toContain("pixelslash:");
+    expect(cap.stderr).toMatch(/^timing: 6 shots/);
+  });
 });

@@ -22,15 +22,16 @@ The full table, with the `FAILED` line a crash prints, is in the [CLI reference]
 
 The command did its job. For a comparison that means the report was written, whether or not anything changed. For `status` it means every changed shot was accepted, or nothing changed at all.
 
-## 1: a verdict, and only one
+## 1: new violations, or a run that failed
 
-`1` is the verdict number: **new design-system violations on Branch**. A run that found them fails the build, and a run that found none passes.
+`1` has two meanings. The first is the verdict: **new design-system violations on Branch**. A run that found them fails the build, and a run that found none passes.
 
-A few failures use the same number, and none of them is a visual result:
+The second is **a run that failed**. None of these is a visual result:
 
 - `capture` and `check` exit 1 when the capture itself fails: a page that will not load, a `start` command that cannot come up, a `setup` that throws.
 - `upload` exits 1 when the upload fails: the server refuses the build or a shot, the token is refused, the server has an error, or the build it opened ends `errored`.
 - `project create` exits 1 when the server refuses the project.
+- A Figma failure, and a `dev` lock the run could not take, also exit 1.
 
 No command exits 1 because a shot changed. If you are looking for "the page looks different", that is not this number.
 
@@ -62,7 +63,7 @@ This is the normal answer from a CI job that is waiting for a review. Run the jo
 
 ## 6: the flaky shot is still there
 
-`flake` exits 6 when the shot is still unstable on your machine: at least one run differed from the first. It is not 1, because 1 stays reserved for new violations.
+`flake` exits 6 when the shot is still unstable on your machine: at least one run differed from the first. It is not 1, which means new violations or a failed run.
 
 A stable shot exits 0. Fix the cause, then `--resolve`.
 
@@ -76,7 +77,7 @@ A crash, or a `compare` shot the diff could not measure. It is never a problem w
 
 `parity --build` exits 8 when a twin pair's layout metrics differ beyond tolerance and the manifest does not declare it. With `--release`, it also exits 8 when a twin is stale on that platform.
 
-It never exits 1: 1 is for new design-system violations.
+It never exits 1, which means new violations or a failed run.
 
 ## The `FAILED` line
 
