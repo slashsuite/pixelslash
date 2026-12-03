@@ -34,8 +34,6 @@ if (refused) throw new Error(refused);
 /** Orphaned images one scheduled sweep takes. */
 const ORPHAN_BATCH = 1000;
 
-/** The size alert's daily marker, outside every org's `orgs/<id>/` prefix. */
-
 /**
  * The Worker's entry: TanStack Start's `fetch`, after the 301s of addresses that moved (`movedTo`:
  * the old docs site's paths), the explain queue's consumer (ob 1875), which
