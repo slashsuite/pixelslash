@@ -50,6 +50,9 @@ test("--remote --apply writes only with --confirm pixelslash", () => {
     remote: true,
   });
   expect(() => parseArgs(["--confirm", "pixelslash"], {})).toThrow(/goes with --remote/);
+  expect(() => parseArgs(["--remote", "--confirm", "pixelslash"], CREDS)).toThrow(
+    /goes with --apply/,
+  );
 });
 
 describe("remoteConfig", () => {

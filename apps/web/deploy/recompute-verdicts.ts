@@ -22,7 +22,7 @@ import { recomputeVerdicts } from "../src/db/verdict.ts";
 import { openState, stateDir } from "./retention.ts";
 
 /** The hosted D1's `database_name`: what `--confirm` must say before `--remote --apply` writes. */
-export const PRODUCTION_DATABASE = "pixelslash";
+const PRODUCTION_DATABASE = "pixelslash";
 
 export type Args =
   | { apply: boolean; remote: false; persistTo: string }
@@ -75,6 +75,8 @@ function checkRemote(flags: Flags, env: Record<string, string | undefined>): voi
     );
   const missing = CREDENTIALS.find((name) => !env[name]);
   if (missing) throw new Error(`--remote needs ${missing} in the environment`);
+  if (!flags.apply && flags.confirm !== undefined)
+    throw new Error(`--confirm goes with --apply: without it --remote only lists\n${USAGE}`);
   if (flags.apply && flags.confirm !== PRODUCTION_DATABASE)
     throw new Error(
       `--remote --apply writes to the hosted D1: add --confirm ${PRODUCTION_DATABASE} to say so`,
@@ -95,7 +97,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
 }
 
 /** The wrangler config the remote proxy is started from: the one D1 binding, proxied, and nothing else. */
-export type RemoteConfig = {
+type RemoteConfig = {
   name: string;
   compatibility_date: string;
   d1_databases: [{ binding: "DB"; database_name: string; database_id: string; remote: true }];
@@ -130,12 +132,11 @@ export function remoteConfig(production: unknown): RemoteConfig {
   };
 }
 
-type Opened = { label: string; db: Db; close: () => Promise<void> };
+type Opened = { db: Db; close: () => Promise<void> };
 
 async function openLocal(persistTo: string): Promise<Opened> {
   const mf = openState(persistTo);
   return {
-    label: `${persistTo} (local)`,
     db: drizzle(await mf.getD1Database("DB")),
     close: () => mf.dispose(),
   };
@@ -159,7 +160,6 @@ async function openRemote(): Promise<Opened> {
       remoteBindings: true,
     });
     return {
-      label: `${PRODUCTION_DATABASE} (remote)`,
       db: drizzle(proxy.env.DB),
       close: async () => {
         try {
@@ -176,9 +176,10 @@ async function openRemote(): Promise<Opened> {
 }
 
 async function main(args: Args): Promise<void> {
+  const label = args.remote ? `${PRODUCTION_DATABASE} (remote)` : `${args.persistTo} (local)`;
+  process.stdout.write(`database: ${label}\n`);
   const opened = args.remote ? await openRemote() : await openLocal(args.persistTo);
   try {
-    process.stdout.write(`database: ${opened.label}\n`);
     const stale = await recomputeVerdicts(opened.db, args);
     for (const { buildId, from, to } of stale)
       process.stdout.write(`${buildId}  ${from} -> ${to}\n`);
