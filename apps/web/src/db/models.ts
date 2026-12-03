@@ -12,7 +12,7 @@ import {
 import { refuseOnSubproject, topProjectId } from "./effective";
 import { requireOwner } from "./members";
 import { getProject, requireMember } from "./orgs";
-import { members, projects } from "./schema";
+import { members, orgs, projects } from "./schema";
 import { orgModels, projectModels } from "./schema-models";
 
 /**
@@ -59,6 +59,7 @@ export async function projectModelFor(
 ): Promise<ProjectModel | null> {
   // A subproject's model is its parent's: the parent's own row, then the org's.
   const owner = await modelOwnerOf(db, projectId);
+  if (owner === null) return null;
   const own = await storedModel(db, owner);
   if (own) return openModel(own, `project ${owner}`, secret);
   const [org] = await db
@@ -88,12 +89,18 @@ async function openModel(
   }
 }
 
-/** The project whose `project_models` row a project uses: its parent for a subproject, else itself. */
-async function modelOwnerOf(db: Db, projectId: string): Promise<string> {
+/**
+ * The project whose `project_models` row a project uses: its parent for a subproject, else itself;
+ * null for a project of a deleted org.
+ */
+async function modelOwnerOf(db: Db, projectId: string): Promise<string | null> {
   const [row] = await db
-    .select({ parentProjectId: projects.parentProjectId })
+    .select({ parentProjectId: projects.parentProjectId, deletedAt: orgs.deletedAt })
     .from(projects)
+    .innerJoin(orgs, eq(orgs.id, projects.orgId))
     .where(eq(projects.id, projectId));
+  // A deleted org's projects have no model: nothing of theirs goes to one while the purge runs.
+  if (row?.deletedAt) return null;
   return row?.parentProjectId ?? projectId;
 }
 

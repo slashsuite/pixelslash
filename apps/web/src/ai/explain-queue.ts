@@ -6,7 +6,7 @@ import type { Db } from "#/db/db";
 import { projectModelFor } from "#/db/models";
 import { refreshBuildStatus } from "#/db/verdict";
 import { type CheckRunDeps, syncCheckRuns } from "#/github/check-run";
-import { builds, projects, snapshots } from "#/db/schema";
+import { builds, orgs, projects, snapshots } from "#/db/schema";
 import { finishedAfter, msBetween, recordExplained } from "#/db/server-timings";
 import { projectOf } from "#/diff/build-writes";
 import { warn } from "#/lib/log";
@@ -225,12 +225,13 @@ async function giveUpShot(deps: ConsumerDeps, job: ShotJob, failure: string): Pr
 const recordSettled = (deps: ConsumerDeps, job: ShotJob) =>
   recordExplained(deps.db, job.buildId, { queuedAt: job.queuedAt, now: (deps.now ?? Date.now)() });
 
-/** The build's org and its project's model; null when either is gone. */
+/** The build's org and its project's model; null when either is gone, or the org is deleted. */
 async function ownerOf(deps: ConsumerDeps, buildId: string) {
   const [owner] = await deps.db
     .select({ projectId: builds.projectId, orgId: projects.orgId })
     .from(builds)
     .innerJoin(projects, eq(projects.id, builds.projectId))
+    .innerJoin(orgs, and(eq(orgs.id, projects.orgId), isNull(orgs.deletedAt)))
     .where(eq(builds.id, buildId));
   const model = owner && (await projectModelFor(deps.db, owner.projectId, deps.modelKeySecret));
   return owner && model ? { orgId: owner.orgId, model } : null;

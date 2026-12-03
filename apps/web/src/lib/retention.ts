@@ -3,6 +3,9 @@ import { formatBytes } from "./format";
 /** The retention window's arithmetic (PS-239), shared by the sweep and the build page. */
 export const DAY_MS = 86_400_000;
 
+/** Builds one scheduled sweep takes, oldest first, so a first run on a long history stays short. */
+export const SWEEP_BATCH = 100;
+
 /**
  * `PIXELSLASH_RETENTION_DAYS` as a number of days: a whole number above zero turns retention on,
  * anything else (unset, empty, `0`, a word) leaves it off. A typo never becomes a short window.

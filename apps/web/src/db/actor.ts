@@ -1,4 +1,4 @@
-import { type SQL, and, asc, eq, inArray, or, sql } from "drizzle-orm";
+import { type SQL, and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { Build } from "./builds";
 import { type Db, NotFoundError } from "./db";
 import { effectiveDefaultBranch, effectiveProject, parentJoin, parentProjects } from "./effective";
@@ -19,6 +19,14 @@ export type Actor =
 
 /** The projects the actor may reach, as a condition on `projects`. Anything else is a 404. */
 function visible(db: Db, actor: Actor): SQL {
+  const live = db.select({ id: orgs.id }).from(orgs).where(isNull(orgs.deletedAt));
+  // A second line behind the delete's own: a deleted org's members and tokens are gone, and a row
+  // left behind still reaches none of its projects.
+  return and(actorScope(db, actor), inArray(projects.orgId, live)) ?? sql`0`;
+}
+
+/** The projects `actor` may reach, before the deleted-org check. */
+function actorScope(db: Db, actor: Actor): SQL {
   // A CI token's project includes its subprojects (a token is never made for a subproject).
   if (actor.kind === "ci")
     return (

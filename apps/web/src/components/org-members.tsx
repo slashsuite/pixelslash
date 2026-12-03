@@ -12,6 +12,7 @@ import {
 } from "@slashsuite/ui-react";
 import { useState } from "react";
 import type { OrgInvite, OrgOverview } from "#/db/orgs";
+import { DeleteOrg } from "./org-delete";
 import { type MemberActions, MemberRow } from "./org-member-row";
 
 function InviteRow({
@@ -143,7 +144,10 @@ function InviteForm({
   );
 }
 
-/** The members, then the invites nobody has taken up yet, under one field that sends an invite. */
+/**
+ * The members, then the invites nobody has taken up yet, under one field that sends an invite; an
+ * owner also gets the control that deletes the org.
+ */
 export function MembersPanel({
   org,
   viewerLogin,
@@ -187,6 +191,9 @@ export function MembersPanel({
           ))}
         </Stack>
       </Card>
+      {viewerIsOwner && (
+        <DeleteOrg key={org.id} orgId={org.id} orgName={org.name} hydrated={hydrated} />
+      )}
     </Stack>
   );
 }
