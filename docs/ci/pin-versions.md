@@ -2,22 +2,22 @@
 
 A diff is only worth reading when the change came from your code. Pin what renders the shots, or a new browser or font in a later image will look like a change on every page.
 
-**Tested on** GitHub Actions, on an `ubuntu-24.04` runner, on 2026-11-04, for the image commands. The CLI pin ran on a desktop machine.
+**Tested** on 2026-12-03 with the 0.11.0 image: the image commands ran in a Linux container on a local network, not on a CI service. The CLI pin ran on a desktop machine.
 
 ## The CLI version
 
 If the job runs the CLI from npm, pin the exact version:
 
 ```bash
-npm i -D -E @slashsuite/pixelslash@0.8.0
+npm i -D -E @slashsuite/pixelslash@0.11.0
 ```
 
-`-E` writes `"@slashsuite/pixelslash": "0.8.0"` to `package.json`, with no `^`. Check what you got with `npm ls`:
+`-E` writes `"@slashsuite/pixelslash": "0.11.0"` to `package.json`, with no `^`. Check what you got with `npm ls`:
 
 ```console
 $ npm ls @slashsuite/pixelslash
 my-site@1.0.0 …
-└── @slashsuite/pixelslash@0.8.0
+└── @slashsuite/pixelslash@0.11.0
 ```
 
 Read the version from there. `npx pixelslash --version` prints the engine's version, `pixelslash 0.1.0`, not the package's.
@@ -27,12 +27,12 @@ Read the version from there. `npx pixelslash --version` prints the engine's vers
 A tag can be moved. A digest cannot. Get the digest once, from the tag:
 
 ```bash
-docker pull ghcr.io/slashsuite/pixelslash-capture:0.10.0
-docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/slashsuite/pixelslash-capture:0.10.0
+docker pull ghcr.io/slashsuite/pixelslash-capture:0.11.0
+docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/slashsuite/pixelslash-capture:0.11.0
 ```
 
 ```text
-ghcr.io/slashsuite/pixelslash-capture@sha256:845fc2e8788b0d88c6a138a35c71b8b817aee5821173b2be066f278d44bb70da
+ghcr.io/slashsuite/pixelslash-capture@sha256:e4bf2a1bfe9b401fe4a730d6dfa73d6f3262a57d57bd27fd8d513a1676026ed4
 ```
 
 Then name the image by that digest in your CI file. It only changes when you change it, in a commit. The image is for `linux/amd64`.
@@ -42,12 +42,12 @@ Then name the image by that digest in your CI file. It only changes when you cha
 Each manifest has a fingerprint of what rendered it. The image does not know its own digest, so you pass it in. Without it:
 
 ```bash
-IMAGE=ghcr.io/slashsuite/pixelslash-capture@sha256:845fc2e8788b0d88c6a138a35c71b8b817aee5821173b2be066f278d44bb70da
+IMAGE=ghcr.io/slashsuite/pixelslash-capture@sha256:e4bf2a1bfe9b401fe4a730d6dfa73d6f3262a57d57bd27fd8d513a1676026ed4
 docker run --rm --network host -v "$PWD:/work" "$IMAGE" capture --out snapshots/no-digest
 ```
 
 ```text
-fingerprint: {"image":"version:0.10.0","browser":"chromium 159.0.8154.6","fonts":"sha256:b94a854b9906469b346d4f39cae49b20342e1abc9501e597fed6b1c44d5a0bbb"}
+fingerprint: {"image":"version:0.11.0","browser":"chromium 159.0.8154.6","fonts":"sha256:b94a854b9906469b346d4f39cae49b20342e1abc9501e597fed6b1c44d5a0bbb"}
 ```
 
 With it:
@@ -57,7 +57,7 @@ docker run --rm --network host -v "$PWD:/work" -e PIXELSLASH_IMAGE_DIGEST="$IMAG
 ```
 
 ```text
-fingerprint: {"image":"ghcr.io/slashsuite/pixelslash-capture@sha256:845fc2e8788b0d88c6a138a35c71b8b817aee5821173b2be066f278d44bb70da","browser":"chromium 159.0.8154.6","fonts":"sha256:b94a854b9906469b346d4f39cae49b20342e1abc9501e597fed6b1c44d5a0bbb"}
+fingerprint: {"image":"ghcr.io/slashsuite/pixelslash-capture@sha256:e4bf2a1bfe9b401fe4a730d6dfa73d6f3262a57d57bd27fd8d513a1676026ed4","browser":"chromium 159.0.8154.6","fonts":"sha256:b94a854b9906469b346d4f39cae49b20342e1abc9501e597fed6b1c44d5a0bbb"}
 ```
 
 Pass it on both sides. Two runs with different values do not match, even from the same image:

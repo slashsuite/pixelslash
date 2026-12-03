@@ -43,9 +43,9 @@ The same CLI inside `ghcr.io/slashsuite/pixelslash-capture` ([Pin the capture im
 versions](../ci/pin-versions.md)), so main and the branch are shot in the same browser and fonts.
 It costs what the CLI-only row costs, plus pulling the image on every run.
 
-- **The image pull.** Version 0.10.0 for linux/amd64 is 21 layers and 799 MB compressed, and
-  downloading them alone took 71 seconds on the test machine's connection, before unpacking. Pulling from public GHCR is free, but the
-  job waits for it: a run becomes about 2 minutes 7 seconds for 640 shots and 1 minute 31 seconds
+- **The image pull.** Version 0.11.0 for linux/amd64 is 21 layers and 798 MB compressed, and
+  downloading them alone took 77 seconds on the test machine's connection, before unpacking (measured on 2026-12-03). Pulling from public GHCR is free, but the
+  job waits for it: a run becomes about 2 minutes 13 seconds for 640 shots and 1 minute 37 seconds
   for 64, billed as 3 minutes and 2. That adds $4.90 (640-shot load) and $2.34 (64-shot load) a
   month. A runner with a faster link, or the image cached between runs, saves part of it.
 
