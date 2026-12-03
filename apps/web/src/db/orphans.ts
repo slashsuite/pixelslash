@@ -1,5 +1,5 @@
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
-import { and, eq, inArray, isNotNull, like } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, like } from "drizzle-orm";
 import { DAY_MS } from "#/lib/retention";
 import type { SweepBlobStore } from "#/storage/blobs";
 import { chunk } from "./chunks";
@@ -101,7 +101,9 @@ export async function planOrphans(
   { now, limit }: OrphanOptions,
 ): Promise<OrphanPlan> {
   const orphans: OrphanBlob[] = [];
-  const orgIds = (await db.select({ id: orgs.id }).from(orgs).orderBy(orgs.id)).map((o) => o.id);
+  // A deleted org is the purge's (`org-delete.ts`), which takes its whole prefix: listing it here is wasted.
+  const live = db.select({ id: orgs.id }).from(orgs).where(isNull(orgs.deletedAt));
+  const orgIds = (await live.orderBy(orgs.id)).map((o) => o.id);
   await inOrder(orgIds, async (orgId) => {
     const listed = await storeFor(orgId).list(IMAGES);
     if (listed.length === 0) return true;

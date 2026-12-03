@@ -237,10 +237,15 @@ it is refused.
   run: would delete ...` until `PIXELSLASH_RETENTION_DELETE=true` is also set. Each sweep takes the oldest 100
   builds and the first 1000 orphaned images, so a backlog clears over several runs.
 - **A deleted org is purged whatever `PIXELSLASH_RETENTION_DELETE` says.** That flag guards only the two
-  age-based sweeps above. An org its owner deleted is purged by the same hourly cron, always for real: its
-  builds and their blobs 100 at a time, then everything left under `orgs/<id>/`, then the org's row, which
-  takes every other row of the org with it (`src/db/org-delete.ts`). Each sweep logs `deleted org <id>:
-  deleted N builds, M blobs`, and `; org purged` on the sweep that removes the row.
+  age-based sweeps above. An org its owner deleted is gone from PixelSlash at once, and the same hourly cron
+  erases its stored builds and images within a day, always for real (`src/db/org-delete.ts`). Each sweep
+  takes turns round the deleted orgs, oldest deleted first: in its turn an org deletes a page of up to 1000
+  blobs under `orgs/<id>/` and a chunk of 200 builds, and once both are gone, its row, which takes every
+  other row of the org with it. A sweep stops at 300 pages and 6,000 builds in all, so an org of 20,000
+  builds and a million images takes 4 sweeps, and a small org deleted after it is purged in the first. An
+  org whose purge throws is logged and reported to Sentry, and the other orgs go on. Each sweep logs
+  `deleted org <id>: deleted N builds, M blobs`, with `; org purged` on the sweep that removes the row and
+  `; failed: <error>` when its turn threw.
 - **From the command line, for a self-host**, which fires no cron (reads the Miniflare state on disk, a dry run unless
   `--apply`):
 

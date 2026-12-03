@@ -409,5 +409,6 @@ place. A restore goes into a new database (`apps/web/README.md`, "Backups and re
    table hangs off `orgs` by an ON DELETE CASCADE chain or joins the guard's
    allowlist with a reason. A new blob lives under `orgs/<id>/`. The guard test
    (`apps/web/src/db/org-data-guard.test.ts`) enforces both. An owner's delete
-   is purged in full within the hour, whatever `PIXELSLASH_RETENTION_DELETE`
-   says: that flag guards age-based retention only.
+   takes the org out of PixelSlash at once, and its stored builds and blobs are
+   erased in full within a day, whatever `PIXELSLASH_RETENTION_DELETE` says:
+   that flag guards age-based retention only.

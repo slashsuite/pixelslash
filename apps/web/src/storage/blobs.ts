@@ -20,10 +20,17 @@ export interface SweepBlobStore extends BlobStore {
    * the store records it, when it was put (the orphan sweep's grace period reads it).
    */
   list(dir: string): Promise<ListedBlob[]>;
+  /**
+   * The first page of `dir` (at most 1000 objects on R2), and whether more follow: one call, for a
+   * sweep that deletes each page before it asks for the next, so it never needs a cursor.
+   */
+  listPage(dir: string): Promise<BlobPage>;
   deleteMany(keys: string[]): Promise<void>;
 }
 
 type ListedBlob = { key: string; size: number; uploaded?: Date };
+
+export type BlobPage = { blobs: ListedBlob[]; more: boolean };
 
 /** R2 deletes at most this many keys in one call. */
 const R2_DELETE_BATCH = 1000;
@@ -64,6 +71,11 @@ export function r2SweepStore(
       };
       await listFrom(undefined);
       return found;
+    },
+    async listPage(dir) {
+      const page = await bucket.list({ prefix: `${dir}/`, ...(pageSize && { limit: pageSize }) });
+      const blobs = page.objects.map((o) => ({ key: o.key, size: o.size, uploaded: o.uploaded }));
+      return { blobs, more: page.truncated };
     },
     async deleteMany(keys) {
       /** Delete the keys from offset `at` on, one batch at a time. */
@@ -112,6 +124,13 @@ export function orgSweepBlobs(store: SweepBlobStore, orgId: string): SweepBlobSt
       const found = await store.list(scopedKey(orgId, dir));
       return found.map(({ key, ...o }) => Object.assign(o, { key: key.slice(prefix.length) }));
     },
+    async listPage(dir) {
+      const page = await store.listPage(scopedKey(orgId, dir));
+      const blobs = page.blobs.map(({ key, ...o }) =>
+        Object.assign(o, { key: key.slice(prefix.length) }),
+      );
+      return { blobs, more: page.more };
+    },
     deleteMany: (keys) => store.deleteMany(keys.map((key) => scopedKey(orgId, key))),
   };
 }
@@ -124,6 +143,7 @@ export function wholeOrgBlobs(store: SweepBlobStore, orgId: string) {
   const dir = scopedKey(orgId, "x").slice(0, -2);
   return {
     list: () => store.list(dir),
+    listPage: () => store.listPage(dir),
     deleteMany: async (keys: string[]) => {
       const outside = keys.find((key) => !key.startsWith(`${dir}/`));
       if (outside !== undefined) throw new Error(`not a blob of org ${orgId}: ${outside}`);

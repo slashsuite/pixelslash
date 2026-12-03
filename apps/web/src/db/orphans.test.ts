@@ -5,7 +5,7 @@ import { type Ctx, context, onlyShot, sha, upload } from "#/diff/test-builds";
 import { RED, shot } from "#/diff/test-shots";
 import { DAY_MS } from "#/lib/retention";
 import { type SweepBlobStore, orgSweepBlobs } from "#/storage/blobs";
-import { builds, flakes, snapshots } from "./schema";
+import { builds, flakes, orgs, snapshots } from "./schema";
 import { applyOrphans, planOrphans, sweepOrphans } from "./orphans";
 
 const NOW = new Date("2026-10-28T12:00:00Z");
@@ -51,6 +51,15 @@ describe("the orphan sweep", () => {
     expect(plan.orphans[0]?.size).toBeGreaterThan(0);
     expect(result).toEqual({ blobsDeleted: 1, bytesFreed: plan.orphans[0]?.size });
     expect(images(ctx)).toEqual([keptKey]);
+  });
+
+  test("a deleted org's images are left to its purge, not listed", async () => {
+    const ctx = await context();
+    const gone = await one(ctx, 2);
+    await forget(ctx, gone.id);
+    await ctx.db.update(orgs).set({ deletedAt: NOW }).where(eq(orgs.id, ctx.orgId));
+    const { plan } = await sweep(ctx, true);
+    expect(plan.orphans).toEqual([]);
   });
 
   test("a dry run lists them and deletes nothing", async () => {

@@ -5,7 +5,8 @@ import { deleteOrgFn } from "#/server/fns";
 
 /**
  * An owner's way to delete the org. The dialog asks for the org's name: the server checks it again,
- * then the org is gone for every member at once, and its builds and images are removed within the hour.
+ * then the org is gone from PixelSlash at once, for every member, and its stored builds and images are
+ * erased within a day (the hourly purge, `src/db/org-delete.ts`, whose sweep-count test holds it to that).
  */
 export function DeleteOrg({
   orgId,
@@ -29,9 +30,9 @@ export function DeleteOrg({
     <Card tone="danger" title="Delete organization">
       <Stack gap="sm">
         <Text>
-          Deleting {orgName} removes it for every member straight away, with its projects, tokens
-          and invites. Its builds and images are then deleted for good within the hour. This cannot
-          be undone.
+          Deleting {orgName} removes it from PixelSlash for every member straight away, with its
+          projects, tokens and invites. Its stored builds and images are then erased for good within
+          a day. This cannot be undone.
         </Text>
         <div>
           <Button
@@ -47,7 +48,7 @@ export function DeleteOrg({
       {open && (
         <FieldDialog
           title={`Delete ${orgName}?`}
-          description="Its projects, builds, images and tokens are deleted for every member. This cannot be undone."
+          description="It is gone for every member at once, and its stored builds and images are erased within a day. This cannot be undone."
           label={`Type ${orgName} to confirm`}
           placeholder={orgName}
           hint="The organization's name, exactly as shown."

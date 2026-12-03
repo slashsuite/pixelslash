@@ -19,6 +19,9 @@ export const META = {
   fingerprint: { image: "version:0", browser: "chromium 148", fonts: "sha256:f" },
 };
 
+/** A page of `memoryStore`'s `listPage`, as R2's. */
+const MEMORY_PAGE = 1000;
+
 export function memoryStore(failPuts = false) {
   const data = new Map<string, ArrayBuffer>();
   const store: SweepBlobStore = {
@@ -36,6 +39,13 @@ export function memoryStore(failPuts = false) {
       [...data]
         .filter(([key]) => key.startsWith(`${dir}/`))
         .map(([key, v]) => ({ key, size: v.byteLength })),
+    listPage: async (dir) => {
+      const all = [...data.keys()].filter((key) => key.startsWith(`${dir}/`)).toSorted();
+      const blobs = all
+        .slice(0, MEMORY_PAGE)
+        .map((key) => ({ key, size: data.get(key)?.byteLength ?? 0 }));
+      return { blobs, more: all.length > MEMORY_PAGE };
+    },
     deleteMany: async (keys) => {
       for (const key of keys) data.delete(key);
     },

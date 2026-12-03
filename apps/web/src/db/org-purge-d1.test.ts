@@ -3,24 +3,26 @@ import { describe, expect, onTestFinished, test } from "vitest";
 import { memoryStore } from "#/api/test-support";
 import { sha, upload } from "#/diff/test-builds";
 import { shot } from "#/diff/test-shots";
-import { SWEEP_BATCH } from "#/lib/retention";
 import { type SweepBlobStore, orgBlobs } from "#/storage/blobs";
 import { d1Db, seededStore } from "#/test/store";
 import type { Db } from "./db";
-import { deleteOrg, purgeDeletedOrgs } from "./org-delete";
+import { type PurgeCaps, deleteOrg, purgeDeletedOrgs } from "./org-delete";
 import { orgDataMap, orgRowCounts, seedEveryOrgTable } from "./org-data-kit";
 import { createOrg, createProject } from "./orgs";
 import { builds } from "./schema";
 
 /**
  * The hourly purge of a deleted org, on a local D1 (miniflare), which holds a statement to D1's
- * limits: more builds than one sweep takes, so it runs over several sweeps. The org has a row in
+ * limits: small caps, so it runs over several sweeps. The org has a row in
  * every table its delete reaches, read from the schema (`org-data-kit.ts`), and a blob of every
  * kind, so a table or a blob the purge misses fails here. It always deletes: the flag
  * PIXELSLASH_RETENTION_DELETE is not read.
  */
 
-const EXTRA = SWEEP_BATCH + 5;
+/** Caps small enough that the org below takes several sweeps. */
+const CAPS: PurgeCaps = { orgs: 10, blobPages: 10, builds: 50, buildChunk: 20 };
+
+const EXTRA = 105;
 
 /** A blob of each kind an org's build has, under `builds/<id>/`: diff mask, metrics, flake run, render bundle. */
 const BUILD_BLOBS = [
@@ -79,7 +81,7 @@ async function seeded() {
   data.set(`orgs/${org.id}/images/loose`, new ArrayBuffer(4));
   const before = await orgRowCounts(db, map, org.id);
   await deleteOrg(db, user.id, org.id, "Acme");
-  return { db, d1: held.d1, map, before, store, data, org, project, other, otherProject };
+  return { db, d1: held.d1, map, before, store, data, user, org, project, other, otherProject };
 }
 
 type Seeded = Awaited<ReturnType<typeof seeded>>;
@@ -87,20 +89,15 @@ type Seeded = Awaited<ReturnType<typeof seeded>>;
 const keysOf = (fx: Seeded, orgId: string) =>
   [...fx.data.keys()].filter((key) => key.startsWith(`orgs/${orgId}/`)).toSorted();
 
-/** The build id in a key under `prefix`, the org's `builds/` prefix. */
-const buildIdOf = (key: string, prefix: string) => key.slice(prefix.length).split("/")[0] ?? "";
-
 /** The org's rows in every table its delete reaches, by table. */
 const rowsOf = (fx: Seeded, orgId: string) => orgRowCounts(fx.db, fx.map, orgId);
 
-/** `store`, whose `nth` delete throws, as a Worker cut off mid sweep would stop. */
-function failsOnDelete(store: SweepBlobStore, nth: number): SweepBlobStore {
-  let deletes = 0;
+/** `store`, whose deletes of `orgId`'s blobs throw, as an R2 outage for one org would. */
+function failsFor(store: SweepBlobStore, orgId: string): SweepBlobStore {
   return {
     ...store,
     deleteMany: async (keys) => {
-      deletes += 1;
-      if (deletes === nth) throw new Error("cut off");
+      if (keys.some((key) => key.startsWith(`orgs/${orgId}/`))) throw new Error("r2 refused");
       return store.deleteMany(keys);
     },
   };
@@ -111,49 +108,41 @@ const empty = (counts: Record<string, number>) => Object.entries(counts).filter(
 
 /** Sweep until the org is purged, as the hourly cron would; the number of sweeps it took. */
 async function purgeAll(fx: Seeded, sweeps = 1): Promise<number> {
-  const done = await purgeDeletedOrgs(fx.db, fx.store, { limit: SWEEP_BATCH });
+  const done = await purgeDeletedOrgs(fx.db, fx.store, CAPS);
   if (done.some((p) => p.orgId === fx.org.id && p.purged)) return sweeps;
   if (sweeps > 10) throw new Error("the purge did not finish in 10 sweeps");
   return purgeAll(fx, sweeps + 1);
 }
 
-describe(
-  `purging a deleted org of more than ${SWEEP_BATCH} builds on a local D1`,
-  { timeout: 60_000 },
-  () => {
-    test("sweeps until no row and no blob of it is left, and the other org is untouched", async () => {
-      const fx = await seeded();
-      const otherRows = await rowsOf(fx, fx.other.id);
-      const otherKeys = keysOf(fx, fx.other.id);
-      expect(await fx.d1.prepare("PRAGMA foreign_keys").first()).toEqual({ foreign_keys: 1 });
-      const tables = fx.map.reached.map((t) => t.name);
-      expect(Object.keys(fx.before).toSorted()).toEqual(tables.toSorted());
-      expect(empty(fx.before)).toEqual([]);
-      expect(empty(otherRows)).toEqual([]);
-      expect(fx.before["builds"]).toBe(EXTRA + 1);
-      const keys = keysOf(fx, fx.org.id);
-      const kinds = ["/images/", ".diff.png", ".metrics.json", ".flake-run1.png", "/bundle.tar.gz"];
-      expect(kinds.filter((kind) => !keys.some((key) => key.includes(kind)))).toEqual([]);
-      expect(await purgeAll(fx)).toBe(2);
-      expect(await rowsOf(fx, fx.org.id)).toEqual(Object.fromEntries(tables.map((t) => [t, 0])));
-      expect(keysOf(fx, fx.org.id)).toEqual([]);
-      expect(await fx.store.list(`orgs/${fx.org.id}`)).toEqual([]);
-      expect(await rowsOf(fx, fx.other.id)).toEqual(otherRows);
-      expect(keysOf(fx, fx.other.id)).toEqual(otherKeys);
-    });
+describe("purging a deleted org over several sweeps on a local D1", { timeout: 60_000 }, () => {
+  test("sweeps until no row and no blob of it is left, and the other org is untouched", async () => {
+    const fx = await seeded();
+    const otherRows = await rowsOf(fx, fx.other.id);
+    const otherKeys = keysOf(fx, fx.other.id);
+    expect(await fx.d1.prepare("PRAGMA foreign_keys").first()).toEqual({ foreign_keys: 1 });
+    const tables = fx.map.reached.map((t) => t.name);
+    expect(Object.keys(fx.before).toSorted()).toEqual(tables.toSorted());
+    expect(empty(fx.before)).toEqual([]);
+    expect(empty(otherRows)).toEqual([]);
+    expect(fx.before["builds"]).toBe(EXTRA + 1);
+    const keys = keysOf(fx, fx.org.id);
+    const kinds = ["/images/", ".diff.png", ".metrics.json", ".flake-run1.png", "/bundle.tar.gz"];
+    expect(kinds.filter((kind) => !keys.some((key) => key.includes(kind)))).toEqual([]);
+    expect(await purgeAll(fx)).toBe(3);
+    expect(await rowsOf(fx, fx.org.id)).toEqual(Object.fromEntries(tables.map((t) => [t, 0])));
+    expect(keysOf(fx, fx.org.id)).toEqual([]);
+    expect(await fx.store.list(`orgs/${fx.org.id}`)).toEqual([]);
+    expect(await rowsOf(fx, fx.other.id)).toEqual(otherRows);
+    expect(keysOf(fx, fx.other.id)).toEqual(otherKeys);
+  });
 
-    test("stopped part way, no blob is left of a build whose row is gone", async () => {
-      const fx = await seeded();
-      const run = purgeDeletedOrgs(fx.db, failsOnDelete(fx.store, 3), { limit: SWEEP_BATCH });
-      await expect(run).rejects.toThrow("cut off");
-      const db: Db = fx.db;
-      const left = new Set((await db.select({ id: builds.id }).from(builds)).map((b) => b.id));
-      const prefix = `orgs/${fx.org.id}/builds/`;
-      const orphans = keysOf(fx, fx.org.id)
-        .filter((key) => key.startsWith(prefix))
-        .filter((key) => !left.has(buildIdOf(key, prefix)));
-      expect(orphans).toEqual([]);
-      expect((await rowsOf(fx, fx.org.id)).builds).toBe(EXTRA + 1 - 2);
-    });
-  },
-);
+  test("an org whose purge throws does not stop another deleted org's", async () => {
+    const fx = await seeded();
+    await deleteOrg(fx.db, fx.user.id, fx.other.id, "Other");
+    const done = await purgeDeletedOrgs(fx.db, failsFor(fx.store, fx.org.id));
+    expect(done.find((p) => p.orgId === fx.org.id)?.error).toEqual(new Error("r2 refused"));
+    expect(done.find((p) => p.orgId === fx.other.id)?.purged).toBe(true);
+    expect(keysOf(fx, fx.other.id)).toEqual([]);
+    expect((await rowsOf(fx, fx.org.id)).builds).toBe(EXTRA + 1);
+  });
+});
