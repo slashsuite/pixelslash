@@ -1,5 +1,5 @@
 import { type ReactNode, createContext, useContext } from "react";
-import { Caption, Overline, Stack, Text } from "@slashsuite/ui-react";
+import { Caption, Card, Stack, Text } from "@slashsuite/ui-react";
 import type { SnapshotView } from "#/db/review";
 import type { AiRegionNote, DiffRegion } from "#/db/schema";
 
@@ -71,7 +71,7 @@ function JudgeStatus({ aiError }: { aiError: string | null }) {
 }
 
 /**
- * The section above the viewer: each changed region's label and sentence; "explaining…" while the shot
+ * The card above the viewer: each changed region's label and sentence; "explaining…" while the shot
  * waits on the explain queue (ob 1875); or, for a changed shot the model did not explain (no model,
  * or the calls failed, and why), that it is reviewed as plain pixels.
  */
@@ -80,10 +80,7 @@ export function AiExplanation({ snapshot }: { snapshot: JudgedShot }) {
   if (!review) {
     if (snapshot.diffStatus !== "changed") return null;
     return (
-      <Stack as="section" gap="xs" data-testid="ai-explanation">
-        <Overline as="h2" tone="muted">
-          AI explanation
-        </Overline>
+      <Card title="AI explanation" size="sm" data-testid="ai-explanation">
         {snapshot.aiPending ? (
           <Text tone="muted" data-testid="ai-pending">
             explaining…
@@ -91,34 +88,33 @@ export function AiExplanation({ snapshot }: { snapshot: JudgedShot }) {
         ) : (
           <JudgeStatus aiError={snapshot.aiError} />
         )}
-      </Stack>
+      </Card>
     );
   }
   return (
-    <Stack as="section" gap="xs" data-testid="ai-explanation">
-      <Overline as="h2" tone="muted">
-        AI explanation
-      </Overline>
-      {aiFiltered(snapshot) && (
-        <Text strong data-testid="ai-auto-passed">
-          Auto-passed: every changed region was labelled noise.
-        </Text>
-      )}
-      <Stack as="ul" gap="xs">
-        {review.regions.map((note) => (
-          <li key={`${note.x},${note.y},${note.w},${note.h}`} data-testid="ai-region-note">
-            <Text as="span" strong data-testid="ai-label">
-              {note.label}
-            </Text>
-            <Text as="span" tone="muted">
-              {" "}
-              at {note.x},{note.y} ({note.w}×{note.h})
-            </Text>
-            <Text>{note.explanation}</Text>
-          </li>
-        ))}
+    <Card title="AI explanation" size="sm" data-testid="ai-explanation">
+      <Stack gap="xs">
+        {aiFiltered(snapshot) && (
+          <Text strong data-testid="ai-auto-passed">
+            Auto-passed: every changed region was labelled noise.
+          </Text>
+        )}
+        <Stack as="ul" gap="xs">
+          {review.regions.map((note) => (
+            <li key={`${note.x},${note.y},${note.w},${note.h}`} data-testid="ai-region-note">
+              <Text as="span" strong data-testid="ai-label">
+                {note.label}
+              </Text>
+              <Text as="span" tone="muted">
+                {" "}
+                at {note.x},{note.y} ({note.w}×{note.h})
+              </Text>
+              <Text>{note.explanation}</Text>
+            </li>
+          ))}
+        </Stack>
+        <Caption tone="muted">{review.model}</Caption>
       </Stack>
-      <Caption tone="muted">{review.model}</Caption>
-    </Stack>
+    </Card>
   );
 }

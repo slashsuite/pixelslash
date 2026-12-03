@@ -1,4 +1,4 @@
-import { Button, ButtonGroup, Kbd } from "@slashsuite/ui-react";
+import { Button, Kbd } from "@slashsuite/ui-react";
 import { useHydrated } from "#/components/ui";
 
 /** The review bar's buttons: walk, flag, decide and the key list, each with the key that does the same. */
@@ -126,25 +126,5 @@ export function HelpButton({ actions }: { actions: BarActions }) {
     >
       ?
     </Button>
-  );
-}
-
-/** Walk, decide, and the key list: each button shows the key that does the same. */
-export function Actions({
-  actions,
-  canDecide,
-  why,
-}: {
-  actions: BarActions;
-  canDecide: boolean;
-  why: string | undefined;
-}) {
-  return (
-    <ButtonGroup>
-      <Walk onPrevious={actions.onPrevious} onNext={actions.onNext} />
-      <FlagButton actions={actions} />
-      <Decide actions={actions} canDecide={canDecide} why={why} />
-      <HelpButton actions={actions} />
-    </ButtonGroup>
   );
 }
