@@ -2,6 +2,7 @@ import type { SnapshotView } from "#/db/review";
 import type { DiffResult, DiffStatus } from "#/db/schema";
 import { formatNumber } from "./format";
 import { movedSuffix, regionCounts } from "./region-counts";
+import { sizePair } from "./size-pair";
 import { groupOf } from "./snapshot-groups";
 import { viewportLabel } from "./viewport-label";
 
@@ -107,7 +108,7 @@ export function measuredFacts(status: DiffStatus | null, result: DiffResult | nu
   if (status === null) return "not measured";
   if (!result) return "changed";
   if (!result.sizeChanged) return boxes(result);
-  const sizes = `size changed ${result.mainWidth}×${result.mainHeight} → ${result.branchWidth}×${result.branchHeight}`;
+  const sizes = `size changed ${sizePair(result)}`;
   return `${sizes}; overlap compared, ${boxes(result)}`;
 }
 
