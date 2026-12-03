@@ -290,15 +290,18 @@ jobs:
   # The review app reviews itself: `bun run dogfood:upload` (apps/web) captures its project, build,
   # shot and commit review pages, light and dark, from a local build over the fixed synthetic seed, and uploads them to
   # the hosted app at pixelslash.dev. The PixelSlash check on a pull request
-  # is posted by that server's GitHub App from this build; main's builds are the baseline every pull request is compared with. Not a required check,
-  # and with no PIXELSLASH_TOKEN (a fork's pull request gets no secrets) it skips and passes. A release (a
-  # tag, through workflow_call) and a manual run do not upload. Its own runner, so the fixed ports and
-  # `.wrangler/e2e` it shares with the e2e never meet the `web` job's.
+  # is posted by that server's GitHub App from this build; main's builds are the baseline every pull request is compared with.
+  # It runs on every pull request, so every head gets a PixelSlash status: one that changes nothing the web
+  # filter covers installs no browser and captures nothing, and records a skipped build (`upload --skipped`, a
+  # passed build with no shots that changes no baseline) on the same project. On a push to main it runs only
+  # when the web app changed. Not a required check, and with no PIXELSLASH_TOKEN (a fork's pull request gets no
+  # secrets) it skips and passes. A release (a tag, through workflow_call) and a manual run do not upload. Its
+  # own runner, so the fixed ports and `.wrangler/e2e` it shares with the e2e never meet the `web` job's.
   visual:
     needs: changes
     if: >-
-      needs.changes.outputs.web == 'true' &&
-      (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+      github.event_name == 'pull_request' ||
+      (needs.changes.outputs.web == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -314,15 +317,20 @@ jobs:
           bun-version-file: .tool-versions
       - run: bun install --frozen-lockfile
       - name: Install the Playwright browser
+        if: needs.changes.outputs.web == 'true'
         uses: ./.github/actions/playwright
         timeout-minutes: 5
         with:
           working-directory: apps/web
-      - name: Capture and upload the dogfood shots
+      # A pull request the web filter does not cover changed nothing a shot can see: it records a skipped
+      # build on the same project, with the same server, token and branch flags as the capture, so its
+      # head still gets its PixelSlash status. A head that already has a build keeps it.
+      - name: Capture and upload the dogfood shots, or record a skipped build
         working-directory: apps/web
         env:
           PIXELSLASH_CI_TOKEN: ${{ secrets.PIXELSLASH_TOKEN }}
           PIXELSLASH_SERVER: https://pixelslash.dev
+          WEB: ${{ needs.changes.outputs.web }}
           EVENT: ${{ github.event_name }}
           PR: ${{ github.event.pull_request.number }}
         run: |
@@ -333,7 +341,10 @@ jobs:
           export PIXELSLASH_TOKEN_FILE="$RUNNER_TEMP/pixelslash-token"
           (umask 077 && printf '%s' "$PIXELSLASH_CI_TOKEN" > "$PIXELSLASH_TOKEN_FILE")
           unset PIXELSLASH_CI_TOKEN
-          if [ "$EVENT" = "pull_request" ]; then
+          if [ "$WEB" != "true" ]; then
+            bun ../../packages/cli/src/index.ts upload --skipped --server "$PIXELSLASH_SERVER" \
+              --token-path "$PIXELSLASH_TOKEN_FILE" --branch "$GITHUB_HEAD_REF" --pr "$PR" --base "$GITHUB_BASE_REF"
+          elif [ "$EVENT" = "pull_request" ]; then
             bun run dogfood:upload -- --branch "$GITHUB_HEAD_REF" --pr "$PR" --base "$GITHUB_BASE_REF"
           else
             bun run dogfood:upload -- --branch main

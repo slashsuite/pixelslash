@@ -160,11 +160,13 @@ bunx moon run web:test-e2e        # Playwright: a local build on a fresh local D
 (cd apps/web && CLOUDFLARE_ENV=production bun run build && bunx wrangler deploy --dry-run --outdir "$TMPDIR/ps-web-dry-production")   # env.production, pixelslash.dev (PS-277)
 ```
 
-**The `visual` job** (`ci.yml`) runs on every pull request that changes the web app and on every push to
-`main`: it builds the review app, captures the eight dogfood shots (project, build, shot and commit review pages, light and
-dark, over the synthetic seed in `apps/web/e2e/dogfood-seed.ts`, so no real data) and uploads them to
-the hosted app at pixelslash.dev with the `PIXELSLASH_TOKEN` secret. The PixelSlash check on a PR is posted from that build,
-against main's. It is not required, and with no secret (a fork) it skips and passes.
+**The `visual` job** (`ci.yml`) runs on every pull request, and on every push to `main` that changes the web app.
+When the web app changed it builds the review app, captures the eight dogfood shots (project, build, shot and commit review
+pages, light and dark, over the synthetic seed in `apps/web/e2e/dogfood-seed.ts`, so no real data) and uploads them to
+the hosted app at pixelslash.dev with the `PIXELSLASH_TOKEN` secret. A pull request that does not change the web app
+installs no browser and captures nothing: it records a skipped build (`pixelslash upload --skipped`, a passed build with no
+shots that changes no baseline) on the same project, so every PR head gets a PixelSlash status. The PixelSlash check on a PR
+is posted from that build, against main's. It is not yet a required check, and with no secret (a fork) both paths skip and pass.
 
 **The site images bot** (`.github/workflows/site-images.yml`) runs `bun scripts/site-images/site-images.ts` on
 `main` when the engine, the CLI, the review app (`apps/web/src`, whose compare view `report.png` shows), the
