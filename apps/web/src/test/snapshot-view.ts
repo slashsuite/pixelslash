@@ -18,6 +18,7 @@ export const snapshotView = (over: Partial<SnapshotView> = {}): SnapshotView => 
   resolvedDiff: null,
   ignore: [],
   imageKey: "s1.png",
+  imageSize: null,
   metricsKey: null,
   baselineKey: null,
   diffKey: null,

@@ -178,9 +178,10 @@ function ShotCrumbs({ data }: { data: ShotPage }) {
 }
 
 /**
- * The centre column: the model's explanation of the change directly above the viewer (on every
- * width, so it is on the first screen whatever the shot's height and however the panel is folded),
- * the viewer, and the composition and accessibility findings.
+ * The centre column: the model's explanation of the change directly above the viewer, on every
+ * width and however the panel is folded, the viewer, and the composition and accessibility
+ * findings. On a tall shot whose first change sits below the first screen, the change wins: the
+ * viewer scrolls the page once to it (`OpenOnChange`), and the explanation is a scroll up.
  */
 function ViewerStage({
   data,

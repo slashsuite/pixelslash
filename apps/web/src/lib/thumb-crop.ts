@@ -34,6 +34,26 @@ export function wholePageChange(shot: {
   return shot.diffStatus === "changed" && !!result && coversMostOfShot(result.regions, result);
 }
 
+/** A shot more than this many times as tall as it is wide is shown by its top on a build card. */
+const TALL_SHOT = 2;
+
+type Size = { width: number; height: number };
+
+/**
+ * A tall shot's size, or null when it is not tall or nothing knows its size. The stored head image
+ * size wins (`image_size`); an older row without one falls back to the size the diff measured.
+ * Drawn whole in a 16:10 box, such a shot is a thin strip, so the build card shows its top instead.
+ */
+export function tallShotSize(shot: {
+  imageSize: Size | null;
+  diffResult: DiffResult | null;
+}): Size | null {
+  const result = shot.diffResult;
+  const size =
+    shot.imageSize ?? (result ? { width: result.branchWidth, height: result.branchHeight } : null);
+  return size && size.width > 0 && size.height > TALL_SHOT * size.width ? size : null;
+}
+
 /** Every thumbnail box is 16:10 (PS-419), so cards in a row line up and a thin change is never a strip. */
 export const THUMB_RATIO = 1.6;
 

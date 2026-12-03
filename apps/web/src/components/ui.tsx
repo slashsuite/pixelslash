@@ -79,7 +79,6 @@ export function Page({ bleed = false, children }: { bleed?: boolean; children: R
       brand={<AppBrand />}
       controls={<AppControls />}
       bleed={bleed}
-      density="compact"
       data-hydrated={hydrated}
     >
       {children}

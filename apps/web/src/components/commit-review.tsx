@@ -65,6 +65,7 @@ function RowActions({
       <Button
         variant="outline"
         size="sm"
+        icon="close"
         disabled={disabled}
         onClick={() => onReview("rejected")}
         data-testid="commit-reject"
@@ -73,6 +74,7 @@ function RowActions({
       </Button>
       <Button
         size="sm"
+        icon="check"
         disabled={disabled}
         onClick={() => onReview("accepted")}
         data-testid="commit-accept"

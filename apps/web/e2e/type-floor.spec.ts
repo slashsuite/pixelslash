@@ -7,10 +7,12 @@ import { sql } from "./d1";
 import { type Measured, describe, measureText, underFloor } from "./type-floor";
 
 /**
- * No text in the review app is drawn under 14px, the kit's smallest step: a computed size, so only
- * a browser can measure it, on the two pages a reviewer scans most (the builds list and a build),
- * with their folded parts opened, in light and in dark. A kit bump that brings back a smaller step
- * fails here. How the pages look is the visual job's; this measures one number.
+ * No text in the review app is drawn under 14px, the kit's smallest step, and running text is drawn
+ * at 16px, the kit's default body size: computed sizes, so only a browser can measure them, on the
+ * pages a reviewer scans most (the builds list, a build and the organization page), with their
+ * folded parts opened, in light and in dark. A kit bump that brings back a smaller step, or a
+ * compact density that steps body text down, fails here. How the pages look is the visual job's;
+ * this measures numbers.
  */
 
 const SHOTS = [
@@ -22,6 +24,16 @@ const SHOTS = [
 /** The named meta must be among what was measured, so the floor never passes on nothing. */
 function expectMeasured(all: Measured[], what: string, match: (m: Measured) => boolean) {
   expect(all.some(match), `${what} was measured`).toBe(true);
+}
+
+/** The named running text was measured at 16px, the body size. */
+function expectBody(all: Measured[], what: string, match: (m: Measured) => boolean) {
+  const found = all.filter(match);
+  expect(found.length, `${what} was measured`).toBeGreaterThan(0);
+  expect(
+    found.map((m) => m.px),
+    `${what} is body text`,
+  ).toEqual(found.map(() => 16));
 }
 
 async function expectFloor(page: Page, where: string) {
@@ -40,7 +52,7 @@ async function expectTheme(page: Page, theme: "light" | "dark") {
   ).toHaveAccessibleName(`Switch to ${other} theme`);
 }
 
-test("no text on the builds list or a build page is drawn under 14px", async ({
+test("no text on the builds list, a build page or /orgs is drawn under 14px; body text is 16px", async ({
   page,
   provision,
 }) => {
@@ -101,6 +113,7 @@ test("no text on the builds list or a build page is drawn under 14px", async ({
       expectMeasured(all, "whole branch", (m) => m.text === "whole branch");
       expectMeasured(all, "build-status", (m) => m.testid === "build-status");
       expectMeasured(all, "the mix legend", (m) => m.testid === "snapshot-mix");
+      expectBody(all, "the main build's auto-accepted", (m) => m.text === "auto-accepted");
     });
 
     await test.step(`the build page, Show all and This run opened, ${theme}`, async () => {
@@ -114,6 +127,14 @@ test("no text on the builds list or a build page is drawn under 14px", async ({
       const all = await expectFloor(page, `the build page (${theme})`);
       expectMeasured(all, "the px in line", (m) => / px in \d+ box/.test(m.text));
       expectMeasured(all, "build-status", (m) => m.testid === "build-status");
+      expectBody(all, "the AI summary's first sentence", (m) => m.text === "Sentence 1.");
+    });
+
+    await test.step(`the organization page, ${theme}`, async () => {
+      await open(page, "/orgs");
+      await expectTheme(page, theme);
+      const all = await expectFloor(page, `/orgs (${theme})`);
+      expectBody(all, "the member count", (m) => m.testid === "org-people");
     });
     return true;
   });

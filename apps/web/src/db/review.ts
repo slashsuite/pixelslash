@@ -80,6 +80,8 @@ export type SnapshotView = {
   resolvedDiff: (typeof snapshots.$inferSelect)["resolvedDiff"];
   ignore: IgnoreRect[];
   imageKey: string;
+  /** The head image's stored size, read from its PNG on upload; null on an older row. */
+  imageSize: { width: number; height: number } | null;
   /** The layout metrics blob (PS-294), when the shot came with one. */
   metricsKey: string | null;
   baselineKey: string | null;
@@ -188,6 +190,7 @@ function viewColumns() {
     resolvedDiff: buildShots.resolvedDiff,
     ignore: buildShots.ignore,
     imageKey: buildShots.imageKey,
+    imageSize: buildShots.imageSize,
     metricsKey: buildShots.metricsKey,
     baselineKey: buildShots.baselineKey,
     diffKey: buildShots.diffKey,

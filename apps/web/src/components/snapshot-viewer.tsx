@@ -1,7 +1,8 @@
 import { CardGrid, Stack } from "@slashsuite/ui-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { type Crop, changeCrop } from "../../../../packages/engine/src/report-crop.ts";
 import type { Composition } from "#/components/composition";
+import { OpenOnChange } from "#/components/open-on-change";
 import { BaseSwitch } from "#/components/snapshot-base";
 import { type Mode, type PanelToggle, ViewerControls } from "#/components/snapshot-controls";
 import { type Scale, widestOf } from "#/components/snapshot-frame";
@@ -246,8 +247,10 @@ export function SnapshotViewer({
   const crop = cropOf(result);
   const draw = overlapDraw(onDraw, result);
   const shown = { highlight, scale, crop };
+  const viewer = useRef<HTMLElement>(null);
   return (
-    <section aria-label="Snapshot viewer">
+    <section ref={viewer} aria-label="Snapshot viewer">
+      <OpenOnChange key={snapshotId} root={viewer} mode={mode} scale={scale} />
       {compareSwitch(bases, base, (id) => view.onBase({ snapshotId, id }))}
       <ViewerControls
         mode={mode}

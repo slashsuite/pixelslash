@@ -1,6 +1,12 @@
 import { describe, expect, test } from "vitest";
 import type { DiffResult } from "#/db/schema";
-import { THUMB_RATIO, coversMostOfShot, thumbWindow, wholePageChange } from "./thumb-crop";
+import {
+  THUMB_RATIO,
+  coversMostOfShot,
+  tallShotSize,
+  thumbWindow,
+  wholePageChange,
+} from "./thumb-crop";
 
 const shot = { width: 1000, height: 2000 };
 
@@ -95,5 +101,40 @@ describe("thumbWindow", () => {
       w: 1000,
       h: 200,
     });
+  });
+});
+
+const measuredAt = (branchWidth: number, branchHeight: number): DiffResult => ({
+  ...result([]),
+  branchWidth,
+  branchHeight,
+});
+
+describe("tallShotSize", () => {
+  test("a shot over twice as tall as it is wide is tall, by its stored size", () => {
+    const size = { width: 1280, height: 8000 };
+    expect(tallShotSize({ imageSize: size, diffResult: null })).toEqual(size);
+  });
+
+  test("the stored size wins over the measured one", () => {
+    const both = { imageSize: { width: 400, height: 600 }, diffResult: measuredAt(400, 1600) };
+    expect(tallShotSize(both)).toBeNull();
+  });
+
+  test("an older row with no stored size falls back to the measured branch size", () => {
+    expect(tallShotSize({ imageSize: null, diffResult: measuredAt(400, 1600) })).toEqual({
+      width: 400,
+      height: 1600,
+    });
+  });
+
+  test("with neither size, nothing is called tall", () => {
+    expect(tallShotSize({ imageSize: null, diffResult: null })).toBeNull();
+  });
+
+  test("exactly twice as tall is not tall; a square or wide shot never is", () => {
+    expect(tallShotSize({ imageSize: { width: 500, height: 1000 }, diffResult: null })).toBeNull();
+    expect(tallShotSize({ imageSize: { width: 500, height: 500 }, diffResult: null })).toBeNull();
+    expect(tallShotSize({ imageSize: { width: 1280, height: 720 }, diffResult: null })).toBeNull();
   });
 });
