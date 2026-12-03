@@ -10,7 +10,8 @@ import {
   TextLink,
   Text,
 } from "@slashsuite/ui-react";
-import { ShotThumb, WholePageBadge } from "#/components/shot-card";
+import { ShotThumb } from "#/components/shot-card";
+import { WholePageBadge } from "#/components/shot-chips";
 import { ReviewChip, useHydrated } from "#/components/ui";
 import {
   MAIN_GROUPS,

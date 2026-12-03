@@ -1,4 +1,4 @@
-import { Card, Cluster, ClusterGrow, Pill, Stack, Text } from "@slashsuite/ui-react";
+import { Card, Cluster, ClusterGrow, Stack, Text } from "@slashsuite/ui-react";
 import { changeCrop } from "../../../../packages/engine/src/report-crop.ts";
 import { IDENTICAL_NOTE } from "../../../../packages/engine/src/identical-note.ts";
 import { a11yLine } from "#/components/a11y";
@@ -9,6 +9,7 @@ import type { SnapshotView } from "#/db/review";
 import { labelSummary } from "#/components/ai-notes";
 import { FlakyBadge } from "#/components/flake";
 import { ReviewChip } from "#/components/ui";
+import { ChipsRow } from "#/components/shot-chips";
 import { formatNumber } from "#/lib/format";
 import {
   awaitsDecision,
@@ -20,6 +21,7 @@ import {
 import { type ShotLabel, shownChips } from "#/lib/shot-label";
 import { THUMB_RATIO, tallShotSize, thumbWindow, wholePageChange } from "#/lib/thumb-crop";
 import { hrefTo } from "#/lib/href";
+import { sizePair } from "#/lib/size-pair";
 
 const THUMB_BOX = "w-full overflow-hidden rounded-md bg-slate-100";
 /** Centres what the box holds: a thumbnail is never drawn past 1x, so a small shot sits in the middle. */
@@ -158,20 +160,6 @@ export function ShotThumb({
   );
 }
 
-/**
- * "Most of the page changed", for a shot whose thumbnail is the whole shot because the change spans
- * it. Drawn beside the shot's name, never over the picture, where it would cover the shot's own content.
- */
-export function WholePageBadge({ shot }: { shot: Parameters<typeof wholePageChange>[0] }) {
-  if (!wholePageChange(shot)) return null;
-  return <Pill data-testid="shot-thumb-badge">Most of the page changed</Pill>;
-}
-
-/** "Top of a tall shot", beside the name of a card whose thumbnail shows only the shot's top. */
-function TallTopBadge() {
-  return <Pill data-testid="shot-thumb-tall">Top of a tall shot</Pill>;
-}
-
 /** The thumbnail's boxes: red for a change, the calm dashed outline of the viewer for a moved block. */
 const CHANGE_BOX = { fill: "rgba(239, 68, 68, 0.2)", stroke: "#ef4444" };
 const MOVED_BOX = { fill: "none", stroke: REGION_COLOURS.moved, strokeDasharray: "6 4" };
@@ -224,7 +212,7 @@ export function measured(shot: SnapshotView, baseline: boolean): string {
   if (shot.diffStatus === "unchanged") return unchangedLine(shot);
   const { measuredAny, changed } = changedLine(result);
   if (result.sizeChanged) {
-    const sizes = `${result.mainWidth}×${result.mainHeight} → ${result.branchWidth}×${result.branchHeight}`;
+    const sizes = sizePair(result);
     return measuredAny ? `${changed} · size changed ${sizes}` : `size changed ${sizes}`;
   }
   return changed;
@@ -301,20 +289,6 @@ function ShotTitle({ name, label }: { name: string; label: ShotLabel }) {
 }
 
 const NOTHING_SHARED: readonly string[] = [];
-
-/** The card's chips: the tall-shot cue, the whole-page badge and the variants; none, no row. */
-function ChipsRow({ shot, chips, tall }: { shot: SnapshotView; chips: string[]; tall: boolean }) {
-  if (chips.length === 0 && !wholePageChange(shot) && !tall) return null;
-  return (
-    <Cluster gap="xs" data-testid="shot-chips">
-      {tall && <TallTopBadge />}
-      <WholePageBadge shot={shot} />
-      {chips.map((chip) => (
-        <Pill key={chip}>{chip}</Pill>
-      ))}
-    </Cluster>
-  );
-}
 
 /**
  * One changed or new shot as a card: the crop, a readable name, its variants and its review. The

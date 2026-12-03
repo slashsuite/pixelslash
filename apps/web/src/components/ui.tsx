@@ -52,15 +52,18 @@ export function StatusBadge({ status }: { status: string }) {
   );
 }
 
-/** One review state or decision, e.g. `accepted by ada`. */
+/**
+ * One review state or decision, e.g. `accepted by ada`, as a status: the kit's dot, and pending in
+ * warn, the state that asks for someone, as a build with changes does.
+ */
 export function ReviewChip({ state, by }: { state: string; by?: string | null }) {
   const tone: Record<string, Tone> = {
-    pending: "neutral",
+    pending: "warn",
     accepted: "positive",
     rejected: "danger",
   };
   return (
-    <Pill tone={tone[state] ?? "neutral"} data-testid="review-state">
+    <Pill dot tone={tone[state] ?? "neutral"} data-testid="review-state">
       {by ? `${state} by ${by}` : state}
     </Pill>
   );

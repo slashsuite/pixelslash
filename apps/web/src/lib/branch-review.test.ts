@@ -128,7 +128,7 @@ describe("against main", () => {
     const [, hero, cart, about] = againstMainLines(shots);
     expect(hero).toMatchObject({
       note: "the banner is 60 px taller",
-      facts: "size changed 1280×640 → 1280×700; overlap compared, 812 px in 1 box",
+      facts: "size changed 1280×640\u00a0→\u00a01280×700; overlap compared, 812 px in 1 box",
     });
     expect(cart).toMatchObject({ note: null, facts: "new: nothing to compare with" });
     expect(about).toMatchObject({ note: null, facts: "100 px in 1 box" });

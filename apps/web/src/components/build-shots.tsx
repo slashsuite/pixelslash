@@ -6,7 +6,6 @@ import {
   Cluster,
   ListRow,
   MetaList,
-  Pill,
   Section,
   Stack,
   Tabs,
@@ -273,9 +272,7 @@ function CardGroups({
           <Text as="span" tone="muted">
             Every shot:
           </Text>
-          {shared.map((chip) => (
-            <Pill key={chip}>{chip}</Pill>
-          ))}
+          <MetaList>{shared}</MetaList>
         </Cluster>
       )}
       <GroupSection group={group} count={rows.length - filtered.length} heading={false}>
