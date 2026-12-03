@@ -18,8 +18,9 @@ import { movedTo } from "#/server/moved";
 import { withOptionalSentry } from "#/server/sentry";
 import { sweepAbandoned } from "#/db/abandoned";
 import { sweepOrphans } from "#/db/orphans";
+import { purgeDeletedOrgs, purgeSummary } from "#/db/org-delete";
 import { sweepRetention } from "#/db/retention";
-import { orphanSummary, sweepSummary } from "#/lib/retention";
+import { SWEEP_BATCH, orphanSummary, sweepSummary } from "#/lib/retention";
 import { checkDatabaseSize, webhookPost } from "#/lib/size-alert";
 import { syncEnded } from "#/api/abandoned";
 import { warn } from "#/lib/log";
@@ -29,9 +30,6 @@ import { orgBlobs, orgSweepBlobs } from "#/storage/blobs";
 // Worker's load, so `wrangler deploy` and the self-host's start stop with this message.
 const refused = startRefusal();
 if (refused) throw new Error(refused);
-
-/** Builds one scheduled sweep takes, oldest first, so a first run on a long history stays short. */
-const SWEEP_BATCH = 100;
 
 /** Orphaned images one scheduled sweep takes. */
 const ORPHAN_BATCH = 1000;
@@ -45,7 +43,7 @@ const sizeAlertKey = (day: string) => `ops/size-alert/${day}`;
  * explains each finalised build's changed shots with the project's model off the request, and the
  * hourly sweep: abandoned builds end `errored` first (PS-324, always on), then the database size alert, which only tells, then the retention sweep (PS-239), which does nothing
  * until `PIXELSLASH_RETENTION_DAYS` or `PIXELSLASH_RETENTION_MAIN_DAYS` is set, then the orphaned
- * images, and both only log what they would delete until `PIXELSLASH_RETENTION_DELETE` is `true`. With it
+ * images, then the purge of deleted orgs; the purge and both sweeps only log what they would delete until `PIXELSLASH_RETENTION_DELETE` is `true`. With it
  * on, an upload that reuses an image the orphan sweep is deleting keeps it (`src/db/orphans.ts`). All report their errors to Sentry when `SENTRY_DSN` is set (PS-227) and run unwrapped when it is not.
  */
 export default withOptionalSentry({
@@ -92,6 +90,12 @@ export default withOptionalSentry({
       dryRun: !retentionDelete(),
     });
     if (orphans.plan.orphans.length > 0) warn(orphanSummary(orphans.plan, orphans.result));
+    // Last, so a deleted org that keeps failing to purge cannot stop the sweeps above.
+    const purges = await purgeDeletedOrgs(db, store, {
+      limit: SWEEP_BATCH,
+      dryRun: !retentionDelete(),
+    });
+    for (const line of purgeSummary(purges, !retentionDelete())) warn(line);
   },
   async queue(batch: { messages: readonly ExplainDelivery[] }): Promise<void> {
     const store = blobStore();

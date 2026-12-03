@@ -14,6 +14,7 @@ import {
   setDiffLocation,
 } from "#/db/orgs";
 import { inviteMember, withdrawInvite } from "#/db/invites";
+import { deleteOrg } from "#/db/org-delete";
 import { listBuilds } from "#/db/build-list";
 import { NotReviewableError, buildView, decideAll, decideShot } from "#/db/review";
 import { type NextStep, nextAfterDecision } from "#/db/change-set";
@@ -86,6 +87,14 @@ export const newOrg = createServerFn({ method: "POST" })
     const user = await requireViewer();
     const org = await createOrg(database(), user.id, data.name);
     return { id: org.id };
+  });
+
+/** An owner deletes an org, confirming with its name; the hourly sweep purges what it held. */
+export const deleteOrgFn = createServerFn({ method: "POST" })
+  .validator((d: unknown) => ({ orgId: field(d, "orgId"), name: field(d, "name") }))
+  .handler(async ({ data }) => {
+    const user = await requireViewer();
+    await or404(deleteOrg(database(), user.id, data.orgId, data.name));
   });
 
 export const newProject = createServerFn({ method: "POST" })

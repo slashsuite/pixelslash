@@ -42,6 +42,8 @@ export const orgs = sqliteTable("orgs", {
   name: text("name").notNull(),
   createdAt: createdAt(),
   isSmoke: isSmoke(),
+  /** When an owner deleted the org: every gate reads it as gone, and the hourly sweep purges it. */
+  deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
 });
 
 /**
