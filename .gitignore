@@ -1,4 +1,5 @@
 node_modules/
+.nx/
 .pixelslash/
 .moon/cache/
 bench/imported/

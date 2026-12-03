@@ -243,7 +243,9 @@ when the PR title is not already in this form.
   changelog; `docs`, `test`, `chore`, `refactor`, `build`, `ci` and `style` do not. A `!` after the
   type (`feat(cli)!: …`), or a `BREAKING CHANGE:` footer, marks a break in the CLI contract
   (`docs/cli.md`: flags, stdout, exit codes) or in the upload API.
-- A release is `chore(release): @slashsuite/pixelslash <version>`.
+- A release is `chore(release): @slashsuite/pixelslash <version>`. `bun run release:prepare` makes its
+  change: the version bump, `bun.lock` and the `CHANGELOG.md` entry, from the Conventional Commits that
+  touch `packages/cli` since the last tag (`nx release`, no commit, tag or publish; `--dry-run` previews).
 - No commit, PR title or PR body carries a `Co-Authored-By` or any other AI attribution line.
 
 Older subjects on `main` carry a private ticket, as the scope (`feat(PS-289): …`, `feat(ob 1421): …`)

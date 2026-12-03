@@ -1,0 +1,36 @@
+{
+  "$schema": "./node_modules/nx/schemas/nx-schema.json",
+  "analytics": false,
+  "neverConnectToCloud": true,
+  "pluginsConfig": {
+    "@nx/js": {
+      "analyzeSourceFiles": false
+    }
+  },
+  "release": {
+    "projects": ["@slashsuite/pixelslash"],
+    "releaseTag": {
+      "pattern": "v{version}"
+    },
+    "version": {
+      "conventionalCommits": true,
+      "adjustSemverBumpsForZeroMajorVersion": true,
+      "updateDependents": "never",
+      "versionActions": "./scripts/release-version-actions.ts"
+    },
+    "changelog": {
+      "workspaceChangelog": false,
+      "projectChangelogs": {
+        "file": "{workspaceRoot}/CHANGELOG.md",
+        "createRelease": false,
+        "renderOptions": {
+          "authors": false
+        }
+      }
+    },
+    "git": {
+      "commit": false,
+      "tag": false
+    }
+  }
+}
