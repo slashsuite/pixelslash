@@ -7,3 +7,6 @@ IMAGE_SIGNING_SECRET=
 MODEL_KEY_SECRET=
 # Optional: where the database size alert posts (JSON, once a day past 70% of D1's 10 GB). Empty logs only.
 PIXELSLASH_ALERT_WEBHOOK_URL=
+# Optional: the plans an operator may give an org, as JSON from a plan's name to its limits
+# (apps/web/README.md, "Plans"). Empty is no plans, and every org is unlimited.
+PIXELSLASH_PLANS=

@@ -44,6 +44,11 @@ export const orgs = sqliteTable("orgs", {
   isSmoke: isSmoke(),
   /** When an owner deleted the org: every gate reads it as gone, and the hourly sweep purges it. */
   deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
+  /**
+   * The org's plan: a name in `PIXELSLASH_PLANS` (`#/lib/plans`), set by an operator. Null is no
+   * plan, which is no limits: every org before plans, and every org of a self-host.
+   */
+  plan: text("plan"),
 });
 
 /**

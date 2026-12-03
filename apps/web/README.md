@@ -150,6 +150,9 @@ migration the database reports against the ones the code carries, and row counts
 everyone else, signed out or not, and when the variable is unset; nothing links to it. The LAN stub build lists nobody (every visitor there signs in as `e2e-octocat`), so set `PIXELSLASH_ADMIN_LOGINS` in its `.dev.vars` to open the page. A figure that
 cannot be read (R2's total, failed summary calls) says "unavailable" and why instead of a 0.
 
+Below the health sections, the plans section lists each org with its plan and this month's usage, and sets
+or clears the plan (see "Plans" below). It is the one part of the page that writes.
+
 ## Rows written per build
 
 Cloudflare bills D1 by rows written, and each index entry a statement writes counts as a row. `src/db/rows-written.test.ts`
@@ -302,6 +305,28 @@ latest of the build's creation, its `processingStartedAt` and its newest shot's 
 numbers. Sending finalise again resumes a server-diff build, as for any `errored` build; a CI-diff project's gets the
 409 that build recovery gives, and a build that never finalised is completed only by sending it again. The hourly cron runs the sweep for
 every project; a self-host fires no cron, so there a project is swept only when it next creates a build.
+
+## Plans
+
+Optional, and off unless you set it. `PIXELSLASH_PLANS` is a secret (`wrangler secret put`, or `.dev.vars`)
+holding a JSON object from a plan's name to its limits, each a whole number of 0 or more, and each left out
+for no limit:
+
+```json
+{ "<plan name>": { "changedShotsPerMonth": 0, "shotsPerBuild": 0, "buildsPerDay": 0, "retentionDays": 0 } }
+```
+
+The names and numbers are yours; none is committed here. Unset is no plans. A value that is not JSON, or a
+plan with an unknown key or a limit that is not a whole number, is no plans too, logged once per isolate
+and never an error. An operator (`PIXELSLASH_ADMIN_LOGINS`) gives an org a plan, or clears it, on
+`/_admin`; a name not in `PIXELSLASH_PLANS` is refused with a 400. An org with no plan, or with a name the
+value no longer defines (shown as unknown), has no limits. Owners see nothing of this.
+
+Nothing enforces a limit yet. The section shows each org's usage in the current UTC calendar month: its
+delivered builds (not `uploading`), their shots (removed markers aside) and the shots whose own diff found
+a change (a shot carried from main is not counted again). Smoke orgs are left out. Usage is counted from
+the builds on read: no row is written per build for it, so the rows written per build are unchanged, and
+storage is not counted.
 
 ## Monitoring
 

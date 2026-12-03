@@ -55,6 +55,11 @@ function pointAtStub(config: { vars?: Record<string, unknown> }) {
       ...(limit === undefined ? {} : { DIFF_LIMIT_MPX: limit }),
       // The stub GitHub user (e2e/github-stub.ts) is the operator in the Playwright run; the rival and a visitor are not (PS-330).
       PIXELSLASH_ADMIN_LOGINS: "e2e-octocat",
+      // Made-up plans for the operator's plans section; a deployment's real ones are a secret.
+      PIXELSLASH_PLANS: JSON.stringify({
+        "fixture-small": { shotsPerBuild: 5 },
+        "fixture-large": {},
+      }),
       SENTRY_RELEASE: "e2e",
       // The run's own Sentry ingest stand-in (PS-227), so the e2e reports to a sink it can read.
       ...(sentryPort ? { SENTRY_DSN: `http://e2ekey@localhost:${sentryPort}/1` } : {}),
