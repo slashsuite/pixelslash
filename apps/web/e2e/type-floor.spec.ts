@@ -151,3 +151,38 @@ test("no text on the builds list, a build page or /orgs is drawn under 14px; bod
     expect(underFloor(await measureText(page))).toEqual([]);
   });
 });
+
+test("no text on the snapshot page is drawn under 14px; the review position is 16px", async ({
+  page,
+  provision,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { projectId, token } = await provision({ org: "Shot Type Co", project: "shot-type" });
+  await uploadBuild(token, { branch: "main", commitSha: SHA_MAIN }, SHOTS);
+  const buildId = await uploadBuild(
+    token,
+    {
+      branch: "feature/type",
+      commitSha: SHA_WORK,
+      mergeBaseSha: SHA_MAIN,
+      ancestorShas: [SHA_MAIN],
+    },
+    [{ name: "hero", png: CHANGED }, ...SHOTS.slice(1)],
+  );
+
+  await inOrder(["light", "dark"] as const, async (theme) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await test.step(`the snapshot page, ${theme}`, async () => {
+      await open(page, `/projects/${projectId}/builds/${buildId}`);
+      await page.getByRole("link", { name: "Review next" }).click();
+      await expect(page).toHaveURL(/\/snapshots\//);
+      await expectTheme(page, theme);
+      await expect(page.getByTestId("shot-meta").filter({ visible: true })).toBeVisible();
+      const all = await expectFloor(page, `the snapshot page (${theme})`);
+      expectMeasured(all, "the build position", (m) => m.testid === "position");
+      expectMeasured(all, "build-status", (m) => m.testid === "build-status");
+      expectBody(all, "the review position", (m) => m.testid === "review-position");
+    });
+    return true;
+  });
+});

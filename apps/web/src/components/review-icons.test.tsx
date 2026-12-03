@@ -11,7 +11,7 @@ import { GroupSection } from "./commit-review";
 import { WaitingStrip } from "./org-projects";
 import { ViewerControls } from "./snapshot-controls";
 import type { Composition } from "./composition";
-import { Actions } from "./snapshot-bar-actions";
+import { type BarActions, Decide, FlagButton, HelpButton } from "./snapshot-bar-actions";
 import { StatusBadge } from "./ui";
 
 /**
@@ -49,20 +49,21 @@ function bare(names: string[]): string[] {
 
 describe("icons on the review controls", () => {
   test("the snapshot bar's decisions, and flag", async () => {
+    const actions: BarActions = {
+      onPrevious: noop,
+      onNext: noop,
+      onAccept: noop,
+      onReject: noop,
+      onFlag: noop,
+      flagOpen: false,
+      onHelp: noop,
+    };
     await render(
-      <Actions
-        actions={{
-          onPrevious: noop,
-          onNext: noop,
-          onAccept: noop,
-          onReject: noop,
-          onFlag: noop,
-          flagOpen: false,
-          onHelp: noop,
-        }}
-        canDecide
-        why={undefined}
-      />,
+      <>
+        <Decide actions={actions} canDecide why={undefined} />
+        <FlagButton actions={actions} />
+        <HelpButton actions={actions} />
+      </>,
     );
     expect(bare(["^Flag detection$", "^Reject", "^Accept"])).toEqual([]);
     // The kit has no help or keyboard glyph, and a wrong one is worse than none.

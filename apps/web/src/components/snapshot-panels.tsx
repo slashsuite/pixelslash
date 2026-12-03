@@ -8,14 +8,12 @@ import {
   KeyValue,
   KeyValueList,
   MetaList,
-  Pill,
   Stack,
   SubsectionHeading,
   Text,
 } from "@slashsuite/ui-react";
 import { ReviewChip, StatusBadge } from "#/components/ui";
 import {
-  Actions,
   type BarActions,
   Decide,
   FlagButton,
@@ -63,21 +61,46 @@ function ShotTitle({ snapshot, label }: { snapshot: SnapshotView; label: ShotLab
  * exactly one of each), then the chips its name carries. "mode" keeps the scheme apart from a
  * Storybook theme chip.
  */
-function variantPills(snapshot: SnapshotView, label: ShotLabel): string[] {
+function variantWords(snapshot: SnapshotView, label: ShotLabel): string[] {
   return [`${titleWords(snapshot.theme)} mode`, snapshot.viewport, ...variantChips(label)];
 }
 
-/** The variant chips, the build's status, and this shot's decision: none of them truncate, so the title gives way. */
-function shotMeta(build: BuildView["build"], snapshot: SnapshotView, label: ShotLabel) {
-  return [
-    ...variantPills(snapshot, label).map((chip) => (
-      <Pill key={chip} data-testid="shot-chip">
-        {chip}
-      </Pill>
-    )),
-    <StatusBadge key="status" status={build.status} />,
-    <ReviewChip key="review-chip" state={snapshot.reviewState} by={snapshot.reviewedBy} />,
-  ];
+/** Where this shot sits: the build's status and this shot's decision, side by side. */
+function StatusPair({ build, snapshot }: Pick<ShotHeadingProps, "build" | "snapshot">) {
+  return (
+    <Cluster gap="xs">
+      <StatusBadge status={build.status} />
+      <ReviewChip state={snapshot.reviewState} by={snapshot.reviewedBy} />
+    </Cluster>
+  );
+}
+
+/**
+ * One quiet run of what describes the shot (mode, viewport, its variants, its place in the build
+ * and when it was reviewed), as the build page's cards show them, then Flag detection and the key list.
+ */
+function MetaRow({
+  snapshot,
+  label,
+  position,
+  total,
+  actions,
+}: Pick<ShotHeadingProps, "snapshot" | "label" | "position" | "total"> & { actions: BarActions }) {
+  return (
+    <Cluster gap="xs" align="center" justify="between">
+      <MetaList data-testid="shot-meta">
+        {variantWords(snapshot, label).map((word) => (
+          <span key={word}>{word}</span>
+        ))}
+        <span data-testid="position">{`shot ${position} of ${total}`}</span>
+        {snapshot.reviewedAt && <span>{formatDateTime(snapshot.reviewedAt)}</span>}
+      </MetaList>
+      <ButtonGroup>
+        <FlagButton actions={actions} />
+        <HelpButton actions={actions} />
+      </ButtonGroup>
+    </Cluster>
+  );
 }
 
 /** The CSS variable the sticky bar's height is published under, for what sticks below it. */
@@ -137,67 +160,27 @@ type ShotHeadingProps = {
 };
 
 /**
- * The title, then the chips and counters. In the bar from `sm`; on a phone the page shows it above
- * the viewer (`ShotHeading`), where it scrolls away, and the bar keeps only the review position.
- */
-function TitleRow({
-  build,
-  snapshot,
-  label,
-  position,
-  total,
-  review,
-  counter,
-}: ShotHeadingProps & { counter: boolean }) {
-  return (
-    <Cluster gap="xs" align="center">
-      {/* The title keeps at least 17rem, so beside it only what fits; the rest wraps under it. */}
-      <ClusterGrow minWidth="md">
-        <ShotTitle snapshot={snapshot} label={label} />
-      </ClusterGrow>
-      <MetaList separator="none" data-testid="shot-meta">
-        {shotMeta(build, snapshot, label)}
-        {counter && (
-          <Text as="span" data-testid="review-position" tone="muted" numeric>
-            {reviewText(review)}
-          </Text>
-        )}
-        <Text as="span" data-testid="position" tone="muted" numeric>
-          {`shot ${position} of ${total}`}
-        </Text>
-      </MetaList>
-      {/* The date is the first thing a narrow row gives up: below xl the title keeps the room. It
-          sits outside the MetaList, whose item would keep a gap (and could wrap onto a row of
-          its own) when the date is hidden. */}
-      {snapshot.reviewedAt && (
-        <div className="hidden xl:block">
-          <Text tone="muted">{formatDateTime(snapshot.reviewedAt)}</Text>
-        </div>
-      )}
-    </Cluster>
-  );
-}
-
-/**
- * On a phone, what the bar gives up: the title, the chips and counters, Flag detection and the key
- * list. It sits in the page above the viewer and scrolls away, so the bar stays one row.
+ * On a phone, what the bar gives up: the title, where the shot sits, what describes it, Flag
+ * detection and the key list. It sits in the page above the viewer and scrolls away, so the bar
+ * keeps only the review position, previous and next, and the decision.
  */
 export function ShotHeading({ actions, ...props }: ShotHeadingProps & { actions: BarActions }) {
   if (usePhone() === false) return null;
   return (
     <Stack gap="xs">
-      <TitleRow {...props} counter={false} />
-      <Cluster gap="xs">
-        <FlagButton actions={actions} />
-        <HelpButton actions={actions} />
-      </Cluster>
+      <ShotTitle snapshot={props.snapshot} label={props.label} />
+      <StatusPair build={props.build} snapshot={props.snapshot} />
+      <MetaRow {...props} actions={actions} />
     </Stack>
   );
 }
 
 /**
- * The bar that stays on screen: what this shot is, where it sits in the review, and the decision.
- * The review position counts the changed shots; the build position, the whole j/k walk.
+ * The bar that stays on screen, read in one order: what this shot is, where it sits in the review,
+ * then what to do. From sm it is the breadcrumbs; the title, the status pair, the review position,
+ * previous and next, Reject and Accept; then the quiet run of what describes the shot, with Flag
+ * detection and the key list at its end. The review position counts the changed shots; the build
+ * position ("shot N of M", in the quiet run), the whole j/k walk.
  *
  * On a phone it keeps only what a reviewer needs while comparing: the review position, previous
  * and next, Reject and Accept. The rest is `ShotHeading`'s, in the page, and the breadcrumbs sit
@@ -227,10 +210,23 @@ export function ViewerBar({
         <div className="hidden sm:block">
           <Stack gap="xs">
             {breadcrumbs}
-            <TitleRow {...props} counter />
-            <Cluster gap="xs" justify="end">
-              <Actions actions={actions} canDecide={canDecide} why={why} />
+            <Cluster gap="sm" align="center" justify="between">
+              {/* The title keeps at least 17rem and gives way first: a long one truncates, never the build status or the review state. */}
+              <ClusterGrow minWidth="md">
+                <ShotTitle snapshot={props.snapshot} label={props.label} />
+              </ClusterGrow>
+              <StatusPair build={props.build} snapshot={props.snapshot} />
+              <Cluster gap="sm" align="center">
+                <Text as="span" data-testid="review-position" tone="muted" numeric>
+                  {reviewText(props.review)}
+                </Text>
+                <ButtonGroup>
+                  <Walk onPrevious={actions.onPrevious} onNext={actions.onNext} />
+                  <Decide actions={actions} canDecide={canDecide} why={why} />
+                </ButtonGroup>
+              </Cluster>
             </Cluster>
+            <MetaRow {...props} actions={actions} />
           </Stack>
         </div>
       )}
