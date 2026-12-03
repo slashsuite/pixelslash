@@ -15,7 +15,7 @@ import {
   sweepStore,
 } from "#/server/env";
 import { movedTo } from "#/server/moved";
-import { withOptionalSentry } from "#/server/sentry";
+import { reportError, withOptionalSentry } from "#/server/sentry";
 import { sweepAbandoned } from "#/db/abandoned";
 import { sweepOrphans } from "#/db/orphans";
 import { purgeDeletedOrgs, purgeSummary } from "#/db/org-delete";
@@ -92,8 +92,11 @@ export default withOptionalSentry({
     if (orphans.plan.orphans.length > 0) warn(orphanSummary(orphans.plan, orphans.result));
     // Last, so a deleted org that keeps failing to purge cannot stop the sweeps above.
     // Never a dry run: the owner asked for the delete, and PIXELSLASH_RETENTION_DELETE guards only the age-based sweeps.
-    const purges = await purgeDeletedOrgs(db, store, { limit: SWEEP_BATCH });
+    // One org that fails is logged and reported, and does not stop the others.
+    const purges = await purgeDeletedOrgs(db, store);
     for (const line of purgeSummary(purges)) warn(line);
+    for (const { orgId, error } of purges)
+      if (error !== undefined) reportError(error, { sweep: "org-purge", orgId });
   },
   async queue(batch: { messages: readonly ExplainDelivery[] }): Promise<void> {
     const store = blobStore();
