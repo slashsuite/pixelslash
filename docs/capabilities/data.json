@@ -2,7 +2,7 @@
   "updated": "2026-11-06",
   "ours_commit": "f9c8cb8",
   "audited": "2026-11-06",
-  "method": "Our column is read from the code at {commit}: a yes means it exists in the code and is exercised by the gate where it has a test, not that a customer can reach it. The other five are their public docs, fetched {date}. A ? means the docs did not say, not that the tool lacks it.",
+  "method": "Our column is read from the code at {commit}: a yes means it exists in the code and is exercised by the gate where it has a test, not that a customer can reach it. The other four are their public docs, fetched {date}. A ? means the docs did not say, not that the tool lacks it.",
   "tools": [
     {
       "key": "ps",
@@ -27,11 +27,6 @@
       "key": "applitools",
       "name": "Applitools",
       "src": "https://applitools.com/docs"
-    },
-    {
-      "key": "lost",
-      "name": "Lost Pixel",
-      "src": "https://github.com/lost-pixel/lost-pixel"
     }
   ],
   "rows": [
@@ -48,8 +43,7 @@
         "argos": "p",
         "chromatic": "n",
         "percy": "y",
-        "applitools": "p",
-        "lost": "p"
+        "applitools": "p"
       },
       "plan": ""
     },
@@ -66,8 +60,7 @@
         "argos": "y",
         "chromatic": "y",
         "percy": "y",
-        "applitools": "y",
-        "lost": "y"
+        "applitools": "y"
       },
       "plan": ""
     },
@@ -84,8 +77,7 @@
         "argos": "y",
         "chromatic": "y",
         "percy": "y",
-        "applitools": "y",
-        "lost": "y"
+        "applitools": "y"
       },
       "plan": ""
     },
@@ -102,8 +94,7 @@
         "argos": "y",
         "chromatic": "y",
         "percy": "p",
-        "applitools": "p",
-        "lost": "?"
+        "applitools": "p"
       },
       "plan": ""
     },
@@ -120,8 +111,7 @@
         "argos": "y",
         "chromatic": "y",
         "percy": "y",
-        "applitools": "y",
-        "lost": "p"
+        "applitools": "y"
       },
       "plan": "",
       "gap": "a helper for teams whose own tests call us: the Playwright one runs on Node and is on npm; there is none for Cypress or Vitest"
@@ -139,8 +129,7 @@
         "argos": "y",
         "chromatic": "y",
         "percy": "y",
-        "applitools": "y",
-        "lost": "n"
+        "applitools": "y"
       },
       "plan": "",
       "gap": "more of the suite's own surface: the helper is chromium only (firefox and webkit throw), clock and timers are the suite's to pin, the upload needs Bun, and there is no fixture, matcher or locator shot"
@@ -158,8 +147,7 @@
         "argos": "y",
         "chromatic": "y",
         "percy": "y",
-        "applitools": "y",
-        "lost": "y"
+        "applitools": "y"
       },
       "plan": ""
     },
@@ -176,8 +164,7 @@
         "argos": "y",
         "chromatic": "y",
         "percy": "y",
-        "applitools": "y",
-        "lost": "y"
+        "applitools": "y"
       },
       "plan": ""
     },
@@ -194,8 +181,7 @@
         "argos": "y",
         "chromatic": "y",
         "percy": "p",
-        "applitools": "p",
-        "lost": "p"
+        "applitools": "p"
       },
       "plan": ""
     },
@@ -212,8 +198,7 @@
         "argos": "y",
         "chromatic": "y",
         "percy": "y",
-        "applitools": "y",
-        "lost": "p"
+        "applitools": "y"
       },
       "plan": ""
     },
@@ -230,8 +215,7 @@
         "argos": "?",
         "chromatic": "p",
         "percy": "p",
-        "applitools": "p",
-        "lost": "p"
+        "applitools": "p"
       },
       "plan": ""
     },
@@ -248,8 +232,7 @@
         "argos": "p",
         "chromatic": "p",
         "percy": "p",
-        "applitools": "p",
-        "lost": "p"
+        "applitools": "p"
       },
       "plan": ""
     },
@@ -266,8 +249,7 @@
         "argos": "y",
         "chromatic": "?",
         "percy": "p",
-        "applitools": "p",
-        "lost": "p"
+        "applitools": "p"
       },
       "plan": ""
     },
@@ -284,8 +266,7 @@
         "argos": "p",
         "chromatic": "y",
         "percy": "y",
-        "applitools": "y",
-        "lost": "p"
+        "applitools": "y"
       },
       "plan": ""
     },
@@ -302,8 +283,7 @@
         "argos": "y",
         "chromatic": "y",
         "percy": "p",
-        "applitools": "y",
-        "lost": "?"
+        "applitools": "y"
       },
       "plan": ""
     },
@@ -320,8 +300,7 @@
         "argos": "y",
         "chromatic": "y",
         "percy": "y",
-        "applitools": "y",
-        "lost": "p"
+        "applitools": "y"
       },
       "plan": ""
     },
@@ -338,8 +317,7 @@
         "argos": "?",
         "chromatic": "?",
         "percy": "p",
-        "applitools": "p",
-        "lost": "?"
+        "applitools": "p"
       },
       "plan": ""
     },
@@ -356,8 +334,7 @@
         "argos": "p",
         "chromatic": "p",
         "percy": "y",
-        "applitools": "p",
-        "lost": "?"
+        "applitools": "p"
       },
       "plan": ""
     },
@@ -374,8 +351,7 @@
         "argos": "n",
         "chromatic": "p",
         "percy": "?",
-        "applitools": "?",
-        "lost": "?"
+        "applitools": "?"
       },
       "plan": ""
     },
@@ -392,8 +368,7 @@
         "argos": "y",
         "chromatic": "p",
         "percy": "y",
-        "applitools": "y",
-        "lost": "p"
+        "applitools": "y"
       },
       "plan": ""
     },
@@ -410,8 +385,7 @@
         "argos": "y",
         "chromatic": "y",
         "percy": "y",
-        "applitools": "p",
-        "lost": "y"
+        "applitools": "p"
       },
       "plan": ""
     },
@@ -428,8 +402,7 @@
         "argos": "y",
         "chromatic": "y",
         "percy": "y",
-        "applitools": "y",
-        "lost": "?"
+        "applitools": "y"
       },
       "plan": ""
     },
@@ -446,8 +419,7 @@
         "argos": "y",
         "chromatic": "y",
         "percy": "y",
-        "applitools": "y",
-        "lost": "p"
+        "applitools": "y"
       },
       "plan": ""
     },
@@ -464,8 +436,7 @@
         "argos": "y",
         "chromatic": "y",
         "percy": "y",
-        "applitools": "p",
-        "lost": "y"
+        "applitools": "p"
       },
       "plan": ""
     },
@@ -482,8 +453,7 @@
         "argos": "y",
         "chromatic": "y",
         "percy": "y",
-        "applitools": "y",
-        "lost": "y"
+        "applitools": "y"
       },
       "plan": ""
     },
@@ -500,8 +470,7 @@
         "argos": "y",
         "chromatic": "y",
         "percy": "p",
-        "applitools": "p",
-        "lost": "?"
+        "applitools": "p"
       },
       "plan": ""
     },
@@ -518,8 +487,7 @@
         "argos": "y",
         "chromatic": "y",
         "percy": "y",
-        "applitools": "y",
-        "lost": "y"
+        "applitools": "y"
       },
       "plan": ""
     },
@@ -536,8 +504,7 @@
         "argos": "y",
         "chromatic": "y",
         "percy": "y",
-        "applitools": "y",
-        "lost": "y"
+        "applitools": "y"
       },
       "plan": "",
       "gap": "webhooks; the App is outbound only, so it posts the commit status and the PR comment but reacts to nothing on GitHub"
@@ -555,8 +522,7 @@
         "argos": "y",
         "chromatic": "y",
         "percy": "p",
-        "applitools": "y",
-        "lost": "y"
+        "applitools": "y"
       },
       "plan": ""
     },
@@ -573,8 +539,7 @@
         "argos": "y",
         "chromatic": "y",
         "percy": "y",
-        "applitools": "y",
-        "lost": "y"
+        "applitools": "y"
       },
       "plan": ""
     },
@@ -591,8 +556,7 @@
         "argos": "y",
         "chromatic": "p",
         "percy": "y",
-        "applitools": "p",
-        "lost": "p"
+        "applitools": "p"
       },
       "plan": ""
     },
@@ -609,8 +573,7 @@
         "argos": "n",
         "chromatic": "?",
         "percy": "?",
-        "applitools": "p",
-        "lost": "p"
+        "applitools": "p"
       },
       "plan": ""
     },
@@ -627,8 +590,7 @@
         "argos": "n",
         "chromatic": "n",
         "percy": "p",
-        "applitools": "n",
-        "lost": "y"
+        "applitools": "n"
       },
       "plan": ""
     },
@@ -645,8 +607,7 @@
         "argos": "p",
         "chromatic": "?",
         "percy": "p",
-        "applitools": "p",
-        "lost": "?"
+        "applitools": "p"
       },
       "plan": ""
     },
@@ -663,8 +624,7 @@
         "argos": "p",
         "chromatic": "y",
         "percy": "?",
-        "applitools": "y",
-        "lost": "?"
+        "applitools": "y"
       },
       "plan": ""
     },
@@ -681,8 +641,7 @@
         "argos": "y",
         "chromatic": "y",
         "percy": "p",
-        "applitools": "p",
-        "lost": "p"
+        "applitools": "p"
       },
       "plan": ""
     },
@@ -699,8 +658,7 @@
         "argos": "y",
         "chromatic": "y",
         "percy": "y",
-        "applitools": "p",
-        "lost": "?"
+        "applitools": "p"
       },
       "plan": "",
       "gap": "a retention period in force: the sweep exists but is off by default, so an install keeps every build and shot until someone turns it on"
@@ -718,8 +676,7 @@
         "argos": "y",
         "chromatic": "y",
         "percy": "y",
-        "applitools": "n",
-        "lost": "y"
+        "applitools": "n"
       },
       "plan": "",
       "gap": "a hosted free plan: the hosted app has no plans, free or paid"
@@ -727,21 +684,20 @@
     {
       "g": "platform",
       "k": "open_source",
-      "label": "Open source",
+      "label": "Source code public",
       "ps": {
-        "v": "n",
-        "note": "source available under the Elastic License 2.0, not an OSI open-source licence: all the code is in the public repo; offering it to others as a hosted service is not allowed; the name is not licensed",
+        "v": "y",
+        "note": "all the code is in the public repo under the Elastic License 2.0, which lets anyone read it, run it, self-host it and change it; offering it to others as a hosted service is not allowed, and the name is not licensed",
         "commit": "cad8b76"
       },
       "t": {
         "argos": "y",
         "chromatic": "p",
         "percy": "p",
-        "applitools": "?",
-        "lost": "y"
+        "applitools": "?"
       },
       "plan": "",
-      "gap": "an open-source licence: the Elastic License 2.0 is source available, not open source"
+      "gap": "a licence that allows offering it to others as a hosted service: the Elastic License 2.0 does not"
     }
   ],
   "notes": {
@@ -749,174 +705,135 @@
     "chromatic:url_pairs": "Snapshot types are stories, Vitest, Playwright and Cypress tests; no capture of a URL pair",
     "percy:url_pairs": "Snapshot URLs, sitemaps or lists; a staging-vs-production recipe exists; login steps via the execute option",
     "applitools:url_pairs": "Eyes checks run inside your test code after page.goto; Autonomous URL list tests take a list of URLs; no URL-pair mode documented",
-    "lost:url_pairs": "pageShots takes paths on a baseUrl and compares to stored baselines; no live pair mode",
     "argos:storybook": "Works with Playwright, Cypress, Vitest or any pipeline that produces screenshots; Storybook is one integration",
     "chromatic:storybook": "Playwright, Cypress and Vitest browser tests are snapshot sources, so you write no stories, though Chromatic builds a Storybook archive from them; there is no URL list or PNG directory input",
     "percy:storybook": "Storybook is optional: percy snapshot takes URLs, sitemaps and files; percy upload takes PNG dirs",
     "applitools:storybook": "The Playwright SDK runs without any Storybook; eyes-storybook and its addon are optional",
-    "lost:storybook": "Page shots and custom shots work with no Storybook",
     "argos:storybook_stories": "One snapshot per story from the Storybook Vitest addon or Test Runner",
     "percy:storybook_stories": "percy storybook takes a running URL or a static build and snapshots each story; index.json is not named",
     "applitools:storybook_stories": "eyes-storybook makes one checkpoint per story with no test code",
-    "lost:storybook_stories": "Storybook mode runs a built or served Storybook; index.json and version 7+ are not mentioned",
     "argos:storybook_globals": "Story modes set Storybook globals (theme, viewport, locale); one snapshot per mode",
     "percy:storybook_globals": "globals set in config or per story via additionalSnapshots; no cross-product of globals documented",
     "applitools:storybook_globals": "variations config reruns stories with extra query params; globals are named only as a way to drive stories, with permutations by --include filters or separate CI jobs",
-    "lost:storybook_globals": "No globals or theme option in the storybookShots config or modes page",
     "argos:component_sdk": "SDKs for Playwright, Cypress, Vitest, Puppeteer, WebdriverIO, Storybook, plus Node core and CLI",
     "percy:component_sdk": "SDKs for Cypress, Playwright, Selenium, Storybook and others run inside your own test run",
     "applitools:component_sdk": "Eyes Playwright SDK and Storybook SDK run inside your own test run",
-    "lost:component_sdk": "Custom shots read PNGs from a folder you fill with Cypress or Playwright; no SDK",
     "argos:playwright_sdk": "@argos-ci/playwright: argosScreenshot, reporter, stabilize options, mask/hide/remove",
     "percy:playwright_sdk": "@percy/playwright percySnapshot(page, name, options) with per-snapshot options such as widths and percyCSS",
     "applitools:playwright_sdk": "Playwright fixture with eyes.check and ignoreRegions, waitBeforeCapture, fully options",
-    "lost:playwright_sdk": "Playwright runs use plain page.screenshot into the custom shots folder; README says no external dependency is needed",
     "argos:browsers": "Browser comes from your own test runner; Storybook docs show chromium, firefox and webkit, one run and build per browser, not several in one build",
     "chromatic:browsers": "Chrome, Firefox, Safari and Edge; the free plan is Chrome only",
     "percy:browsers": "Chrome, Firefox, Edge and Safari, enabled per project",
     "applitools:browsers": "Ultrafast Grid renders on Chrome, Firefox, Safari, Edge, plus emulated and real devices",
-    "lost:browsers": "browser option takes chromium, firefox or webkit; one per config",
     "argos:viewports": "viewports option in the Playwright SDK; Storybook viewport global per story or mode",
     "percy:viewports": "widths array per project and per snapshot; defaults 375 and 1280; min-height 1024",
     "applitools:viewports": "browsersInfo sets several browser and viewport sizes in one run",
-    "lost:viewports": "breakpoints globally and per page; per-page viewport size too",
     "argos:variants": "Story modes combine theme/viewport/locale; Playwright has a viewports option and one project per color scheme with its own baseline; each browser is its own Storybook build",
     "percy:variants": "browser x width are variants; a theme variant needs a Storybook arg or global, or a separate snapshot",
     "applitools:variants": "Browser and viewport combos per run are documented; theme is left to Storybook globals or args, run as separate permutations and tagged with properties",
-    "lost:variants": "Breakpoints per shot; browser is one global setting; no theme variants documented",
     "argos:full_page": "fullPage defaults to true in argosScreenshot",
     "percy:full_page": "full page is captured, with a min-height setting",
     "applitools:full_page": "fully: true on eyes.check; the server trims a shot to 15,000 px high by default, so longer pages are sliced by hand or need a dedicated instance",
-    "lost:full_page": "Page shots called full-page screenshots; no fullPage option in the config reference",
     "argos:pinned_env": "No pinned capture image found; docs advise capturing in a single environment, usually CI",
     "chromatic:pinned_env": "Capture Cloud versions its browser stack and runs upgrade builds; no image digest or font hash is documented",
     "percy:pinned_env": "renders on Percy infrastructure on a fixed OS with scheduled browser updates; reports only browser name and version, no fuller environment fingerprint",
     "applitools:pinned_env": "Baselines keyed by OS, browser, viewport; UFG renders in Applitools cloud; no font or image digest",
-    "lost:pinned_env": "docker update runs in a container to avoid OS differences; no digest or font hash",
     "argos:stabilisation": "Disables animations, hides carets and scrollbars, waits for fonts and images; no Argos clock option, docs point to Playwright's Clock API to freeze time in your tests",
     "chromatic:stabilisation": "CSS animations and video paused, delay option; JS-driven animations are not stopped",
     "percy:stabilisation": "animations frozen and a readiness gate; clock freezing is left to your tests; caret is not documented",
     "applitools:stabilisation": "Caret ignore and hide, scrollbar hide, wait before capture, match retries; no animation or clock freeze",
-    "lost:stabilisation": "Vendor blog says animations are disabled by default; fixed delay and network waits, plus your own beforeScreenshot code; no caret or clock freezing documented",
     "argos:masks_redact": "hide, remove and mask with maskColor; data-visual-test attributes",
     "chromatic:masks_redact": "Searched snapshots, security and ignoring-elements pages; found no redaction before storage",
     "percy:masks_redact": "domTransformation edits the DOM before upload; it is not described as redaction and pages are uploaded",
     "applitools:masks_redact": "beforeCaptureScreenshot hook can hide elements before capture; ignore regions only skip comparison",
-    "lost:masks_redact": "Vendor blog says a masked element is hidden behind a solid-colour box, and the docs' sample shot shows it painted in the image; neither says the pixels go before storage",
     "argos:ignore_areas": "Elements hidden or masked at capture; review Ignore is per test+diff fingerprint, not a drawn region",
     "percy:ignore_areas": "Regions: drawn or selected in the review UI, or set in code; rule ignore all",
     "applitools:ignore_areas": "Ignore regions via SDK or Test Manager, as selector, locator or rect",
-    "lost:ignore_areas": "Mask by CSS selector, global or per page, is ignored in the diff but painted over as a solid box, so the area is not kept visible",
     "argos:perceptual": "odiff pixel diff with a color-distance threshold, two passes",
     "percy:perceptual": "sensitivity levels on color difference; the diff algorithm is not published",
     "applitools:perceptual": "Strict match level targets differences visible to the human eye, not raw pixel values",
-    "lost:perceptual": "Docs name pixelmatch or odiff engines and a pixel-count threshold; method not described",
     "argos:aa": "Anti-aliasing detection is always on",
     "percy:aa": "Strict mode shows antialiasing; the other levels do not",
     "applitools:aa": "Strict ignores platform-dependent pixel values; docs name anti-aliasing and font smoothing as pixel-diff noise",
-    "lost:aa": "Vendor blog lists antialiasing among the flakiness it leaves to its diffing engines, with no method given; the docs do not mention it",
     "argos:subpixel": "Diff docs name no sub-pixel shift handling; the text-rendering page says sub-pixel rendering differences count as real changes and advises disabling LCD text",
     "chromatic:subpixel": "Searched threshold and snapshots pages; no sub-pixel shift tolerance described",
     "percy:subpixel": "isolated 1px diffs within a 7px circle are ignored; Intelli Ignore's component shift handles minor page shifts within set limits; other sub-pixel shifts are fixed by the user",
     "applitools:subpixel": "ignoreDisplacements and floating regions tolerate shifts; no sub-pixel claim made",
-    "lost:subpixel": "Docs do not mention sub-pixel shift tolerance",
     "argos:noise": "Small diffs under 20 px or 0.02% are dropped; no faint/uneven classifier; AI judging rejected",
     "chromatic:noise": "Flake filter re-renders and ignores unstable tests; no region labels as noise",
     "percy:noise": "Intelli Ignore is on for projects created after April 8 2024 and covers images only; AI noise filtering in the Visual Review Agent is paid-plan only",
     "applitools:noise": "Visual AI match levels filter render differences; on the Ultrafast Grid, a diff traced to a browser version update is auto-accepted after a re-render on the prior version",
-    "lost:noise": "Only retries, thresholds and masks are documented; no noise classification found",
     "argos:size": "Differing sizes: images are aligned top-left on a larger canvas and the empty area shows as changed",
     "chromatic:size": "Size change still counts as a change; page-shift beta handles taller heads only",
     "percy:size": "no page found on how a size or height mismatch is measured or reported; searched FAQ and diff pages",
     "applitools:size": "Docs searched for how a size change between baseline and checkpoint is reported; not found",
-    "lost:size": "Docs do not say how a size change between baseline and current is handled",
     "argos:regions": "Review page flashes the changed regions and jumps from one to the next (H highlights them); region merging and a speck floor are not documented",
     "chromatic:regions": "Diff Inspector highlights changed areas; no region boxes or count documented",
     "percy:regions": "Diff highlighter shows where the changed areas are and Diff Navigator steps between them; merge distance and speck floor are not documented",
     "applitools:regions": "Differing areas are marked pink in the step editor; the MCP server lists changed areas, capped at 20",
-    "lost:regions": "Writes a difference image; no region boxes or merging documented",
     "argos:thresholds": "One threshold option (0 to 1, default 0.5), set per screenshot in the SDKs or per upload with the CLI; it scales every tolerance of both passes",
     "percy:thresholds": "project diff sensitivity, sensitivity adjustable on a snapshot, per-region sensitivity and diff ignore percentage in the UI",
     "applitools:thresholds": "Match level is set per checkpoint or region; docs reject numeric pixel thresholds",
-    "lost:thresholds": "One threshold in config and one per page; fraction of image or pixel count",
     "argos:merge_base": "Baseline is the merge-base commit, else its closest ancestor",
     "percy:merge_base": "merge-base build first, then latest default-branch build; ancestor depth not stated",
     "applitools:merge_base": "Uses the Git merge-base timestamp of child and parent branch to choose the parent baseline",
-    "lost:merge_base": "Docs do not describe merge-base or ancestor baseline selection",
     "argos:carry_forward": "Approvals carry over by fingerprint or identical file",
     "percy:carry_forward": "approval carries to identical snapshots on a branch; rebase or amend is not discussed",
     "applitools:carry_forward": "A baseline saved on a branch is used for later runs on that branch; merge copies baselines to the target",
-    "lost:carry_forward": "After approval, later commits with no front-end change stay green; branch scope and rebases are not described",
     "argos:auto_accept": "Auto-approved branches, the default baseline branch by default",
     "percy:auto_accept": "Auto-approved branches setting; master by default",
     "applitools:auto_accept": "saveNewTests, off by default in Playwright, saves new tests as baselines; Storybook config also lists saveDiffs; no rule auto-accepting the default branch documented",
-    "lost:auto_accept": "Platform only: baselines auto-approved when a PR merges into a branch set by regex",
     "argos:review_ui": "Split, single and overlay views, similar-change grouping, comments, per-reviewer reviews",
     "percy:review_ui": "approve build, group or snapshot, request changes, comments, approver shown",
     "applitools:review_ui": "Test Manager step and test editors accept or reject per step, with grouped accept in test maintenance",
-    "lost:review_ui": "Platform only; OSS has no review UI. Approve, reject, remove per image; no who/when or next-shot detail",
     "argos:keyboard": "Y/N accept/reject, up/down snapshots, J/K changes, H highlight, I ignore",
     "chromatic:keyboard": "Quickstart lists review shortcuts: a accepts, d denies, alt-arrows for next and previous",
     "percy:keyboard": "keys move between diffs and browsers or widths; no approve or reject keys documented",
     "applitools:keyboard": "Shortcuts for toggle (T), next and previous diff (. and ,) and RCA (I); no accept or reject keys",
-    "lost:keyboard": "No keyboard shortcuts found in the docs",
     "argos:checks": "Posts GitHub commit statuses (argos, argos/summary), not check runs: failing by default while a decision is awaited (pending is a project setting), failing after a rejection, and usable as a required check",
     "percy:checks": "commit status per build; green once approved; required-before-merge is optional",
     "applitools:checks": "GitHub status on the PR and commit; merge is blocked while checkpoints are unsaved, by default",
-    "lost:checks": "Platform only: GitHub status check is green once all images are approved, red on regression",
     "argos:github": "GitHub App, commit statuses, PR comments, merge queue; GitLab via statuses",
     "percy:github": "GitHub app plus GitHub Enterprise Server, GitLab, Bitbucket and Azure DevOps",
     "applitools:github": "GitHub App with webhooks; sets commit and PR statuses and batches by commit",
-    "lost:github": "Platform: GitHub App install and sign-in, GitHub Action, GitHub notifications",
     "argos:ci_tokens": "Project token ARGOS_TOKEN, personal access tokens, GitHub OIDC and tokenless auth",
     "percy:ci_tokens": "per-project tokens (write-only, read-only, full-access); no org-wide token documented",
     "applitools:ci_tokens": "API keys per team or user with Read, Execute and other permissions and an expiry date",
-    "lost:ci_tokens": "LOST_PIXEL_API_KEY per repo, passed as a CI secret",
     "argos:orgs": "Teams and accounts with member roles and invites",
     "percy:orgs": "organizations, teams, projects, builds, snapshots; roles; teams are Enterprise",
     "applitools:orgs": "Account with teams, users added by email, apps, tests and batches",
-    "lost:orgs": "Platform has organisations, repos as projects, and builds with images",
     "argos:upload": "argos upload CLI, Node SDK and a documented REST API (api.argos-ci.com/v2)",
     "chromatic:upload": "Public GraphQL API with OAuth 2.0 creates projects and reviews or quarantines tests; builds go in through the CLI and test packages",
     "percy:upload": "REST API v1 for projects, builds, snapshots; percy upload for image dirs",
     "applitools:upload": "REST API covers batches, results and SCM status; images go in through SDKs, no documented REST upload",
-    "lost:upload": "Action uploads to the platform with an API key; no REST API reference in the docs",
     "argos:self_host": "Code is MIT, but docs say self-hosting is not officially supported or documented",
     "chromatic:self_host": "Searched billing, security and faq pages; found only on-premises Git provider support",
     "percy:self_host": "only self-hosted source control is documented; no self-hosted Percy found",
     "applitools:self_host": "Dedicated cloud and on-premises named; no install guide, and pricing sells on-prem as an add-on",
-    "lost:self_host": "OSS engine runs in your CI with baselines in git; no self-hosted Platform or review UI documented",
     "argos:local_only": "Screenshots can stay on disk, but the comparison runs on Argos after an upload; the CLI has no local compare and the managed cloud is the supported way to run it",
     "chromatic:local_only": "Rendering happens in Capture Cloud; archives are uploaded to Chromatic",
     "percy:local_only": "percy exec --debug captures without a build or upload; diffing happens only on Percy servers",
     "applitools:local_only": "SDK sends each screenshot to the Eyes Server, where the comparison runs",
-    "lost:local_only": "OSS mode generateOnly and lost-pixel local run on your machine; usage telemetry can be turned off",
     "argos:ai_judge": "Diff is deterministic (odiff); your own AI agent can review a build against the PR's intent via Argos skills; no design-system judging documented",
     "chromatic:ai_judge": "Searched storybook-mcp, visual and accessibility pages; no AI judgement against a design system",
     "percy:ai_judge": "AI flags bugs, writes summaries, checks PR summary and custom rules; no design-system comparison documented",
     "applitools:ai_judge": "Figma Dev Comparison checks the build against a Figma design; no judge against a design system",
-    "lost:ai_judge": "No AI or design-system judgement in the docs index or README features",
     "argos:a11y": "ARIA snapshot comparison as text; no WCAG or contrast audit documented",
     "percy:a11y": "no accessibility checks found in the Percy docs I read",
     "applitools:a11y": "Contrast Advisor checks text and graphics contrast against WCAG levels",
-    "lost:a11y": "No accessibility checks found in the docs or README features",
     "argos:flake": "Flaky test detection, flakiness metric, auto-ignore of repeating changes",
     "percy:flake": "AI plugin labels a diff Likely flaky test; no repeat-capture flake detection documented",
     "applitools:flake": "matchTimeout retries the match until no diff or timeout; the MCP server reads a DOM node's diff history as evidence of recurring content; no flaky flag or list found",
-    "lost:flake": "README lists flaky test retries; docs flakiness page is only a blog link; no flake list or flag",
     "argos:retention": "Builds, screenshots and diffs never expire",
     "percy:retention": "free plan builds expire in 30 days; other plans keep 1 year; logs 30 days",
     "applitools:retention": "On-premise Data Cleanup, off by default, keeps data 52 weeks by default and then deletes it; no period is stated for the public cloud",
-    "lost:retention": "No retention or storage period stated in the docs",
     "argos:free_tier": "Hobby plan free with 5,000 screenshots a month; Pro from $100 a month",
     "percy:free_tier": "free plan: 5,000 screenshots a month, unlimited users and projects",
     "applitools:free_tier": "Pricing page lists paid plans (Starter $667/mo billed annually) and a free trial; no free or OSS plan",
-    "lost:free_tier": "OSS engine is free; README still offers the Platform free to non-commercial open source, under its sunset banner",
     "argos:open_source": "MIT repo argos-ci/argos covers backend, frontend and diff engine",
     "chromatic:open_source": "CLI repo is MIT licensed; it publishes to the Chromatic service, whose source is not in the repo",
     "percy:open_source": "CLI and SDKs are MIT on GitHub; the rendering and review service is not source-available",
     "applitools:open_source": "Docs do not state a licence; public GitHub repos hold examples, ImageTester and an MCP server",
-    "lost:open_source": "MIT engine; the repo is archived and the product is being sunset",
     "chromatic:full_page": "width-only viewports trimmed to content",
     "chromatic:retention": "12 months minimum",
     "chromatic:storybook_stories": "builds and uploads the Storybook, no extra config",
@@ -928,196 +845,157 @@
     "chromatic:url_pairs": "https://www.chromatic.com/docs/snapshots/",
     "percy:url_pairs": "https://www.browserstack.com/docs/percy/advanced-snapshots/two-urls",
     "applitools:url_pairs": "https://applitools.com/docs/autonomous/authoring-a-test/url-list-test",
-    "lost:url_pairs": "https://docs.lost-pixel.com/user-docs/setup/project-configuration/modes.md",
     "argos:storybook": "https://argos-ci.com/docs",
     "chromatic:storybook": "https://www.chromatic.com/docs/playwright/",
     "percy:storybook": "https://www.browserstack.com/docs/percy/get-started-without-code-or-automation-script/snapshots-via-cli",
     "applitools:storybook": "https://applitools.com/docs/eyes/sdks/storybook/introduction",
-    "lost:storybook": "https://docs.lost-pixel.com/user-docs/setup/project-configuration/modes.md",
     "argos:storybook_stories": "https://argos-ci.com/docs/reference/storybook",
     "chromatic:storybook_stories": "https://www.chromatic.com/docs/quickstart/",
     "percy:storybook_stories": "https://www.browserstack.com/docs/percy/storybook/getting-started/integrate-your-tests",
     "applitools:storybook_stories": "https://applitools.com/docs/eyes/sdks/storybook/introduction",
-    "lost:storybook_stories": "https://docs.lost-pixel.com/user-docs/setup/project-configuration/modes.md",
     "argos:storybook_globals": "https://argos-ci.com/docs/learn/how-to-guides/visual-coverage/storybook-story-modes",
     "chromatic:storybook_globals": "https://www.chromatic.com/docs/modes/",
     "percy:storybook_globals": "https://www.browserstack.com/docs/percy/references/storybook-advance-topics",
     "applitools:storybook_globals": "https://applitools.com/docs/eyes/sdks/storybook/advanced-usage",
-    "lost:storybook_globals": "https://docs.lost-pixel.com/user-docs/api-reference/lost-pixel.config.js-or-ts.md",
     "argos:component_sdk": "https://argos-ci.com/docs/reference/playwright",
     "chromatic:component_sdk": "https://www.chromatic.com/docs/vitest/",
     "percy:component_sdk": "https://www.browserstack.com/docs/percy/overview/supported-sdks",
     "applitools:component_sdk": "https://applitools.com/docs/eyes/playwright/introduction",
-    "lost:component_sdk": "https://docs.lost-pixel.com/user-docs/setup/project-configuration/modes.md",
     "argos:playwright_sdk": "https://argos-ci.com/docs/reference/playwright",
     "chromatic:playwright_sdk": "https://www.chromatic.com/docs/playwright/",
     "percy:playwright_sdk": "https://www.browserstack.com/docs/percy/playwright/getting-started/nodejs/integrate-your-tests",
     "applitools:playwright_sdk": "https://applitools.com/docs/eyes/playwright/api/eyes-check",
-    "lost:playwright_sdk": "https://github.com/lost-pixel/lost-pixel",
     "argos:browsers": "https://argos-ci.com/docs/reference/storybook",
     "chromatic:browsers": "https://www.chromatic.com/docs/browsers/",
     "percy:browsers": "https://www.browserstack.com/docs/percy/project-settings/cross-browser",
     "applitools:browsers": "https://applitools.com/docs/eyes/concepts/test-execution/ultrafast-grid-devices-browsers",
-    "lost:browsers": "https://docs.lost-pixel.com/user-docs/api-reference/lost-pixel.config.js-or-ts.md",
     "argos:viewports": "https://argos-ci.com/docs/learn/how-to-guides/visual-coverage/responsive-viewports",
     "chromatic:viewports": "https://www.chromatic.com/docs/modes/viewports/",
     "percy:viewports": "https://www.browserstack.com/docs/percy/references/config-options",
     "applitools:viewports": "https://applitools.com/docs/eyes/playwright/advanced-usage",
-    "lost:viewports": "https://docs.lost-pixel.com/user-docs/recipes/general-recipes/viewport-tests.md",
     "argos:variants": "https://argos-ci.com/docs/reference/playwright#capture-light-and-dark-mode",
     "chromatic:variants": "https://www.chromatic.com/docs/modes/",
     "percy:variants": "https://www.browserstack.com/docs/percy/references/config-options",
     "applitools:variants": "https://applitools.com/docs/eyes/sdks/storybook/advanced-usage",
-    "lost:variants": "https://docs.lost-pixel.com/user-docs/api-reference/lost-pixel.config.js-or-ts.md",
     "argos:full_page": "https://argos-ci.com/docs/reference/playwright",
     "chromatic:full_page": "https://www.chromatic.com/docs/modes/viewports/",
     "percy:full_page": "https://www.browserstack.com/docs/percy/advanced-snapshots/full-page-screenshot",
     "applitools:full_page": "https://applitools.com/docs/eyes/concepts/best-practices/pages-&-regions/capturing-long-pages",
-    "lost:full_page": "https://docs.lost-pixel.com/user-docs/setup/project-configuration/modes.md",
     "argos:pinned_env": "https://argos-ci.com/docs/learn/reliability-and-flakiness/flaky-tests/stabilize-text-rendering",
     "chromatic:pinned_env": "https://www.chromatic.com/docs/infrastructure-upgrades/",
     "percy:pinned_env": "https://www.browserstack.com/docs/percy/project-settings/cross-browser",
     "applitools:pinned_env": "https://applitools.com/docs/eyes/concepts/test-execution/cross-environment-testing",
-    "lost:pinned_env": "https://docs.lost-pixel.com/user-docs/guides/testing-and-updating-baseline-locally.md",
     "argos:stabilisation": "https://argos-ci.com/docs/learn/reliability-and-flakiness/flaky-tests/stabilize-date-and-time",
     "chromatic:stabilisation": "https://www.chromatic.com/docs/snapshots/",
     "percy:stabilisation": "https://www.browserstack.com/docs/percy/stabilize-screenshots/animations",
     "applitools:stabilisation": "https://applitools.com/docs/eyes/playwright/api/advanced-configuration",
-    "lost:stabilisation": "https://web.archive.org/web/20231128131205/https://lost-pixel.com/blog/post/handling-flaky-visual-regression-tests-with-lost-pixel-platform",
     "argos:masks_redact": "https://argos-ci.com/docs/reference/playwright",
     "chromatic:masks_redact": "https://www.chromatic.com/docs/security/",
     "percy:masks_redact": "https://www.browserstack.com/docs/percy/advanced-snapshots/serialized-dom",
     "applitools:masks_redact": "https://applitools.com/docs/eyes/playwright/api/eyes-check",
-    "lost:masks_redact": "https://web.archive.org/web/20231128131205/https://lost-pixel.com/blog/post/handling-flaky-visual-regression-tests-with-lost-pixel-platform",
     "argos:ignore_areas": "https://argos-ci.com/docs/learn/reliability-and-flakiness/ignored-changes",
     "chromatic:ignore_areas": "https://www.chromatic.com/docs/ignoring-elements/",
     "percy:ignore_areas": "https://www.browserstack.com/docs/percy/set-regions/define-regions",
     "applitools:ignore_areas": "https://applitools.com/docs/eyes/concepts/best-practices/match-levels",
-    "lost:ignore_areas": "https://web.archive.org/web/20231128131205/https://lost-pixel.com/blog/post/handling-flaky-visual-regression-tests-with-lost-pixel-platform",
     "argos:perceptual": "https://argos-ci.com/docs/learn/platform-fundamentals/how-argos-detects-visual-differences",
     "chromatic:perceptual": "https://www.chromatic.com/docs/threshold/",
     "percy:perceptual": "https://www.browserstack.com/docs/percy/project-settings/diff-sensitivity",
     "applitools:perceptual": "https://applitools.com/docs/eyes/concepts/best-practices/match-levels",
-    "lost:perceptual": "https://docs.lost-pixel.com/user-docs/api-reference/lost-pixel.config.js-or-ts.md",
     "argos:aa": "https://argos-ci.com/docs/learn/platform-fundamentals/how-argos-detects-visual-differences",
     "chromatic:aa": "https://www.chromatic.com/docs/threshold/",
     "percy:aa": "https://www.browserstack.com/docs/percy/project-settings/diff-sensitivity",
     "applitools:aa": "https://applitools.com/docs/eyes/playwright/core-concepts",
-    "lost:aa": "https://web.archive.org/web/20231128131205/https://lost-pixel.com/blog/post/handling-flaky-visual-regression-tests-with-lost-pixel-platform",
     "argos:subpixel": "https://argos-ci.com/docs/learn/reliability-and-flakiness/flaky-tests/stabilize-text-rendering",
     "chromatic:subpixel": "https://www.chromatic.com/docs/threshold/",
     "percy:subpixel": "https://www.browserstack.com/docs/percy/stabilize-screenshots/1px-diffs",
     "applitools:subpixel": "https://applitools.com/docs/eyes/playwright/api/eyes-check",
-    "lost:subpixel": "https://docs.lost-pixel.com/user-docs/recipes/general-recipes/thresholds.md",
     "argos:noise": "https://argos-ci.com/docs/learn/platform-fundamentals/how-argos-detects-visual-differences",
     "chromatic:noise": "https://www.chromatic.com/docs/flake-filter/",
     "percy:noise": "https://www.browserstack.com/docs/percy/ai-agents/visual-review-agent/overview",
     "applitools:noise": "https://applitools.com/docs/eyes/concepts/test-execution/ultrafast-grid",
-    "lost:noise": "https://docs.lost-pixel.com/user-docs/recipes/general-recipes/flakiness.md",
     "argos:size": "https://argos-ci.com/docs/learn/platform-fundamentals/how-argos-detects-visual-differences",
     "chromatic:size": "https://www.chromatic.com/docs/page-shift-detection/",
     "percy:size": "https://www.browserstack.com/docs/percy/troubleshoot/percy-common-faqs",
     "applitools:size": "https://applitools.com/docs/eyes/concepts/reviewing-tests/test-&-step-editor",
-    "lost:size": "https://docs.lost-pixel.com/user-docs/api-reference/lost-pixel.config.js-or-ts.md",
     "argos:regions": "https://argos-ci.com/docs/learn/review-workflow/review-a-build",
     "chromatic:regions": "https://www.chromatic.com/docs/diff-inspector/",
     "percy:regions": "https://www.browserstack.com/docs/percy/visual-testing-workflows/view-percy-build-results/diff-highlighter",
     "applitools:regions": "https://applitools.com/docs/eyes/concepts/reviewing-tests/test-&-step-editor",
-    "lost:regions": "https://docs.lost-pixel.com/user-docs/api-reference/lost-pixel.config.js-or-ts.md",
     "argos:thresholds": "https://argos-ci.com/docs/learn/platform-fundamentals/how-argos-detects-visual-differences",
     "chromatic:thresholds": "https://www.chromatic.com/docs/threshold/",
     "percy:thresholds": "https://www.browserstack.com/docs/percy/set-regions/define-regions",
     "applitools:thresholds": "https://applitools.com/docs/eyes/concepts/best-practices/match-levels",
-    "lost:thresholds": "https://docs.lost-pixel.com/user-docs/api-reference/pagescreenshotparameter.md",
     "argos:merge_base": "https://argos-ci.com/docs/learn/platform-fundamentals/baseline-build",
     "chromatic:merge_base": "https://www.chromatic.com/docs/branching-and-baselines/",
     "percy:merge_base": "https://www.browserstack.com/docs/percy/visual-testing-workflows/baseline-management/git",
     "applitools:merge_base": "https://applitools.com/docs/eyes/concepts/best-practices/branching",
-    "lost:merge_base": "https://docs.lost-pixel.com/user-docs/recipes/lost-pixel-platform/working-with-baseline-images.md",
     "argos:carry_forward": "https://argos-ci.com/docs/learn/review-workflow/review-a-build",
     "chromatic:carry_forward": "https://www.chromatic.com/docs/branching-and-baselines/",
     "percy:carry_forward": "https://www.browserstack.com/docs/percy/visual-testing-workflows/view-percy-build-results/approval",
     "applitools:carry_forward": "https://applitools.com/docs/eyes/concepts/best-practices/branching",
-    "lost:carry_forward": "https://docs.lost-pixel.com/user-docs/recipes/lost-pixel-platform/working-with-baseline-images.md",
     "argos:auto_accept": "https://argos-ci.com/docs/learn/platform-fundamentals/baseline-build",
     "chromatic:auto_accept": "https://www.chromatic.com/docs/branching-and-baselines/",
     "percy:auto_accept": "https://www.browserstack.com/docs/percy/visual-testing-workflows/baseline-management/git",
     "applitools:auto_accept": "https://applitools.com/docs/eyes/playwright/api/advanced-configuration",
-    "lost:auto_accept": "https://docs.lost-pixel.com/user-docs/recipes/lost-pixel-platform/automatic-baseline-updates-on-selected-branches.md",
     "argos:review_ui": "https://argos-ci.com/docs/learn/review-workflow/review-a-build",
     "chromatic:review_ui": "https://www.chromatic.com/docs/quickstart/",
     "percy:review_ui": "https://www.browserstack.com/docs/percy/visual-testing-workflows/view-percy-build-results/approval",
     "applitools:review_ui": "https://applitools.com/docs/eyes/concepts/reviewing-tests/test-&-step-editor",
-    "lost:review_ui": "https://docs.lost-pixel.com/user-docs/recipes/lost-pixel-platform/working-with-baseline-images.md",
     "argos:keyboard": "https://argos-ci.com/docs/learn/review-workflow/review-a-build",
     "chromatic:keyboard": "https://www.chromatic.com/docs/quickstart/",
     "percy:keyboard": "https://www.browserstack.com/docs/percy/visual-testing-workflows/view-percy-build-results/diff-highlighter",
     "applitools:keyboard": "https://applitools.com/docs/eyes/concepts/reviewing-tests/test-&-step-editor",
-    "lost:keyboard": "https://docs.lost-pixel.com/user-docs/recipes/lost-pixel-platform/working-with-baseline-images.md",
     "argos:checks": "https://argos-ci.com/docs/learn/review-workflow/summary-checks",
     "chromatic:checks": "https://www.chromatic.com/docs/mandatory-pr-checks/",
     "percy:checks": "https://www.browserstack.com/docs/percy/integrations/source-control/overview",
     "applitools:checks": "https://applitools.com/docs/eyes/integrations/source-control/github",
-    "lost:checks": "https://docs.lost-pixel.com/user-docs/recipes/lost-pixel-platform/working-with-baseline-images.md",
     "argos:github": "https://argos-ci.com/docs/learn/integrations/github-integration",
     "chromatic:github": "https://www.chromatic.com/docs/pr-comments/",
     "percy:github": "https://www.browserstack.com/docs/percy/integrations/source-control/github",
     "applitools:github": "https://applitools.com/docs/eyes/integrations/source-control/github",
-    "lost:github": "https://docs.lost-pixel.com/user-docs/setup/lost-pixel-platform.md",
     "argos:ci_tokens": "https://argos-ci.com/docs/reference/argos-command-line-interface-cli#authentication",
     "chromatic:ci_tokens": "https://www.chromatic.com/docs/cli/",
     "percy:ci_tokens": "https://www.browserstack.com/docs/percy/api-reference/authentication",
     "applitools:ci_tokens": "https://applitools.com/docs/eyes/concepts/applitools-test-manager/admin/api-keys-view",
-    "lost:ci_tokens": "https://docs.lost-pixel.com/user-docs/setup/lost-pixel-platform.md",
     "argos:orgs": "https://argos-ci.com/docs/reference/argos-command-line-interface-cli",
     "chromatic:orgs": "https://www.chromatic.com/docs/billing/",
     "percy:orgs": "https://www.browserstack.com/docs/percy/advanced/enterprise",
     "applitools:orgs": "https://applitools.com/docs/eyes/concepts/applitools-test-manager/admin/teams-view",
-    "lost:orgs": "https://docs.lost-pixel.com/user-docs/setup/lost-pixel-platform.md",
     "argos:upload": "https://argos-ci.com/docs/api-reference",
     "chromatic:upload": "https://www.chromatic.com/docs/api/",
     "percy:upload": "https://www.browserstack.com/docs/percy/api-reference/percy-apis",
     "applitools:upload": "https://applitools.com/docs/eyes/reference/server-api/",
-    "lost:upload": "https://docs.lost-pixel.com/user-docs/api-reference/lost-pixel.config.js-or-ts.md",
     "argos:self_host": "https://argos-ci.com/docs",
     "chromatic:self_host": "https://www.chromatic.com/docs/security/",
     "percy:self_host": "https://www.browserstack.com/docs/percy/integrations/source-control/github-enterprise",
     "applitools:self_host": "https://applitools.com/docs/eyes/getting-started/system-overview",
-    "lost:self_host": "https://docs.lost-pixel.com/user-docs/readme-1.md",
     "argos:local_only": "https://argos-ci.com/docs",
     "chromatic:local_only": "https://www.chromatic.com/docs/visual/",
     "percy:local_only": "https://www.browserstack.com/docs/percy/integrate/percy-sdk-workflow",
     "applitools:local_only": "https://applitools.com/docs/eyes/getting-started/system-overview",
-    "lost:local_only": "https://docs.lost-pixel.com/user-docs/recipes/lost-pixel-platform/local-debugging.md",
     "argos:ai_judge": "https://argos-ci.com/docs/learn/review-workflow/review-builds-with-ai-agents",
     "chromatic:ai_judge": "https://www.chromatic.com/docs/storybook-mcp/",
     "percy:ai_judge": "https://www.browserstack.com/docs/percy/ai-agents/visual-review-agent/overview",
     "applitools:ai_judge": "https://applitools.com/docs/eyes/integrations/design-validation/figma-dev-compare",
-    "lost:ai_judge": "https://github.com/lost-pixel/lost-pixel",
     "argos:a11y": "https://argos-ci.com/docs/reference/playwright",
     "chromatic:a11y": "https://www.chromatic.com/docs/accessibility/",
     "percy:a11y": "https://www.browserstack.com/docs/percy/overview/visual-testing-basics",
     "applitools:a11y": "https://applitools.com/docs/eyes/concepts/test-execution/accessibility-testing",
-    "lost:a11y": "https://github.com/lost-pixel/lost-pixel",
     "argos:flake": "https://argos-ci.com/docs/learn/reliability-and-flakiness/flaky-test-detection",
     "chromatic:flake": "https://www.chromatic.com/docs/flake-filter/",
     "percy:flake": "https://www.browserstack.com/docs/percy/ai-agents/visual-testing-plugin",
     "applitools:flake": "https://applitools.com/docs/eyes/integrations/mcp-servers/applitools-mcp",
-    "lost:flake": "https://github.com/lost-pixel/lost-pixel",
     "argos:retention": "https://argos-ci.com/docs/learn/account-and-access/security-and-compliance",
     "chromatic:retention": "https://www.chromatic.com/docs/faq/do-builds-expire/",
     "percy:retention": "https://www.browserstack.com/docs/percy/overview/visual-testing-basics",
     "applitools:retention": "https://applitools.com/docs/eyes/getting-started/on-premise-data-cleanup",
-    "lost:retention": "https://docs.lost-pixel.com/user-docs/setup/lost-pixel-platform.md",
     "argos:free_tier": "https://argos-ci.com/docs/learn/billing-and-subscription/pricing-plans",
     "chromatic:free_tier": "https://www.chromatic.com/docs/faq/free-plan-snapshot-limit/",
     "percy:free_tier": "https://www.browserstack.com/docs/percy/overview/plans-and-billing",
     "applitools:free_tier": "https://applitools.com/platform-pricing/",
-    "lost:free_tier": "https://github.com/lost-pixel/lost-pixel",
     "argos:open_source": "https://argos-ci.com/docs",
     "chromatic:open_source": "https://github.com/chromaui/chromatic-cli",
     "percy:open_source": "https://github.com/percy/cli",
-    "applitools:open_source": "https://github.com/applitools",
-    "lost:open_source": "https://github.com/lost-pixel/lost-pixel"
+    "applitools:open_source": "https://github.com/applitools"
   }
 }

@@ -283,7 +283,7 @@ sites can parse it. A fact that stops being true is removed or moved to Planned;
 ## Capability matrix: `docs/capabilities/`
 
 `docs/capabilities/matrix.html` is the standing answer to "what does this do, against the field":
-a capability table with our column and five public tools. `data.json` is the source; `build.py`
+a capability table with our column and four public tools. `data.json` is the source; `build.py`
 renders the page (no dependencies, `python3 docs/capabilities/build.py`); the HTML is committed so
 it opens as `file://` without a build step.
 
