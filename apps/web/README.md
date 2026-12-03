@@ -236,6 +236,11 @@ it is refused.
   with a window set, and both sweeps only log `retention dry run: would delete ...` and `orphaned images dry
   run: would delete ...` until `PIXELSLASH_RETENTION_DELETE=true` is also set. Each sweep takes the oldest 100
   builds and the first 1000 orphaned images, so a backlog clears over several runs.
+- **A deleted org is purged whatever `PIXELSLASH_RETENTION_DELETE` says.** That flag guards only the two
+  age-based sweeps above. An org its owner deleted is purged by the same hourly cron, always for real: its
+  builds and their blobs 100 at a time, then everything left under `orgs/<id>/`, then the org's row, which
+  takes every other row of the org with it (`src/db/org-delete.ts`). Each sweep logs `deleted org <id>:
+  deleted N builds, M blobs`, and `; org purged` on the sweep that removes the row.
 - **From the command line, for a self-host**, which fires no cron (reads the Miniflare state on disk, a dry run unless
   `--apply`):
 

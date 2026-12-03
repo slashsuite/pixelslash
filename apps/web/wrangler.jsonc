@@ -88,8 +88,9 @@
     // The default branch's own window, off while empty: a whole number of days after which a default-branch
     // build expires. A build that holds a current baseline, and each project's newest one, are never swept.
     "PIXELSLASH_RETENTION_MAIN_DAYS": "",
-    // `true` lets the scheduled sweep delete: expired builds and images no shot names any more. Anything
-    // else only logs what it would delete (a dry run). Turn it on after reading `bun deploy/retention.ts`'s listing.
+    // `true` lets the scheduled age-based sweeps delete: expired builds and images no shot names any more.
+    // Anything else only logs what they would delete (a dry run). Turn it on after reading `bun deploy/retention.ts`'s
+    // listing. It does not touch the purge of an org its owner deleted, which always deletes.
     "PIXELSLASH_RETENTION_DELETE": "",
     // Comma-separated GitHub logins allowed into the operator health page, `/_admin` (PS-330). Empty: the page
     // is a 404 for everyone. It is read-only and shows no per-customer figure.
@@ -99,7 +100,8 @@
     "PIXELSLASH_ALLOWED_GITHUB_LOGINS": "",
   },
   // The hourly sweep: abandoned builds, retention (a no-op while both windows are empty), the orphaned
-  // images (listed only, unless PIXELSLASH_RETENTION_DELETE) and the database size alert. The alert's
+  // images (listed only, unless PIXELSLASH_RETENTION_DELETE), the database size alert and the purge of
+  // orgs their owners deleted (always on: it does not read PIXELSLASH_RETENTION_DELETE). The alert's
   // webhook, PIXELSLASH_ALERT_WEBHOOK_URL, is a secret (`wrangler secret put`); unset, it only logs.
   // PIXELSLASH_PLANS (README, "Plans") is a secret too, never a var here: unset is no plans.
   "triggers": { "crons": ["17 * * * *"] },

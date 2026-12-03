@@ -116,6 +116,22 @@ export function orgSweepBlobs(store: SweepBlobStore, orgId: string): SweepBlobSt
   };
 }
 
+/**
+ * Every blob `orgId` has, the whole `orgs/<orgId>/` prefix, for the purge of a deleted org. Keys are
+ * the store's own; a delete of one outside the prefix is refused.
+ */
+export function wholeOrgBlobs(store: SweepBlobStore, orgId: string) {
+  const dir = scopedKey(orgId, "x").slice(0, -2);
+  return {
+    list: () => store.list(dir),
+    deleteMany: async (keys: string[]) => {
+      const outside = keys.find((key) => !key.startsWith(`${dir}/`));
+      if (outside !== undefined) throw new Error(`not a blob of org ${orgId}: ${outside}`);
+      await store.deleteMany(keys);
+    },
+  };
+}
+
 /** Every key lands under `orgs/<orgId>/`; a key that could climb out of it is refused. */
 export function orgBlobs(store: BlobStore, orgId: string): BlobStore {
   const scoped = (key: string) => scopedKey(orgId, key);

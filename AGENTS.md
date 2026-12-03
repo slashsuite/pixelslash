@@ -405,3 +405,9 @@ place. A restore goes into a new database (`apps/web/README.md`, "Backups and re
    that breaks a client is marked with `!` on its commit subject. Every
    endpoint is in `ENDPOINTS` (`apps/web/src/api/handler.ts`) and in the "API"
    table of `docs/cli.md`; a test fails when the two differ.
+8. **Every piece of customer data is deletable per org by design.** A new
+   table hangs off `orgs` by an ON DELETE CASCADE chain or joins the guard's
+   allowlist with a reason. A new blob lives under `orgs/<id>/`. The guard test
+   (`apps/web/src/db/org-data-guard.test.ts`) enforces both. An owner's delete
+   is purged in full within the hour, whatever `PIXELSLASH_RETENTION_DELETE`
+   says: that flag guards age-based retention only.
