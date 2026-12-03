@@ -305,6 +305,21 @@ It only changes `builds.status`; it adds and deletes nothing. A `processing` or 
 left alone, and each write is fenced on the status it read, so a decision made meanwhile wins. A
 second run lists nothing. `--persist-to` is as for `retention.ts`.
 
+For the hosted app, `--remote` runs the same rule against the D1 that `env.production` in `wrangler.jsonc`
+names, through wrangler's remote bindings, instead of a state directory (the two flags do not mix).
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` must be in the environment: export them from your
+secret store, as for a deploy. It is a dry run unless `--apply` is passed, and `--apply` there also
+needs `--confirm pixelslash`, the production `database_name`:
+
+```bash
+bun deploy/recompute-verdicts.ts --remote                                   # list; writes nothing
+bun deploy/recompute-verdicts.ts --remote --apply --confirm pixelslash     # write them
+```
+
+The first line of the output names the database it ran against (`database: pixelslash (remote)`, or the
+state directory and `(local)`). A dry run writes no rows. `--apply` writes 1 row per listed build (one
+`builds.status` update, which touches no index); it reads the finished builds once and each one's shots.
+
 ### Abandoned builds (PS-324)
 
 Always on, with no setting. A build still `uploading` or `processing` whose last activity is older than
