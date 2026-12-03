@@ -3,7 +3,7 @@ import { and, count, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "#/db/db";
 import { type BuildCounts, countBuilds, emptyCounts } from "#/db/build-counts";
 import { builds, projects } from "#/db/schema";
-import { warn } from "#/lib/log";
+import { info, warn } from "#/lib/log";
 import { reportError } from "#/server/sentry";
 import { GithubError, type GithubApp, type RepoName, isRepoName } from "./app";
 import { type SyncedBuild, detailsUrlOf, titleOf } from "./build-text";
@@ -136,8 +136,19 @@ async function loadBuild(db: Db, buildId: string): Promise<BuildRow | null> {
     })
     .from(projects)
     .where(eq(projects.id, topProjectId));
-  // A repo stored before it was checked is skipped, not sent to GitHub.
-  if (!top?.repo || !isRepoName(top.repo)) return null;
+  // No repo is a project that never linked one, which is allowed; a repo stored before it was
+  // checked is skipped, not sent to GitHub. Either way an operator can see why the commit got no
+  // status, without an error report: neither is a fault.
+  if (!top?.repo) {
+    info(`github status skipped for build ${buildId}: project ${topProjectId} has no repo`);
+    return null;
+  }
+  if (!isRepoName(top.repo)) {
+    info(
+      `github status skipped for build ${buildId}: project ${topProjectId}'s repo is not an owner/name`,
+    );
+    return null;
+  }
   // GitHub's owner and repo names ignore case, so `Acme/Web` and `acme/web` are one repo. Only the
   // org's own top-level projects count: another org linking the same repo must not rename this one's.
   const [linked] = await db
@@ -204,8 +215,9 @@ async function retireCheckRun(deps: CheckRunDeps, app: GithubApp, row: BuildRow)
 
 /**
  * Bring each build's commit status and its PR's comment up to the current state. Does nothing when
- * neither the App nor the token is configured or the build's project has no repo, and never
- * throws: the calls are separate, so one failing leaves the others.
+ * neither the App nor the token is configured. A build whose project has no repo, or one that is not
+ * an owner/name, is skipped with an info line naming the build and the project, and no error
+ * report. Never throws: the calls are separate, so one failing leaves the others.
  */
 export async function syncCheckRuns(deps: CheckRunDeps, buildIds: Iterable<string>): Promise<void> {
   const { app, token } = deps;
