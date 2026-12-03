@@ -556,38 +556,38 @@ pointed at anything but github.com.
 ### From CI: the deploy workflow
 
 Production deploys run from `.github/workflows/deploy.yml`. Every push to `main` starts it: it waits for that
-commit's CI jobs `changes`, `gate`, `web` and `example`, and once
-they pass the `deploy` job, named after the sha, asks for approval in the `production` environment. `visual`
-and `self-host` do not count: `visual` uploads to pixelslash.dev itself, so a broken production would block
-its own fix. The run's summary names the commit and its subject. After one click (the run's page, **Review
-deployments**) it runs the steps below in order: the production build, the D1 migrations, `wrangler deploy`
-with `SENTRY_RELEASE`, `scripts/check-commit.ts` and `web:smoke`.
+commit's CI jobs `changes`, `gate`, `web` and `example`, and once they pass the `deploy` job, named after
+the sha, runs in the `production` environment with no approval. `visual` and `self-host` do not count:
+`visual` uploads to pixelslash.dev itself, so a broken production would block its own fix. The run's summary
+names the commit and its subject. The job runs the steps below in order: the production build, the D1
+migrations, `wrangler deploy` with `SENTRY_RELEASE`, `scripts/check-commit.ts` and `web:smoke`.
 
 While it waits on CI, a push's run stops with no deploy as soon as `main` moves past its commit (the newer
 push's run deploys), fails when no CI run for the commit has appeared after 10 minutes (CI disabled, say), and
 fails after five GitHub API errors in a row. A push's deploy whose commit is no longer `main`'s tip by the
-time it is approved fails without deploying.
+time its job starts (it waited behind a running deploy) fails without deploying.
 
 One deploy runs at a time (the `production` concurrency group) and a running one is never cancelled. GitHub
-keeps one running and one pending job per group, and a newer job cancels the pending one. Its docs do not say
-whether a job waiting for approval counts as running or pending, so expect either: a deploy left waiting may
-hold back the ones behind it (approve or reject it), and a newer deploy may cancel one that is waiting. That
-includes a manual rollback: a newer push can cancel a rollback still waiting for approval, without a word. If
+keeps one running and one pending job per group, and a newer job cancels the pending one. That includes a
+manual rollback: a newer push can cancel a rollback still pending behind a running deploy, without a word. If
 a rollback shows cancelled, run it again.
 
 To deploy (or roll back to) a given commit on `main`, run it by hand with that sha. It must be the head of a
-push to `main` (every squash merge is), and it still needs that push's CI jobs above passed and the same approval:
+push to `main` (every squash merge is), and it still needs that push's CI jobs above passed:
 
 ```bash
 gh workflow run deploy.yml -f sha=<sha on main>    # -f sha=main for the tip
 ```
 
-The `production` environment is set up once. Only `main` may deploy to it, the repo owner is its required
-reviewer, and it alone holds the three secrets (`<reviewer-user-id>` is `gh api users/<login> --jq .id`):
+The `production` environment is set up once. Only `main` may deploy to it, and it alone holds the three
+secrets. A required reviewer is optional, and none is set today, so every push to `main` deploys once its CI
+passes. The setup below sends an empty `reviewers` list, as it is today; to make each deploy wait for one
+approval, put `{"type":"User","id":<reviewer-user-id>}` in it (`<reviewer-user-id>` is
+`gh api users/<login> --jq .id`):
 
 ```bash
 gh api -X PUT repos/slashsuite/pixelslash/environments/production --input - <<'EOF'
-{"reviewers":[{"type":"User","id":<reviewer-user-id>}],
+{"reviewers":[],
  "deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
 EOF
 gh api -X POST repos/slashsuite/pixelslash/environments/production/deployment-branch-policies -f name=main -f type=branch
@@ -597,8 +597,8 @@ printf '%s' "$SMOKE_TOKEN"           | gh secret set SMOKE_TOKEN           --env
 ```
 
 The Cloudflare token is the scoped deploy token described next; never paste a token on the command line.
-The environment has `can_admins_bypass` on (GitHub's default): a repo admin can deploy without the
-reviewer's approval. That is the owner's call; the setup above leaves it as it is.
+The environment has `can_admins_bypass` on (GitHub's default): with a reviewer set, a repo admin can deploy
+without the reviewer's approval. That is the owner's call; the setup above leaves it as it is.
 
 ### By hand: the fallback
 
