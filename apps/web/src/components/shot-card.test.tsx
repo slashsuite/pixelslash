@@ -295,3 +295,52 @@ describe("the card thumbnail", () => {
     expect(badge()).toBeNull();
   });
 });
+
+const tallCard = (s: SnapshotView, { src }: { src: string | undefined } = { src: "/s.png" }) =>
+  render(
+    <ShotCard
+      projectId="p1"
+      buildId="b1"
+      shot={s}
+      label={shotLabeller([s.name])(s.name)}
+      src={src}
+      baseline={false}
+    />,
+  );
+
+describe("a very tall whole shot on the build card", () => {
+  test("shows its top at the card's width, never past 1x, and says so beside the name", async () => {
+    await tallCard(snapshotView({ imageSize: { width: 1280, height: 8000 } }));
+    const box = screen.getByTestId("shot-thumb");
+    expect(box.dataset["crop"]).toBe("top");
+    expect(screen.getByTestId("shot-thumb-image").style.maxWidth).toBe("1280px");
+    const cue = screen.getByTestId("shot-thumb-tall");
+    expect(cue.textContent).toBe("Top of a tall shot");
+    expect(screen.getByTestId("shot-chips").contains(cue)).toBe(true);
+    expect(box.contains(cue)).toBe(false);
+  });
+
+  test("a short or square whole shot is drawn whole, with no cue", async () => {
+    await tallCard(snapshotView({ imageSize: { width: 800, height: 800 } }));
+    expect(screen.getByTestId("shot-thumb").dataset["crop"]).toBeUndefined();
+    expect(screen.queryByTestId("shot-thumb-tall")).toBeNull();
+  });
+
+  test("a shot with no stored or measured size keeps today's whole shot", async () => {
+    await tallCard(snapshotView({ imageSize: null, diffResult: null }));
+    expect(screen.getByTestId("shot-thumb").dataset["crop"]).toBeUndefined();
+    expect(screen.queryByTestId("shot-thumb-tall")).toBeNull();
+  });
+
+  test("a card with no picture names no cut", async () => {
+    await tallCard(snapshotView({ imageSize: { width: 1280, height: 8000 } }), { src: undefined });
+    expect(screen.queryByTestId("shot-thumb-tall")).toBeNull();
+  });
+
+  test("a list row's thumbnail, without the build card's prop, keeps the whole shot", async () => {
+    await render(
+      <ShotThumb shot={snapshotView({ imageSize: { width: 1280, height: 8000 } })} src="/s.png" />,
+    );
+    expect(screen.getByTestId("shot-thumb").dataset["crop"]).toBeUndefined();
+  });
+});

@@ -42,6 +42,7 @@ const view = (name: string, over: Partial<SnapshotView> = {}): SnapshotView => (
   resolvedDiff: null,
   ignore: [],
   imageKey: `${name}.png`,
+  imageSize: null,
   metricsKey: null,
   baselineKey: null,
   diffKey: null,

@@ -18,7 +18,7 @@ import {
   skippedFlaky,
 } from "#/lib/snapshot-groups";
 import { type ShotLabel, shownChips } from "#/lib/shot-label";
-import { THUMB_RATIO, thumbWindow, wholePageChange } from "#/lib/thumb-crop";
+import { THUMB_RATIO, tallShotSize, thumbWindow, wholePageChange } from "#/lib/thumb-crop";
 import { hrefTo } from "#/lib/href";
 
 const THUMB_BOX = "w-full overflow-hidden rounded-md bg-slate-100";
@@ -44,6 +44,46 @@ function WholeShot({ src }: { src: string }) {
 /** A thumbnail is as wide as its card and 16:10, whatever the shot or its crop (PS-419). */
 const THUMB_STYLE = { aspectRatio: String(THUMB_RATIO) };
 
+/** The change crop a thumbnail zooms on; null when it draws the whole shot. */
+function cropOf(shot: SnapshotView) {
+  const result = shot.diffResult;
+  return shot.diffStatus === "changed" && result
+    ? changeCrop(result.regions, result.width, result.height)
+    : null;
+}
+
+/**
+ * A new shot, a changed one with no box to zoom on, or a change that spans the page (a tint over
+ * all of it hides the shot; the row says so with WholePageBadge, beside the name): the whole shot.
+ */
+const drawsWholeShot = (shot: SnapshotView) =>
+  !shot.diffResult || !cropOf(shot) || wholePageChange(shot);
+
+/**
+ * A whole shot so tall that, drawn whole in the 16:10 box, it is a thin strip (a 1280x8000 page at
+ * about 40 px wide): the build card shows its top at the card's width instead, cut at the bottom.
+ * Null for every other shot, and when nothing knows the shot's size.
+ */
+function tallTopOf(shot: SnapshotView) {
+  return drawsWholeShot(shot) ? tallShotSize(shot) : null;
+}
+
+/** A tall shot's top, as wide as the card but never past 1x, top aligned and cut by the box. */
+function TallTop({ src, width }: { src: string; width: number }) {
+  return (
+    <div className={THUMB_BOX} style={THUMB_STYLE} data-testid="shot-thumb" data-crop="top">
+      <img
+        src={src}
+        alt=""
+        loading="lazy"
+        className="mx-auto block w-full"
+        style={{ maxWidth: `${width}px` }}
+        data-testid="shot-thumb-image"
+      />
+    </div>
+  );
+}
+
 /**
  * The change, cropped from the branch shot with the measured boxes drawn on it. The server holds no
  * crop: this is the stored branch image seen through a window shaped like `changeCrop` (the
@@ -51,18 +91,24 @@ const THUMB_STYLE = { aspectRatio: String(THUMB_RATIO) };
  * the window that clips; the outer one fits it to the card, shrinking it to fit but never growing it
  * past 1x, so a small shot stays sharp and sits centred in the 16:10 box.
  */
-export function ShotThumb({ shot, src }: { shot: SnapshotView; src: string | undefined }) {
+export function ShotThumb({
+  shot,
+  src,
+  tallTop = false,
+}: {
+  shot: SnapshotView;
+  src: string | undefined;
+  /** Show a tall whole shot by its top (the build card); the list rows keep the whole shot. */
+  tallTop?: boolean;
+}) {
   if (!src) {
     return <div className={THUMB_BOX} style={THUMB_STYLE} data-testid="shot-thumb-missing" />;
   }
   const result = shot.diffResult;
-  const crop =
-    shot.diffStatus === "changed" && result
-      ? changeCrop(result.regions, result.width, result.height)
-      : null;
-  // A new shot, a changed one with no box to zoom on, or a change that spans the page (a tint over
-  // all of it hides the shot; the row says so with WholePageBadge, beside the name): the whole shot.
-  if (!result || !crop || wholePageChange(shot)) {
+  const crop = cropOf(shot);
+  const tall = tallTop ? tallTopOf(shot) : null;
+  if (tall) return <TallTop src={src} width={tall.width} />;
+  if (!result || !crop || drawsWholeShot(shot)) {
     return (
       <div className={THUMB_FRAME} style={THUMB_STYLE} data-testid="shot-thumb">
         <WholeShot src={src} />
@@ -119,6 +165,11 @@ export function ShotThumb({ shot, src }: { shot: SnapshotView; src: string | und
 export function WholePageBadge({ shot }: { shot: Parameters<typeof wholePageChange>[0] }) {
   if (!wholePageChange(shot)) return null;
   return <Pill data-testid="shot-thumb-badge">Most of the page changed</Pill>;
+}
+
+/** "Top of a tall shot", beside the name of a card whose thumbnail shows only the shot's top. */
+function TallTopBadge() {
+  return <Pill data-testid="shot-thumb-tall">Top of a tall shot</Pill>;
 }
 
 /** The thumbnail's boxes: red for a change, the calm dashed outline of the viewer for a moved block. */
@@ -251,6 +302,20 @@ function ShotTitle({ name, label }: { name: string; label: ShotLabel }) {
 
 const NOTHING_SHARED: readonly string[] = [];
 
+/** The card's chips: the tall-shot cue, the whole-page badge and the variants; none, no row. */
+function ChipsRow({ shot, chips, tall }: { shot: SnapshotView; chips: string[]; tall: boolean }) {
+  if (chips.length === 0 && !wholePageChange(shot) && !tall) return null;
+  return (
+    <Cluster gap="xs" data-testid="shot-chips">
+      {tall && <TallTopBadge />}
+      <WholePageBadge shot={shot} />
+      {chips.map((chip) => (
+        <Pill key={chip}>{chip}</Pill>
+      ))}
+    </Cluster>
+  );
+}
+
 /**
  * One changed or new shot as a card: the crop, a readable name, its variants and its review. The
  * chips in `shared` are said once above the grid, so the card leaves them out.
@@ -274,6 +339,8 @@ export function ShotCard({
 }) {
   const line = measured(shot, baseline);
   const chips = shownChips(shot, label).filter((chip) => !shared.includes(chip));
+  // The cue follows the picture: no picture, no cut to name.
+  const tall = src !== undefined && tallTopOf(shot) !== null;
   return (
     // The card is the grid cell's only child, so the grid stretches it to its row's height; the
     // cell's own min-w-0 keeps a long name from widening the column.
@@ -292,7 +359,7 @@ export function ShotCard({
       })}
     >
       <Stack gap="xs">
-        <ShotThumb shot={shot} src={src} />
+        <ShotThumb shot={shot} src={src} tallTop />
         <Cluster gap="xs" align="start" justify="between">
           <ClusterGrow>
             <ShotTitle name={shot.name} label={label} />
@@ -301,14 +368,7 @@ export function ShotCard({
             <ReviewChip state={shot.reviewState} by={shot.reviewedBy} />
           )}
         </Cluster>
-        {(chips.length > 0 || wholePageChange(shot)) && (
-          <Cluster gap="xs" data-testid="shot-chips">
-            <WholePageBadge shot={shot} />
-            {chips.map((chip) => (
-              <Pill key={chip}>{chip}</Pill>
-            ))}
-          </Cluster>
-        )}
+        <ChipsRow shot={shot} chips={chips} tall={tall} />
         <ShotNotes shot={shot} />
         <Text tone="muted">{line}</Text>
         <GapsLine composition={shot.composition} />
