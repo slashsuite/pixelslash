@@ -99,16 +99,19 @@ artifact paid for at list price: the account's included Actions minutes and stor
 be used by its other workflows.
 
 **Low.** Fewest runs, and GitHub Actions free: a public repository, where standard runners and
-artifact storage cost nothing, or a private one inside its plan's included allowance (2,000 Linux
-minutes and 500 MB of storage a month on Free, 3,000 minutes and 2 GB on Team). The minutes of every
+artifact storage cost nothing, or a private one inside its plan's included usage: $12 of Actions a month on Free and $18 on Team,
+which at $0.006 a Linux minute buys 2,000 and 3,000 minutes, and 500 MB and 2 GB of storage. The minutes of every
 load fit that allowance; the artifacts of the first two rows do not (about 1.9 GB in month 1 and
 11 GB after 90 days at the 640-shot load's low), unless the upload sets a short `retention-days`. The review app on Cloudflare then costs only the Cloudflare bill, and in Docker
 only the server.
 
-**High.** Most runs, and slower jobs. For the 640-shot load, a job as long as a real Storybook run
-of about 640 shots measured in CI: about 6 billed minutes, 8 with the capture image's pull. For
-the 64-shot load, the measured time per shot doubled, since a CI runner is slower than the machine
-it was measured on: still 1 billed minute, 2 with the pull. Stored shots are Cloudflare's high
+**High.** Most runs, and slower jobs. The runs a day above make 567 runs a month (640-shot load) and
+510 (64-shot load) over 30 days. For the 640-shot load, a job as long as a real Storybook run of
+about 640 shots measured in CI: about 6 billed minutes, 8 with the capture image's pull, and 7 with
+the upload to the review app, which adds a minute as in the mid case. For the 64-shot load, the
+measured time per shot doubled, since a CI runner is slower than the machine it was measured on:
+still 1 billed minute, 2 with the pull, and the upload's few seconds fit in that minute, as in the
+mid case. Stored shots are Cloudflare's high
 case, and the Docker server gets a volume for all of them (rounded up to
 10 GB) once they pass 30 GB.
 
@@ -116,8 +119,8 @@ case, and the Docker server gets a volume for all of them (rounded up to
 | --- | --- | --- | --- | --- |
 | CLI only, in CI | $0 to $21.41 | $0 to $26.38 | $0 to $3.39 | $0 to $5.07 |
 | The pinned capture image in CI | $0 to $28.21 | $0 to $33.19 | $0 to $6.45 | $0 to $8.13 |
-| Review app on your own Cloudflare account | $5.00 to $30.71 | $5.24 to $56.38 | $5.00 to $8.06 | $5.00 to $9.41 |
-| Review app in Docker on your own server | $6.53 to $28.87 | $6.53 to $50.17 | $6.53 to $9.59 | $6.53 to $14.91 |
+| Review app on your own Cloudflare account | $5.00 to $34.11 | $5.24 to $59.78 | $5.00 to $8.06 | $5.00 to $9.41 |
+| Review app in Docker on your own server | $6.53 to $32.28 | $6.53 to $53.57 | $6.53 to $9.59 | $6.53 to $14.91 |
 
 **How the minutes were measured.** `pixelslash capture --concurrency 2 --json` on test pages at
 1280 by 720 (`fixtures/capture`), 1, 64 and 640 shots, read from the CLI's own step timings
@@ -132,11 +135,13 @@ you pay for anyway), larger runners, taxes, and the time anyone spends reviewing
 
 ## Sources
 
-Prices as published on 2026-12-01, the day these figures were worked out.
+Prices as published on 2026-12-01, the day these figures were worked out. The two GitHub Actions
+pages were read again on 2026-12-03.
 
 - GitHub Actions runner prices, Linux 2-core at $0.006 a minute:
   https://docs.github.com/en/billing/reference/actions-runner-pricing
-- GitHub Actions included minutes and storage, storage at $0.25 per GB a month:
+- GitHub Actions included usage, $12 a month on Free and $18 on Team, with 500 MB and 2 GB of
+  storage, and storage beyond that at $0.25 per GB a month:
   https://docs.github.com/en/billing/concepts/product-billing/github-actions
 - GitHub artifact retention, 90 days by default:
   https://docs.github.com/en/organizations/managing-organization-settings/configuring-the-retention-period-for-github-actions-artifacts-and-logs-in-your-organization
