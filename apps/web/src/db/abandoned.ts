@@ -1,7 +1,7 @@
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { and, asc, eq, gte, inArray, isNull, lt, notExists, or } from "drizzle-orm";
 import type { Db } from "./db";
-import { builds, snapshots } from "./schema";
+import { builds, orgs, projects, snapshots } from "./schema";
 
 /**
  * Abandoned builds (PS-324): a build whose uploader went away reads `uploading` or `processing`
@@ -57,6 +57,15 @@ export async function sweepAbandoned(
             .where(and(eq(snapshots.buildId, builds.id), gte(snapshots.createdAt, cutoff))),
         ),
         projectId === undefined ? undefined : eq(builds.projectId, projectId),
+        // A deleted org's builds are left to its purge.
+        inArray(
+          builds.projectId,
+          db
+            .select({ id: projects.id })
+            .from(projects)
+            .innerJoin(orgs, eq(orgs.id, projects.orgId))
+            .where(isNull(orgs.deletedAt)),
+        ),
       ),
     )
     .orderBy(asc(builds.createdAt), asc(builds.id))

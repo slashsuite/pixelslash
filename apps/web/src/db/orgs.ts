@@ -114,7 +114,7 @@ export async function listOrgs(db: Db, userId: string): Promise<OrgOverview[]> {
     .from(members)
     .innerJoin(orgs, eq(orgs.id, members.orgId))
     .leftJoin(projects, eq(projects.orgId, orgs.id))
-    .where(eq(members.userId, userId))
+    .where(and(eq(members.userId, userId), isNull(orgs.deletedAt)))
     .orderBy(
       // Case-folded so 'hackcove' sits with 'Pixel Labs' and 'Zed Studio' in name order; the exact name breaks ties.
       asc(sql`lower(${orgs.name})`),
@@ -194,12 +194,13 @@ function assemble(
   return [...byId.values()];
 }
 
-/** Every org-scoped read and write starts here: not a member reads as not found. */
+/** Every org-scoped read and write starts here: not a member, or a deleted org, reads as not found. */
 export async function requireMember(db: Db, userId: string, orgId: string): Promise<void> {
   const [row] = await db
     .select({ orgId: members.orgId })
     .from(members)
-    .where(and(eq(members.orgId, orgId), eq(members.userId, userId)));
+    .innerJoin(orgs, eq(orgs.id, members.orgId))
+    .where(and(eq(members.orgId, orgId), eq(members.userId, userId), isNull(orgs.deletedAt)));
   if (!row) throw new NotFoundError("org");
 }
 

@@ -1,18 +1,19 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { type Db, ForbiddenError, NotFoundError } from "./db";
 import { dropInvitesOf } from "./invites";
 import { requireMember } from "./orgs";
-import { type MemberRole, members } from "./schema";
+import { type MemberRole, members, orgs } from "./schema";
 
 /**
  * What only an owner may do (remove a member, change a role, org tokens, the org's model): not a
- * member reads as not found, a member who is not an owner is refused.
+ * member, or a deleted org, reads as not found; a member who is not an owner is refused.
  */
 export async function requireOwner(db: Db, userId: string, orgId: string): Promise<void> {
   const [row] = await db
     .select({ role: members.role })
     .from(members)
-    .where(and(eq(members.orgId, orgId), eq(members.userId, userId)));
+    .innerJoin(orgs, eq(orgs.id, members.orgId))
+    .where(and(eq(members.orgId, orgId), eq(members.userId, userId), isNull(orgs.deletedAt)));
   if (!row) throw new NotFoundError("org");
   if (row.role !== "owner")
     throw new ForbiddenError("Only an owner of this organization can do that.");

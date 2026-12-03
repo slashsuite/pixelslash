@@ -64,7 +64,7 @@ export async function actorBuild(
   return row;
 }
 
-/** The orgs the actor acts in, by name: an org token's one, or every org its user belongs to. */
+/** The live orgs the actor acts in, by name: an org token's one, or every org its user belongs to. */
 export async function actorOrgs(db: Db, actor: Actor) {
   if (actor.kind === "ci") return [];
   const mine =
@@ -73,7 +73,7 @@ export async function actorOrgs(db: Db, actor: Actor) {
     .selectDistinct({ id: orgs.id, name: orgs.name })
     .from(orgs)
     .leftJoin(members, eq(members.orgId, orgs.id))
-    .where(mine)
+    .where(and(mine, isNull(orgs.deletedAt)))
     .orderBy(asc(sql`lower(${orgs.name})`), asc(orgs.id));
 }
 
