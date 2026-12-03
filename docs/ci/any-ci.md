@@ -2,13 +2,13 @@
 
 Everything the other pages do is plain shell: two scripts, git, docker and a place to keep a folder. If your CI can run those, this is the setup.
 
-**Tested as** one `run:` step of a GitHub Actions job, on an `ubuntu-24.04` runner, on 2026-11-05. Not on any other CI. The gate script then read `compare`'s summary line; its current form, over `compare --json`, ran on a desktop machine on 2026-12-03 with the CLI from source, on three outcomes: differences, none, and a bad directory.
+**Tested as** one `run:` step of a GitHub Actions job, on an `ubuntu-24.04` runner, on 2026-11-05. Not on any other CI. The gate script then read `compare`'s summary line. On 2026-12-03 both scripts as this page gives them ran with the 0.11.0 image in a Linux container on a local network, not on a CI service: an unchanged page exited 0, a changed button exited 1, and a missing directory exited 2.
 
 ## The gate, first
 
 A pixel-only run exits 0, changed or not. Exit 1 has two meanings: new design-system violations on Branch, from a run with `--ds` and a judge, or a run that failed, such as a capture whose server is down. Either one fails the job. So `compare` will not fail a job because pixels moved, and there are two ways to make a gate:
 
-- **Without a server: a script over `compare --json`.** `compare --json` prints the run's counts as JSON. The script below reads them and exits 1 unless changed, new and removed are all 0, and passes `compare`'s own exit code through. Any difference fails the job, wanted or not, and someone reads the report. This page sets up this gate. `compare --json` is newer than the last release: the image this page pins is 0.10.0, which refuses `--json`, so this gate works once the next release ships and the pin moves to it.
+- **Without a server: a script over `compare --json`.** `compare --json` prints the run's counts as JSON. The script below reads them and exits 1 unless changed, new and removed are all 0, and passes `compare`'s own exit code through. Any difference fails the job, wanted or not, and someone reads the report. This page sets up this gate.
 - **On review: a server.** On a server you run yourself ([self-hosting](../../apps/web/SELF-HOST.md)), `pixelslash upload --wait`, or `status --wait` on its own, holds the job until a person has decided, and exits with one of the codes below. See [Run a review server](review-server.md).
 
 The exits of `upload --wait` and `status --wait` ([every code](../cli.md#signing-in-and-reading-builds)):
@@ -51,7 +51,7 @@ export default {
 # Usage: visual-gate.sh COMPARE_COMMAND...   (the command, ending at its --out DIR)
 # Runs it with --json and exits 0 only when nothing is changed, new or removed.
 # compare's own exit code passes through: 2 for a bad dir, 7 for a shot it could not diff.
-# Needs jq, and a pixelslash release after 0.10.0: compare --json is not in 0.10.0.
+# Needs jq.
 json=$("$@" --json)
 code=$?
 [ "$code" -eq 0 ] || exit "$code"
@@ -69,7 +69,7 @@ exit 1
 # Needs: git with full history, docker that can use the host network, python3, jq.
 set -eu
 
-IMAGE="ghcr.io/slashsuite/pixelslash-capture@sha256:845fc2e8788b0d88c6a138a35c71b8b817aee5821173b2be066f278d44bb70da"
+IMAGE="ghcr.io/slashsuite/pixelslash-capture@sha256:e4bf2a1bfe9b401fe4a730d6dfa73d6f3262a57d57bd27fd8d513a1676026ed4"
 BASE_REF="${BASE_REF:-origin/main}"
 
 docker pull "$IMAGE"
@@ -111,10 +111,10 @@ BASE_REF=origin/main sh ci/visual-check.sh
 
 ## What a failing run prints
 
-A pull request that turned a button green ends like this. The gate's lines are from a local run of `visual-gate.sh` on 2026-12-03, with the report path as it is inside the image:
+A pull request that turned a button green ends like this. The gate's lines are from a run of `ci/visual-check.sh`, as this page gives it, with the 0.11.0 image on 2026-12-03, with the report path as it is inside the image:
 
 ```text
-timing: 1 shot, diff 0.0s, total 0.0s
+timing: 1 shot, diff 0.2s, total 0.2s
 visual gate: 1 changed, 0 unchanged, 0 new, 0 removed
 report: /work/pixelslash-report/index.html
 visual gate: differences found, read the report

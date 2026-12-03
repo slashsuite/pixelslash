@@ -2,13 +2,13 @@
 
 Capture the base branch and the pull request in the pinned image, compare them, keep the report as an artifact, and fail the job when anything differs.
 
-**Tested on** GitHub Actions, on an `ubuntu-24.04` runner, on 2026-11-04, on a private repository. Both the passing run and the failing run are below. The capture log is from that run. The gate has since moved to `compare --json`; the two compare logs are from a local run of the current `ci/visual-gate.sh` on 2026-12-03 (see "What it prints").
+**Tested on** GitHub Actions, on an `ubuntu-24.04` runner, on 2026-11-04, on a private repository, with an older image and gate script. The logs below are not from GitHub: on 2026-12-03 the same steps, as plain shell ([Any other CI](any-ci.md)'s `ci/visual-check.sh`), ran with the 0.11.0 image in a Linux container on a local network, once on an unchanged page and once on a changed one (see "What it prints").
 
 ## The gate, first
 
 A pixel-only run exits 0, changed or not. Exit 1 has two meanings: new design-system violations on Branch, from a run with `--ds` and a judge, or a run that failed, such as a capture whose server is down. Either one fails the job. So `compare` will not fail a job because pixels moved, and there are two ways to make a gate:
 
-- **Without a server: a script over `compare --json`.** `compare --json` prints the run's counts as JSON. The script below reads them and exits 1 unless changed, new and removed are all 0, and passes `compare`'s own exit code through. Any difference fails the job, wanted or not, and someone reads the report. This page sets up this gate. `compare --json` is newer than the last release: the image this page pins is 0.10.0, which refuses `--json`, so this gate works once the next release ships and the pin moves to it.
+- **Without a server: a script over `compare --json`.** `compare --json` prints the run's counts as JSON. The script below reads them and exits 1 unless changed, new and removed are all 0, and passes `compare`'s own exit code through. Any difference fails the job, wanted or not, and someone reads the report. This page sets up this gate.
 - **On review: a server.** On a server you run yourself ([self-hosting](../../apps/web/SELF-HOST.md)), `pixelslash upload --wait`, or `status --wait` on its own, holds the job until a person has decided, and exits with one of the codes below. See [Run a review server](review-server.md).
 
 The exits of `upload --wait` and `status --wait` ([every code](../cli.md#signing-in-and-reading-builds)):
@@ -44,7 +44,7 @@ export default {
 # Usage: visual-gate.sh COMPARE_COMMAND...   (the command, ending at its --out DIR)
 # Runs it with --json and exits 0 only when nothing is changed, new or removed.
 # compare's own exit code passes through: 2 for a bad dir, 7 for a shot it could not diff.
-# Needs jq, and a pixelslash release after 0.10.0: compare --json is not in 0.10.0.
+# Needs jq.
 json=$("$@" --json)
 code=$?
 [ "$code" -eq 0 ] || exit "$code"
@@ -64,7 +64,7 @@ on:
   workflow_dispatch:
 
 env:
-  IMAGE: ghcr.io/slashsuite/pixelslash-capture@sha256:845fc2e8788b0d88c6a138a35c71b8b817aee5821173b2be066f278d44bb70da
+  IMAGE: ghcr.io/slashsuite/pixelslash-capture@sha256:e4bf2a1bfe9b401fe4a730d6dfa73d6f3262a57d57bd27fd8d513a1676026ed4
 
 jobs:
   visual:
@@ -122,12 +122,12 @@ The two `python3` lines stand for "start your app": put your own start command i
 
 ## What it prints
 
-Each capture step:
+Each capture step (the run also printed a `concurrency:` line first, because the container it ran in was busy; a runner with free cores does not):
 
 ```text
 pixelslash: 1 snapshots
-timing: 1 shot, capture 0.8s, total 1.2s
-fingerprint: {"image":"ghcr.io/slashsuite/pixelslash-capture@sha256:845fc2e8788b0d88c6a138a35c71b8b817aee5821173b2be066f278d44bb70da","browser":"chromium 159.0.8154.6","fonts":"sha256:b94a854b9906469b346d4f39cae49b20342e1abc9501e597fed6b1c44d5a0bbb"}
+timing: 1 shot, capture 0.6s, total 1.0s
+fingerprint: {"image":"ghcr.io/slashsuite/pixelslash-capture@sha256:e4bf2a1bfe9b401fe4a730d6dfa73d6f3262a57d57bd27fd8d513a1676026ed4","browser":"chromium 159.0.8154.6","fonts":"sha256:b94a854b9906469b346d4f39cae49b20342e1abc9501e597fed6b1c44d5a0bbb"}
 manifest: /work/snapshots/main/manifest.json
 ```
 
@@ -142,13 +142,13 @@ report: /work/pixelslash-report/index.html
 On a pull request that turned a button green, the same step fails, and the gate adds `visual gate: differences found, read the report` to the end:
 
 ```text
-timing: 1 shot, diff 0.0s, total 0.0s
+timing: 1 shot, diff 0.2s, total 0.2s
 visual gate: 1 changed, 0 unchanged, 0 new, 0 removed
 report: /work/pixelslash-report/index.html
 visual gate: differences found, read the report
 ```
 
-The job exits 1. These two logs are what a passing run and a failing run print, from a local run of this page's `ci/visual-gate.sh` on 2026-12-03, not from a GitHub Actions run. It needed no browser: the run used `pixelslash import` on a PNG from the repo (`fixtures/ds/button.png`, once as it is and once with its blue recoloured green) and `pixelslash compare --json` on the two shot dirs; the workflow above captures the two servers' URLs in the pinned image instead. The report path is the one inside the container; the report is in the artifact.
+The job exits 1. These logs are what a passing run and a failing run print, from the 2026-12-03 run with the 0.11.0 image in a Linux container, not from a GitHub Actions run: the same capture and compare steps, as plain shell, on a static page whose button was blue on both sides and then green on the branch. The report path is the one inside the container; the report is in the artifact.
 
 ## Read the report
 

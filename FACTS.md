@@ -1,9 +1,9 @@
 # PixelSlash facts
 
-Checked against main at 772af248 on 2026-12-03.
+Checked against main at 1010742f on 2026-12-03.
 
 ## What it is
-PixelSlash shows what changed on a web page between two versions of it, Main and Branch, as a report you open in a browser, and can send those shots to a review app where a person accepts or rejects each change. It is in alpha, and the command line tool is at version 0.8.
+PixelSlash shows what changed on a web page between two versions of it, Main and Branch, as a report you open in a browser, and can send those shots to a review app where a person accepts or rejects each change. It is in alpha, and the command line tool is at version 0.11.
 
 ## Today
 - `compare-two-pngs`: compares two PNG shots, Main and Branch, and writes a `report.html` that shows what changed; this needs no browser.
