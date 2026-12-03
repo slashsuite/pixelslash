@@ -5,18 +5,19 @@
  *
  * Two databases. By default the D1 state Miniflare keeps on disk, for a self-host (`--persist-to` is as in
  * `retention.ts`). With `--remote`, the hosted D1 that `env.production` in `wrangler.jsonc` names, through
- * wrangler's remote bindings: `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` come from the environment,
- * and `--apply` there also needs `--confirm <database_name>`.
+ * Cloudflare's D1 HTTP API (one `/raw` request per statement): `CLOUDFLARE_API_TOKEN` (with D1 edit) and
+ * `CLOUDFLARE_ACCOUNT_ID` come from the environment, and `--apply` there also needs
+ * `--confirm <database_name>`. Not wrangler's remote bindings: those refuse to run under Bun, whose
+ * `fetch()` ignores the dispatcher Miniflare routes them through.
  *
  *   bun deploy/recompute-verdicts.ts                                     # list what would change
  *   bun deploy/recompute-verdicts.ts --apply                             # write it
  *   bun deploy/recompute-verdicts.ts --remote                            # list, on the hosted D1
  *   bun deploy/recompute-verdicts.ts --remote --apply --confirm pixelslash
  */
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { drizzle } from "drizzle-orm/d1";
+import { drizzle as drizzleProxy } from "drizzle-orm/sqlite-proxy";
 import type { Db } from "../src/db/db.ts";
 import { recomputeVerdicts } from "../src/db/verdict.ts";
 import { openState, stateDir } from "./retention.ts";
@@ -28,7 +29,7 @@ export type Args =
   | { apply: boolean; remote: false; persistTo: string }
   | { apply: boolean; remote: true; persistTo?: undefined };
 
-const USAGE =
+export const USAGE =
   "usage: bun deploy/recompute-verdicts.ts [--persist-to DIR | --remote [--confirm NAME]] [--dry-run | --apply]";
 
 const CREDENTIALS = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"];
@@ -96,24 +97,15 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   return { apply, remote: false, persistTo: stateDir(flags.persistTo, env["PIXELSLASH_DATA_DIR"]) };
 }
 
-/** The wrangler config the remote proxy is started from: the one D1 binding, proxied, and nothing else. */
-type RemoteConfig = {
-  name: string;
-  compatibility_date: string;
-  d1_databases: [{ binding: "DB"; database_name: string; database_id: string; remote: true }];
-};
-
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null;
 
 /**
- * From `env.production` as wrangler reads it, the config that reaches its D1 and only that: no R2, no
- * queue, no route. `wrangler.jsonc` itself is not given `remote: true`, which would also send
- * `CLOUDFLARE_ENV=production vite dev` to the live database. Throws when the binding, its id or its
- * name is not the hosted one.
+ * From `env.production` as wrangler reads it, the id of the hosted D1 and only that. Throws when the
+ * binding, its id or its name is not the hosted one.
  */
-export function remoteConfig(production: unknown): RemoteConfig {
+export function remoteDatabaseId(production: unknown): string {
   if (!isRecord(production)) throw new Error("env.production did not read as a config");
-  const { compatibility_date: date, d1_databases: databases } = production;
+  const databases = production["d1_databases"];
   const list: unknown[] = Array.isArray(databases) ? databases : [];
   const db = list.find((d) => isRecord(d) && d["binding"] === "DB");
   if (!isRecord(db)) throw new Error("env.production has no D1 binding DB");
@@ -122,17 +114,105 @@ export function remoteConfig(production: unknown): RemoteConfig {
     throw new Error("env.production's D1 has no real database_id (missing or the placeholder)");
   if (db["database_name"] !== PRODUCTION_DATABASE)
     throw new Error(`env.production's D1 is not named ${PRODUCTION_DATABASE}`);
-  if (typeof date !== "string") throw new Error("env.production has no compatibility_date");
-  return {
-    name: "pixelslash-recompute-verdicts",
-    compatibility_date: date,
-    d1_databases: [
-      { binding: "DB", database_name: PRODUCTION_DATABASE, database_id: id, remote: true },
-    ],
-  };
+  return id;
 }
 
-type Opened = { db: Db; close: () => Promise<void> };
+/** Cloudflare's API allows 1,200 requests per 5 minutes per user; pause before the 1,000th in a window. */
+const WINDOW_MS = 5 * 60 * 1000;
+const WINDOW_LIMIT = 1000;
+
+export type Pace = {
+  limit: number;
+  windowMs: number;
+  now: () => number;
+  sleep: (ms: number) => Promise<void>;
+};
+
+const DEFAULT_PACE: Pace = {
+  limit: WINDOW_LIMIT,
+  windowMs: WINDOW_MS,
+  now: () => Date.now(),
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+};
+
+type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
+
+/** One statement's answer from `/raw`: `result[0].results.rows`, each row an array in column order. */
+function rowsOf(body: unknown): unknown[][] {
+  const result: unknown[] = isRecord(body) && Array.isArray(body["result"]) ? body["result"] : [];
+  const [first] = result;
+  const results = isRecord(first) ? first["results"] : undefined;
+  const rows = isRecord(results) ? results["rows"] : undefined;
+  if (!Array.isArray(rows))
+    throw new Error("the D1 HTTP API answered without result[0].results.rows");
+  return rows.map((row: unknown): unknown[] => {
+    if (!Array.isArray(row)) throw new Error("the D1 HTTP API answered a row that is not an array");
+    return row.map((cell: unknown) => cell);
+  });
+}
+
+/** Cloudflare's own error messages, or the status when the body has none. Never the token. */
+function apiError(status: number, body: unknown): Error {
+  const errors = isRecord(body) && Array.isArray(body["errors"]) ? body["errors"] : [];
+  const messages = errors.map((e) => (isRecord(e) ? String(e["message"]) : "")).filter(Boolean);
+  return new Error(
+    `the D1 HTTP API refused the query (HTTP ${status})${messages.length ? `: ${messages.join("; ")}` : ""}`,
+  );
+}
+
+/**
+ * A `Db` over Cloudflare's D1 HTTP API: each statement is one `POST .../d1/database/<id>/raw` with
+ * `{ sql, params }`, answered with `result[0].results.{columns,rows}`
+ * (https://developers.cloudflare.com/api/resources/d1/subresources/database/methods/raw/). The same
+ * `sqlite-proxy` shape `testDb()` uses. There is no batch: the API's batch is not one transaction,
+ * and `recomputeVerdicts` issues none, so asking for one throws rather than pretending.
+ * `requests()` counts what was sent; past `pace.limit` in a window it waits for the window to roll.
+ */
+export function d1HttpDb(options: {
+  accountId: string;
+  token: string;
+  databaseId: string;
+  fetch?: FetchLike;
+  pace?: Pace;
+}): { db: Db; requests: () => number } {
+  const { accountId, token, databaseId } = options;
+  const send = options.fetch ?? ((url, init) => fetch(url, init));
+  const pace = options.pace ?? DEFAULT_PACE;
+  const url = `https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/raw`;
+  const sent: number[] = [];
+  let count = 0;
+  const query = async (sql: string, params: unknown[]): Promise<unknown[][]> => {
+    while (sent.length > 0 && (sent[0] ?? 0) <= pace.now() - pace.windowMs) sent.shift();
+    if (sent.length >= pace.limit) {
+      await pace.sleep((sent[0] ?? 0) + pace.windowMs - pace.now());
+      sent.shift();
+    }
+    sent.push(pace.now());
+    count += 1;
+    const response = await send(url, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ sql, params }),
+    });
+    const body: unknown = await response.json().catch(() => null);
+    if (!response.ok || !isRecord(body) || body["success"] !== true)
+      throw apiError(response.status, body);
+    return rowsOf(body);
+  };
+  const db = drizzleProxy(
+    async (sql, params, method) => {
+      const rows = await query(sql, params);
+      if (method === "run") return { rows: [] };
+      return { rows: method === "get" ? (rows[0] ?? []) : rows };
+    },
+    async () => {
+      throw new Error("batch is not supported over the D1 HTTP API");
+    },
+  );
+  return { db, requests: () => count };
+}
+
+type Opened = { db: Db; close: () => Promise<void>; requests?: () => number };
 
 async function openLocal(persistTo: string): Promise<Opened> {
   const mf = openState(persistTo);
@@ -142,43 +222,27 @@ async function openLocal(persistTo: string): Promise<Opened> {
   };
 }
 
-async function openRemote(): Promise<Opened> {
-  const { getPlatformProxy, unstable_readConfig } = await import("wrangler");
-  const config = remoteConfig(
+/** `unstable_readConfig` only parses `wrangler.jsonc`; it starts no Miniflare, so it is safe under Bun. */
+async function openRemote(env: Record<string, string | undefined>): Promise<Opened> {
+  const { unstable_readConfig } = await import("wrangler");
+  const databaseId = remoteDatabaseId(
     unstable_readConfig({
       config: join(import.meta.dirname, "../wrangler.jsonc"),
       env: "production",
     }),
   );
-  const dir = mkdtempSync(join(tmpdir(), "pixelslash-recompute-"));
-  try {
-    const configPath = join(dir, "wrangler.json");
-    writeFileSync(configPath, JSON.stringify(config));
-    const proxy = await getPlatformProxy<{ DB: Parameters<typeof drizzle>[0] }>({
-      configPath,
-      persist: false,
-      remoteBindings: true,
-    });
-    return {
-      db: drizzle(proxy.env.DB),
-      close: async () => {
-        try {
-          await proxy.dispose();
-        } finally {
-          rmSync(dir, { recursive: true, force: true });
-        }
-      },
-    };
-  } catch (error) {
-    rmSync(dir, { recursive: true, force: true });
-    throw error;
-  }
+  const { db, requests } = d1HttpDb({
+    accountId: env["CLOUDFLARE_ACCOUNT_ID"] ?? "",
+    token: env["CLOUDFLARE_API_TOKEN"] ?? "",
+    databaseId,
+  });
+  return { db, requests, close: async () => {} };
 }
 
-async function main(args: Args): Promise<void> {
+async function main(args: Args, env: Record<string, string | undefined>): Promise<void> {
   const label = args.remote ? `${PRODUCTION_DATABASE} (remote)` : `${args.persistTo} (local)`;
   process.stdout.write(`database: ${label}\n`);
-  const opened = args.remote ? await openRemote() : await openLocal(args.persistTo);
+  const opened = args.remote ? await openRemote(env) : await openLocal(args.persistTo);
   try {
     const stale = await recomputeVerdicts(opened.db, args);
     for (const { buildId, from, to } of stale)
@@ -186,16 +250,23 @@ async function main(args: Args): Promise<void> {
     const verb = args.apply ? "recomputed" : "would recompute";
     process.stdout.write(`${verb} ${stale.length} build verdicts\n`);
     if (!args.apply && stale.length) process.stdout.write("nothing written: pass --apply\n");
+    if (opened.requests) process.stdout.write(`${opened.requests()} D1 HTTP API requests\n`);
   } finally {
     await opened.close();
   }
 }
 
+/** The message, then each cause's: Drizzle wraps what the D1 HTTP callback throws in "Failed query". */
+export function errorText(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  return error.cause === undefined ? error.message : `${error.message}\n${errorText(error.cause)}`;
+}
+
 if (import.meta.main) {
   try {
-    await main(parseArgs(process.argv.slice(2), process.env));
+    await main(parseArgs(process.argv.slice(2), process.env), process.env);
   } catch (error) {
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    process.stderr.write(`${errorText(error)}\n`);
     process.exit(2);
   }
 }
