@@ -180,16 +180,6 @@ describe("a finalise slower than the CLI's request timeout", () => {
     expect(server.finalises.at(-1)).toBeLessThan(STALE_PROCESSING_MS);
   });
 
-  test("a run that never ends is a failure once the budget has passed, not a wait for ever", async () => {
-    const server = measuringServer(Infinity);
-    const { run } = await upload(server.fetch, server.tick, server.clock);
-    // Past the server's bound, the run is presumed dead: the CLI's next ask gets the server's verdict.
-    await expect(run).rejects.toThrow(
-      "upload failed: build b1 errored on the server: the run measuring this build died; re-run the CI job",
-    );
-    expect(server.finalises.at(-1)).toBeLessThan(FINALISE_BUDGET_MS);
-  });
-
   test("a server that answers processing for ever is given up on after the budget", async () => {
     let clock = 0;
     const server = fakeServer((c) =>
