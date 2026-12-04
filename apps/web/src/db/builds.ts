@@ -26,7 +26,7 @@ import {
 } from "./schema";
 import { buildShots, unchangedShots } from "./schema-unchanged-shots";
 import { shotById } from "./unchanged-shots";
-import { dropEntry } from "./held-entries";
+import { entryKeyed } from "./held-entries";
 
 export type Build = typeof builds.$inferSelect;
 
@@ -268,8 +268,7 @@ export async function putSnapshot(
   const { fields, reuse } = await rowFields({ db, blobs: timed, timer }, build, stem, sent);
   const { flake = null } = sent;
   const key = { name, platform, browser, viewport, theme };
-  // A key held as an `unchanged_shots` entry (sent by hash before) now takes this row instead.
-  await timeIf(timer, "db", () => dropEntry(db, build.id, key));
+  await hooks?.beforeRow?.();
   // The row is written only while the build is still `uploading`, in the same statement: a
   // finalise between the check above and here (PS-398) leaves no row and no change to one.
   const [row] = await timeIf(timer, "db", () =>
@@ -301,6 +300,12 @@ export async function putSnapshot(
       .returning({ id: snapshots.id, flakeId: snapshots.flakeId }),
   );
   if (!row) throw new BuildFinalisedError();
+  // A key held as an `unchanged_shots` entry (sent by hash before) now takes this row instead.
+  // Dropped after the row is written: a batch's entry written meanwhile is dropped here, and one
+  // written after it finds the row and is not written (`putHeldSnapshots`). Whatever the build's
+  // status: a finalise since the row was written leaves the entry beside it otherwise.
+  await hooks?.beforeDrop?.();
+  await timeIf(timer, "db", () => db.delete(unchangedShots).where(entryKeyed(build.id, key)));
   if (await reuseRefused({ db, blobs: timed, hooks }, build.projectId, { rowId: row.id, ...reuse }))
     throw new ImageUnknownError();
   await timeIf(timer, "flake", () =>

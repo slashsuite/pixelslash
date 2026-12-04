@@ -44,6 +44,7 @@ ENV PIXELSLASH_IMAGE_VERSION=${PIXELSLASH_IMAGE_VERSION} \
 
 WORKDIR /opt/pixelslash
 COPY package.json bun.lock ./
+COPY patches patches/
 COPY packages/engine/package.json packages/engine/
 COPY packages/cli/package.json packages/cli/
 RUN bun install --frozen-lockfile --production

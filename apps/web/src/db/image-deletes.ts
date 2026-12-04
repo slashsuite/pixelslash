@@ -26,6 +26,12 @@ const POLL_MS = 200;
 export type UploadHooks = {
   /** Runs after the row is written and before the marks are read. */
   afterRow?: (() => Promise<void>) | undefined;
+  /** Runs after a PUT's checks and before it writes its row. */
+  beforeRow?: (() => Promise<void>) | undefined;
+  /** Runs after a PUT has written its row and before it drops the entry under its key. */
+  beforeDrop?: (() => Promise<void>) | undefined;
+  /** Runs after a batch of held shots has decided its entries and before it writes them. */
+  beforeEntries?: (() => Promise<void>) | undefined;
   now?: (() => number) | undefined;
   sleep?: ((ms: number) => Promise<void>) | undefined;
 };

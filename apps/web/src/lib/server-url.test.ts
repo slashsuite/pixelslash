@@ -19,6 +19,10 @@ describe("serverUrlOf", () => {
     expect(serverUrlOf("https://x//", origin)).toBe("https://x");
   });
 
+  it("trims the public URL before it is checked and used", () => {
+    expect(serverUrlOf(" https://x ", origin)).toBe("https://x");
+  });
+
   it("falls back to the request origin on a value that is not an http(s) URL", () => {
     expect(serverUrlOf("x.example.com", origin)).toBe(origin);
     expect(serverUrlOf("ftp://x", origin)).toBe(origin);
