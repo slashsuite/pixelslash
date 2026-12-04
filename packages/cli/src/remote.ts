@@ -102,7 +102,7 @@ export async function listProjects(client: ApiClient): Promise<Project[]> {
 const listed = (projects: Project[]) =>
   projects.map((p) => `  ${p.name} (${p.org}) ${p.id}`).join("\n");
 
-/** A subproject named by `--project`: refused, with how an upload names it. */
+/** A subproject named by `--project`: refused, naming the `--project` and `--subproject` that reach it. */
 function notASubproject(project: Project, projects: Project[]): Project {
   if (project.parentId === null) return project;
   const parent = projects.find((p) => p.id === project.parentId);

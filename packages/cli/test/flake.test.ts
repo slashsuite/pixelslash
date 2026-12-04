@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { afterAll, describe, expect, test } from "vitest";
+import { afterAll, describe, expect, test, vi } from "vitest";
 import { UNSTABLE_EXIT } from "../src/flake.ts";
 import { run } from "../src/run.ts";
 import { capture, cleanup, servePaths, tmp } from "./support.ts";
@@ -127,6 +127,34 @@ describe("a subproject's flakes", () => {
     expect(await run(asProject, named.io, { fetch: subServer().fetch, cwd, env })).toBe(2);
     expect(named.stderr).toContain("name it with --project uislash --subproject overview");
   });
+
+  test("--project naming a subproject by its name is a usage error naming --subproject", async () => {
+    const [cwd, api, cap] = [await tmp(), subServer(), capture()];
+    const argv = ["flakes", "--server", SERVER, "--project", "overview"];
+    expect(await run(argv, cap.io, { fetch: api.fetch, cwd, env })).toBe(2);
+    expect(cap.stderr).toContain(
+      '"overview" is a subproject: --project names a top-level project; name it with --project uislash --subproject overview',
+    );
+    expect(api.seen.some((p) => p.endsWith("/flakes"))).toBe(false);
+  });
+
+  test("the config's upload.subproject is not a fallback: without --subproject, the top-level project's flakes", async () => {
+    const [cwd, api, cap] = [await tmp(), subServer(), capture()];
+    await Bun.write(
+      join(cwd, "pixelslash.config.json"),
+      JSON.stringify({
+        baseUrl: "http://127.0.0.1:9",
+        routes: ["/"],
+        upload: { project: "uislash", subproject: "overview" },
+      }),
+    );
+    expect(await run(["flakes", "--server", SERVER], cap.io, { fetch: api.fetch, cwd, env })).toBe(
+      0,
+    );
+    expect(api.seen).toContain("/api/v1/projects/p1/flakes");
+    expect(api.seen).not.toContain("/api/v1/projects/p2/flakes");
+    expect(cap.stdout).toContain("no open flakes in uislash");
+  });
 });
 
 const flakeArgs = (id: string, ...more: string[]) => ["flake", id, "--server", SERVER, ...more];
@@ -175,6 +203,32 @@ describe("pixelslash flake", () => {
     const post = api.seen.find((s) => s.method === "POST");
     expect(post?.path).toBe("/api/v1/flakes/f2/resolve");
     expect(JSON.parse(post?.body ?? "")).toEqual({ note: "fonts pinned" });
+  }, 60_000);
+
+  test("every run image is on disk when the command returns", async () => {
+    const [cwd, api, cap] = [await project(), server(), capture()];
+    const out = join(cwd, "pixelslash-flake");
+    // Each run image lands a little after its write is called, so only an awaited write is there
+    // by the time the command returns.
+    const write = Bun.write;
+    const slow = vi.spyOn(Bun, "write").mockImplementation(async (...args) => {
+      const [to] = args;
+      if (typeof to === "string" && to.includes(join("runs", "run"))) await Bun.sleep(200);
+      return write.apply(Bun, args);
+    });
+    try {
+      const code = await run(flakeArgs("f2", "--runs", "2"), cap.io, {
+        fetch: api.fetch,
+        cwd,
+        env,
+      });
+      expect(code).toBe(0);
+      expect(slow).toHaveBeenCalled();
+      expect(await Bun.file(join(out, "runs", "run1.png")).exists()).toBe(true);
+      expect(await Bun.file(join(out, "runs", "run2.png")).exists()).toBe(true);
+    } finally {
+      slow.mockRestore();
+    }
   }, 60_000);
 
   test("--write writes only the change the user picks, and nothing on an empty answer", async () => {
