@@ -1,4 +1,4 @@
-import { actorUser } from "#/db/actor";
+import { actorBuild, actorUser } from "#/db/actor";
 import { buildProject, projectIdOf, skippedBuild } from "./build-target";
 import { type Build, createBuild, finaliseBuild, putSnapshot } from "#/db/builds";
 import { putHeldSnapshots } from "#/db/held-snapshots";
@@ -45,6 +45,7 @@ import {
   tokenActor,
 } from "./render";
 import { RENDER_ENDPOINTS } from "./render-endpoints";
+import { reconcileSometimes, waitingPastGrace } from "./render-reconcile";
 import {
   type ApiDeps,
   type BuildOwner,
@@ -97,6 +98,8 @@ async function startBuild(ctx: Ctx): Promise<Response> {
   await endIfLate(ctx, project.id, id, { ...input, renderPlan });
   await endAbandoned(ctx, project.id);
   await supersedeOlderHeads(ctx, project, input);
+  // A self-host fires no cron: a new build is when the server looks for bundle builds its renderer lost.
+  await reconcileSometimes(ctx);
   return json({ id, diffLocation: project.diffLocation }, 201);
 }
 
@@ -185,6 +188,18 @@ const picks = (ctx: Ctx): BaselinesCtx => ({
   imageSecret: ctx.imageSecret,
 });
 
+/**
+ * `GET /builds/:id`. A CLI's `--wait` polls it, so a bundle build its renderer lost (down when it
+ * was finalised) is handed again from here, and the wait does not run on to the abandoned sweep.
+ */
+async function readBuild(ctx: Ctx, p: string[]): Promise<Response> {
+  if (ctx.render) {
+    const { build } = await actorBuild(ctx.db, ctx.actor, at(p, 0));
+    if (waitingPastGrace(build)) await reconcileSometimes(ctx);
+  }
+  return getBuild(reads(ctx), at(p, 0));
+}
+
 /** The read-only pick: a CI token's own project, or the one a personal token names. */
 async function preview(ctx: Ctx): Promise<Response> {
   const body = await jsonBody(ctx.request);
@@ -248,7 +263,7 @@ export const ENDPOINTS: readonly Endpoint[] = [
     path: "/api/v1/flakes/:id/resolve",
     run: async (ctx, p) => resolveProjectFlake(reads(ctx), at(p, 0), await jsonBody(ctx.request)),
   },
-  { method: "GET", path: "/api/v1/builds/:id", run: byId(getBuild) },
+  { method: "GET", path: "/api/v1/builds/:id", run: readBuild },
   { method: "GET", path: "/api/v1/builds/:id/parity", run: byId(getParity) },
   { method: "GET", path: "/api/v1/snapshots/:id", run: byId(getSnapshot) },
   { method: "POST", path: "/api/v1/snapshots/:id/review", run: reviewShot },

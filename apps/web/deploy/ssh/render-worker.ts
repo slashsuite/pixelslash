@@ -10,10 +10,15 @@
  *   DELETE /jobs/:buildId           -> 200 { dropped: "queued" | "rendering" | null }: the server
  *                                      ended the build (a newer head of its pull request), so a
  *                                      queued one is dropped and one being rendered is stopped
- *   GET /health                     -> 200 { queued, rendering: [buildId, ...] }
+ *   GET /health                     -> 200 { queued, queuedIds: [buildId, ...],
+ *                                      rendering: [buildId, ...], spent: [buildId, ...] }: spent
+ *                                      are builds given up on; the server reads it to find a
+ *                                      bundle build this worker never got, or lost, and hands it again
  *
  * A restart loses no build. `RENDER_QUEUE` names a file (mode 600) that holds the queue and the
- * builds being rendered, written on every change; a new worker renders them again, in order. A stop
+ * builds being rendered, written and flushed to disk on every change (`writeDurably`), so a power cut
+ * keeps it too; a new worker renders them again, in order. A build the server handed here and this
+ * worker never kept the server hands again, from `/health` (`reconcileRenderQueue`). A stop
  * (SIGTERM) lets the builds being rendered finish, starts no other and keeps taking jobs into the
  * file, then exits, so a deploy's restart waits for the renders rather than dropping them. A build the
  * worker was killed under (a crash, the memory limit, a stop that ran out of time) is started again,
@@ -29,7 +34,8 @@
  * `pixelslash-render.service` runs it; `apps/web/README.md`, "Run it on the Proxmox server", says
  * how it is turned on.
  */
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import * as fs from "node:fs";
+import { dirname } from "node:path";
 import {
   type RenderJob,
   type RenderOptions,
@@ -53,6 +59,53 @@ export type Kept = RenderJob & { starts: number };
 
 /** Where the queue outlives the process: what `load` returns is what the last `save` wrote. */
 export type QueueStore = { load(): Kept[]; save(jobs: Kept[]): void };
+
+/** The file calls a save makes; a test passes its own to see their order. */
+export type SaveFs = {
+  openSync: (path: string, flags: string, mode?: number) => number;
+  writeSync: (fd: number, text: string) => number;
+  fsyncSync: (fd: number) => void;
+  closeSync: (fd: number) => void;
+  renameSync: (from: string, to: string) => void;
+  rmSync: (path: string, opts: { force: boolean }) => void;
+};
+
+const nodeFs: SaveFs = fs;
+
+/**
+ * Write `text` to `path` so a crash or a power cut leaves either the old file or the new one,
+ * whole: written beside it (mode 600), flushed to disk, renamed over it, then the directory flushed
+ * so the rename itself is on disk. A failed write removes what it left beside it and throws.
+ */
+export function writeDurably(path: string, text: string, io: SaveFs = nodeFs): void {
+  const next = `${path}.next`;
+  try {
+    // One a killed save left may have another mode; `openSync` sets 600 only on a file it creates.
+    io.rmSync(next, { force: true });
+    const fd = io.openSync(next, "w", 0o600);
+    try {
+      io.writeSync(fd, text);
+      io.fsyncSync(fd);
+    } finally {
+      io.closeSync(fd);
+    }
+    io.renameSync(next, path);
+  } catch (e) {
+    io.rmSync(next, { force: true });
+    throw e;
+  }
+  // Best effort: some file systems refuse to open or flush a directory, and the file is already whole.
+  try {
+    const dir = io.openSync(dirname(path), "r");
+    try {
+      io.fsyncSync(dir);
+    } finally {
+      io.closeSync(dir);
+    }
+  } catch {
+    // The rename stands; only its durability across a power cut is not proven.
+  }
+}
 
 type WorkerOptions = {
   store?: QueueStore;
@@ -80,12 +133,12 @@ const isKept = (v: unknown): v is Kept =>
   v.starts >= 0;
 
 /** The queue in a file, replaced whole on each save; a file that cannot be read is an empty queue. */
-export function fileStore(path: string, warn: Log): QueueStore {
+export function fileStore(path: string, warn: Log, io: SaveFs = nodeFs): QueueStore {
   return {
     load() {
       let text: string;
       try {
-        text = readFileSync(path, "utf8");
+        text = fs.readFileSync(path, "utf8");
       } catch {
         return [];
       }
@@ -101,11 +154,8 @@ export function fileStore(path: string, warn: Log): QueueStore {
       return [];
     },
     save(jobs) {
-      // Written beside it and renamed over it, so a kill mid-write leaves the last whole queue.
-      const next = `${path}.next`;
       try {
-        writeFileSync(next, JSON.stringify(jobs), { mode: 0o600 });
-        renameSync(next, path);
+        writeDurably(path, JSON.stringify(jobs), io);
       } catch (e) {
         warn(`the render queue was not saved to ${path}: ${String(e)}`);
       }
@@ -114,6 +164,18 @@ export function fileStore(path: string, warn: Log): QueueStore {
 }
 
 const kept = ({ buildId, token, starts }: Kept): Kept => ({ buildId, token, starts });
+
+/**
+ * `GET /health`: how many wait, which, the builds being rendered, each in order, and the builds
+ * given up on whose error has not reached the server yet (`spent`). The server hands none of them again.
+ */
+const health = (queue: Kept[], current: Kept[], spent: Kept[]) =>
+  Response.json({
+    queued: queue.length,
+    queuedIds: queue.map((job) => job.buildId),
+    rendering: current.map((job) => job.buildId),
+    spent: spent.map((job) => job.buildId),
+  });
 
 /** The log line for one finished render. */
 function rendered(job: RenderJob, outcome: RenderOutcome, started: number): string {
@@ -252,7 +314,8 @@ export function renderWorker(
     if (!isJob(job))
       return Response.json({ error: "a job is { buildId, token }" }, { status: 400 });
     // A finalise the CLI retried after a lost reply hands the same build again: it is taken once.
-    if ([...current, ...queue].some((q) => q.buildId === job.buildId))
+    // A build given up on is not taken again: it may be what kills this worker.
+    if ([...current, ...queue, ...spent].some((q) => q.buildId === job.buildId))
       return Response.json({ queued: queue.length }, { status: 202 });
     if (queue.length >= MAX_QUEUED)
       return Response.json({ error: "the render queue is full" }, { status: 503 });
@@ -271,8 +334,7 @@ export function renderWorker(
     // A page on this loopback cannot send a DELETE to another origin without a preflight either.
     const dropped = /^\/jobs\/([^/]+)$/.exec(pathname)?.[1];
     if (request.method === "DELETE" && dropped) return drop(dropped, { queue, aborts, save, log });
-    if (request.method === "GET" && pathname === "/health")
-      return Response.json({ queued: queue.length, rendering: rendering() });
+    if (request.method === "GET" && pathname === "/health") return health(queue, current, spent);
     return new Response(null, { status: 404 });
   }
 

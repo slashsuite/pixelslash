@@ -1027,8 +1027,14 @@ queued job or stops one mid-render (`docs/storybook-bundle-render.md`, section 4
 `dropped from the queue` or `stopping` for each, without the token.
 
 A restart drops no build. The renderer keeps its queue, and the builds it is rendering, in
-`/var/lib/pixelslash-render/queue.json` (mode 600: it holds each build's render token), and a new
-renderer renders them again, in order. A stop (a deploy, `systemctl restart`) lets the builds being
+`/var/lib/pixelslash-render/queue.json` (mode 600: it holds each build's render token), written
+and flushed to disk on every change, and a new renderer renders them again, in order. A bundle
+build the renderer never kept (it was down when the CLI finalised, or lost the job before that
+write) is handed to it again by the API: when a CLI polls a bundle build still `uploading` a minute
+after it opened, or a new build is opened, the API reads the renderer's `GET /health` (at most
+every 30 seconds) and sends each such build whose bundle is stored and that the renderer neither
+queues, renders nor has given up on, with a new render token. A renderer that cannot be read, or whose queue is
+full, changes no build; the abandoned sweep still ends one that never renders. A stop (a deploy, `systemctl restart`) lets the builds being
 rendered finish, starts no other, then exits; it has up to 20 minutes (`TimeoutStopSec`). A deploy
 queues the renderer's restart (`systemctl restart --no-block`) rather than waiting on it, so it ends
 while those builds finish.

@@ -42,7 +42,7 @@ const MAX_BUNDLE_BYTES = 64 * 1024 * 1024;
 /** The longest render error kept. */
 const MAX_RENDER_ERROR = 4000;
 
-type RenderCtx = {
+export type RenderCtx = {
   db: Db;
   store: RawBlobStore;
   request: Request;
@@ -52,7 +52,7 @@ type RenderCtx = {
 };
 type Owner = { orgId: string };
 
-const bundleKey = (buildId: string) => `builds/${buildId}/bundle.tar.gz`;
+export const bundleKey = (buildId: string) => `builds/${buildId}/bundle.tar.gz`;
 
 /**
  * The create-build body's `render`: absent for a client capture, else `{kind: "bundle", plan}`,
