@@ -12,6 +12,9 @@ import { unfinished } from "#/db/server-timings";
  * next finalise may take it over. It must outlast any run that is still going (the request is
  * capped at 30 s of CPU, and R2 waits add wall time, not CPU) and stay short enough that a
  * client retrying finalise is not left waiting on a corpse. Five minutes is ten times the cap.
+ * The CLI gives up on a finalise request well inside it (`FINALIZE_TIMEOUT_MS`, two minutes) and
+ * then asks again while the build reads `processing`, so its first retry finds a live run's claim
+ * fresh; `finalize-timing.test.ts` keeps the two apart.
  *
  * The claim is a lease, and the build status writes are fenced on it (PS-392): the end of a run
  * writes its verdict or its error only where `status` is `processing` and `processingStartedAt` is

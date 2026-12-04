@@ -44,6 +44,8 @@ export type Client = {
   token: string;
   warn: (message: string) => void;
   sleep: (ms: number) => Promise<void>;
+  /** The clock a wait across requests is counted on. Default `Date.now`. */
+  now?: () => number;
   /** The command speaking, for its errors and warnings: `check` fails as "check failed". Default `upload`. */
   verb?: "upload" | "check";
   /**
@@ -62,6 +64,8 @@ export type Call = {
   contentType?: string;
   /** The reply is bytes, not JSON: a baseline image, or a bundle the renderer fetches. */
   png?: true;
+  /** How long one attempt waits for its answer; past it the attempt failed and may be tried again. */
+  timeoutMs?: number;
 };
 
 /** One attempt's outcome: the reply, or why there is none and whether another try may get one. */
@@ -124,9 +128,17 @@ async function attempt(client: Client, call: Call): Promise<Attempt> {
   let res: Response;
   try {
     const init = requestOf(client, call);
-    res = await client.fetch(`${client.base}${call.path}`, init);
+    const timed =
+      call.timeoutMs === undefined ? {} : { signal: AbortSignal.timeout(call.timeoutMs) };
+    res = await client.fetch(`${client.base}${call.path}`, { ...init, ...timed });
   } catch (e) {
-    const message = `${call.method} ${client.base}${shown}: ${e instanceof Error ? e.message : String(e)}`;
+    const why =
+      e instanceof Error && e.name === "TimeoutError" && call.timeoutMs !== undefined
+        ? `no answer within ${call.timeoutMs / 1000} s`
+        : e instanceof Error
+          ? e.message
+          : String(e);
+    const message = `${call.method} ${client.base}${shown}: ${why}`;
     return { ok: false, message, transient: true };
   }
   if (res.ok) {
