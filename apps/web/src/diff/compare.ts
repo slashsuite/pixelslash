@@ -216,19 +216,57 @@ export function timedComparer(compare: Comparer, now: () => number, started: num
   };
 }
 
-/** A PNG's size from its IHDR header, the only part of the baseline a CI check reads. */
-function pngSize(png: Buffer): { width: number; height: number } {
-  if (png.length < 24) throw new Error("the baseline is too short to be a PNG");
-  return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
+/** The bytes of a PNG up to the end of its IHDR: signature, chunk header, width and height. */
+const PNG_HEAD = 24;
+
+/**
+ * The first `PNG_HEAD` bytes of a stored image, and no more: the rest of the stream is cancelled,
+ * so a full-page PNG is not pulled into the isolate for the eight bytes of its size.
+ */
+async function readHead(blobs: BlobStore, key: string): Promise<Buffer> {
+  const stream = await blobs.get(key);
+  if (!stream) throw new Error(`image ${key} is missing from storage`);
+  const reader = stream.getReader();
+  try {
+    return (await headOf(reader, [], 0)).subarray(0, PNG_HEAD);
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+}
+
+/** The chunks a reader gives until they hold `PNG_HEAD` bytes, or the stream ends. */
+async function headOf(
+  reader: ReadableStreamDefaultReader,
+  parts: Uint8Array[],
+  got: number,
+): Promise<Buffer> {
+  if (got >= PNG_HEAD) return Buffer.concat(parts);
+  const chunk = await reader.read();
+  if (chunk.done) return Buffer.concat(parts);
+  const value: unknown = chunk.value;
+  if (!(value instanceof Uint8Array))
+    throw new Error("the image stream gave something other than bytes");
+  return headOf(reader, [...parts, value], got + value.length);
+}
+
+/** A stored image's size, read from its PNG header alone. */
+async function storedSize(
+  blobs: BlobStore,
+  key: string,
+): Promise<{ width: number; height: number }> {
+  const size = readPngSize(await readHead(blobs, key));
+  if (!size) throw new Error(`image ${key} is not a PNG`);
+  return size;
 }
 
 /**
  * A CI project's comparison: the result the CLI sent for this baseline, checked against the
- * baseline's own size, never re-measured. The baseline is read for its header and not decoded.
+ * baseline's own size, never re-measured. The size is the one its upload recorded; only a shot
+ * stored without one has its header read from storage, never the whole image.
  */
 export function ciComparer(blobs: BlobStore): Comparer {
   return async (shot, baseline) => {
-    const size = pngSize(await readBlob(blobs, baseline.imageKey));
+    const size = baseline.imageSize ?? (await storedSize(blobs, baseline.imageKey));
     const checked = checkCiResult(shot.ciResults, { id: baseline.id, size }, shot.diffOptions);
     return {
       changed: checked.changed,
