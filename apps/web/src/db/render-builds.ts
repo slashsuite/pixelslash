@@ -1,5 +1,5 @@
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
-import { and, eq, inArray, isNotNull, min, ne, or } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, min, ne, or } from "drizzle-orm";
 import type { Db } from "./db";
 import { builds, projects } from "./schema";
 
@@ -34,6 +34,51 @@ export async function errorRenderBuild(db: Db, buildId: string, message: string)
 const supersededReason = (commitSha: string, prNumber: number) =>
   `superseded: commit ${commitSha.slice(0, 7)} of pull request #${prNumber} is a newer head, so this build was not rendered`;
 
+/** The builds of pull request `prNumber` in the group of `projectId` (its root project and the root's subprojects), or null when there is no such project. */
+async function onPullRequest(db: Db, projectId: string, prNumber: number) {
+  const [project] = await db
+    .select({ id: projects.id, parent: projects.parentProjectId })
+    .from(projects)
+    .where(eq(projects.id, projectId));
+  if (!project) return null;
+  const root = project.parent ?? project.id;
+  const group = db
+    .select({ id: projects.id })
+    .from(projects)
+    .where(or(eq(projects.id, root), eq(projects.parentProjectId, root)));
+  return and(inArray(builds.projectId, group), eq(builds.prNumber, prNumber));
+}
+
+/**
+ * A bundle build opened by an older CI run after a newer head was seen ends at once: a late build
+ * of a run CI did not cancel in time. It is late when a build of the pull request, across the
+ * project's group, is at another commit and has a higher `ciRunId` (any status, any kind). It then
+ * ends `errored`, superseded by that head, before its bundle is sent, so it never reaches the
+ * renderer. A build with no run id, or of a run against one with none, is not late: arrival then
+ * orders heads, and this build is the newest to arrive.
+ */
+export async function endLateBundleBuild(
+  db: Db,
+  projectId: string,
+  buildId: string,
+  {
+    commitSha,
+    prNumber,
+    ciRunId = null,
+  }: { commitSha: string; prNumber: number | null; ciRunId?: number | null },
+): Promise<void> {
+  if (prNumber === null || ciRunId === null) return;
+  const onPr = await onPullRequest(db, projectId, prNumber);
+  if (!onPr) return;
+  const [newer] = await db
+    .select({ commitSha: builds.commitSha })
+    .from(builds)
+    .where(and(onPr, ne(builds.commitSha, commitSha), gt(builds.ciRunId, ciRunId)))
+    .orderBy(desc(builds.ciRunId))
+    .limit(1);
+  if (newer) await errorRenderBuild(db, buildId, supersededReason(newer.commitSha, prNumber));
+}
+
 /**
  * A new head of a pull request makes the bundle builds of its older heads moot: they would render,
  * at minutes each, only for a commit nobody reviews, and the new head's builds wait behind them in
@@ -63,17 +108,8 @@ export async function supersedeBundleBuilds(
   }: { commitSha: string; prNumber: number | null; ciRunId?: number | null },
 ): Promise<string[]> {
   if (prNumber === null) return [];
-  const [project] = await db
-    .select({ id: projects.id, parent: projects.parentProjectId })
-    .from(projects)
-    .where(eq(projects.id, projectId));
-  if (!project) return [];
-  const root = project.parent ?? project.id;
-  const group = db
-    .select({ id: projects.id })
-    .from(projects)
-    .where(or(eq(projects.id, root), eq(projects.parentProjectId, root)));
-  const onPr = and(inArray(builds.projectId, group), eq(builds.prNumber, prNumber));
+  const onPr = await onPullRequest(db, projectId, prNumber);
+  if (!onPr) return [];
   const waiting = await db
     .select({ id: builds.id, commitSha: builds.commitSha, ciRunId: builds.ciRunId })
     .from(builds)

@@ -7,7 +7,12 @@ import { ABANDONED_AFTER_MS } from "#/db/abandoned";
 import type { Actor } from "#/db/actor";
 import type { Build } from "#/db/builds";
 import type { Db } from "#/db/db";
-import { errorRenderBuild, renderBuildRow, supersedeBundleBuilds } from "#/db/render-builds";
+import {
+  endLateBundleBuild,
+  errorRenderBuild,
+  renderBuildRow,
+  supersedeBundleBuilds,
+} from "#/db/render-builds";
 import { type CheckRunDeps, syncCheckRuns } from "#/github/check-run";
 import { reportError } from "#/server/sentry";
 import { type RawBlobStore, orgBlobs } from "#/storage/blobs";
@@ -81,8 +86,11 @@ function bundleBuild(build: Build): string {
   return build.renderPlan;
 }
 
+/** Refuses a build past `uploading`, with the reason it was ended when it has one (superseded, say). */
 function uploading(build: Build): void {
-  if (build.status !== "uploading") throw new BadRequest(`build is ${build.status}, not uploading`);
+  if (build.status === "uploading") return;
+  const why = build.status === "errored" && build.error ? `: ${build.error}` : "";
+  throw new BadRequest(`build is ${build.status}, not uploading${why}`);
 }
 
 /** `PUT /builds/:id/bundle`: the archive, checked from its first entry, stored with the build. */
@@ -198,6 +206,31 @@ export async function supersedeOlderHeads(
   );
   if (ctx.checkRuns) await syncCheckRuns({ db: ctx.db, ...ctx.checkRuns }, ended).catch(warn);
   return ended;
+}
+
+/**
+ * A bundle build just opened by an older CI run than a head the pull request already has ends at
+ * once (`endLateBundleBuild`), so its CLI is refused the bundle with the reason. The POST still
+ * answers 201: the build was made. No status is posted for it; it never rendered. Best effort, as
+ * the supersede is.
+ */
+export async function endIfLate(
+  ctx: RenderCtx,
+  projectId: string,
+  buildId: string,
+  {
+    renderPlan,
+    ...head
+  }: {
+    commitSha: string;
+    prNumber: number | null;
+    ciRunId?: number | null;
+    renderPlan: string | null;
+  },
+): Promise<void> {
+  // A client capture's run sends its own shots; only a bundle build waits on the renderer.
+  if (renderPlan === null) return;
+  await endLateBundleBuild(ctx.db, projectId, buildId, head).catch(warn);
 }
 
 /** The bundle is the renderer's input only: once its shots are in, it goes. */

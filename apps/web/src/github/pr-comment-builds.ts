@@ -1,4 +1,17 @@
-import { and, count, desc, eq, isNull, notInArray, or, sql } from "drizzle-orm";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  ne,
+  notExists,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { explaining } from "#/ai/explain-pending";
 import { countBuilds, emptyCounts } from "#/db/build-counts";
@@ -40,13 +53,38 @@ const commentingOnRepo = (pr: PrKey, on: typeof projects | typeof tops = project
 /** Newest first; `created_at` has a second's resolution, so the insert order (`rowid`) breaks a tie. */
 const newestFirst = [desc(builds.createdAt), desc(sql`${builds}.rowid`)] as const;
 
+/** A build of the same PR and project group made before another, at another commit and by a newer CI run. */
+const earlier = alias(builds, "earlier_build");
+const groupMember = alias(projects, "group_member");
+
 /**
  * The commit of the PR's newest build with a verdict in any of the repo's projects (or their
  * subprojects): the PR's head as
  * we know it. A build still uploading or diffing does not move it, so the comment keeps the last
- * verdict until the new commit has one.
+ * verdict until the new commit has one. Nor does a late build: one made after a build of the PR,
+ * in its project group, at another commit and with a higher `ciRunId` (an older run that uploaded
+ * late, ended superseded as it opened), whether that newer head is still uploading or done.
  */
 export async function headOf(db: Db, pr: PrKey): Promise<string | null> {
+  const newerRunCameFirst = db
+    .select({ one: sql`1` })
+    .from(earlier)
+    .where(
+      and(
+        // By project, so the lookup takes the builds' project index rather than every build.
+        inArray(
+          earlier.projectId,
+          db
+            .select({ id: groupMember.id })
+            .from(groupMember)
+            .where(or(eq(groupMember.id, tops.id), eq(groupMember.parentProjectId, tops.id))),
+        ),
+        eq(earlier.prNumber, builds.prNumber),
+        ne(earlier.commitSha, builds.commitSha),
+        gt(earlier.ciRunId, builds.ciRunId),
+        sql`${earlier}.rowid < ${builds}.rowid`,
+      ),
+    );
   const [newest] = await db
     .select({ sha: builds.commitSha })
     .from(builds)
@@ -57,6 +95,7 @@ export async function headOf(db: Db, pr: PrKey): Promise<string | null> {
         commentingOnRepo(pr, tops),
         eq(builds.prNumber, pr.prNumber),
         notInArray(builds.status, ["uploading", "processing"]),
+        notExists(newerRunCameFirst),
       ),
     )
     .orderBy(...newestFirst)
