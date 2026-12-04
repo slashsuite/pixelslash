@@ -37,6 +37,7 @@ import { errorOf, failWith } from "./api-error";
 import {
   dispatchRender,
   dropBundle,
+  endIfLate,
   parseRender,
   reaches,
   renderRefusal,
@@ -93,6 +94,7 @@ async function startBuild(ctx: Ctx): Promise<Response> {
   )
     return fail(426, "this project diffs in CI; upgrade the CLI");
   const id = await createBuild(ctx.db, project.id, { ...input, renderPlan });
+  await endIfLate(ctx, project.id, id, { ...input, renderPlan });
   await endAbandoned(ctx, project.id);
   await supersedeOlderHeads(ctx, project, input);
   return json({ id, diffLocation: project.diffLocation }, 201);

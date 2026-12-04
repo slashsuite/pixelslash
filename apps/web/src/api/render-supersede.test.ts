@@ -99,18 +99,48 @@ describe("a newer head of a pull request", () => {
     expect(deletes.toSorted()).toEqual(dropped(late, same));
   });
 
-  test("orders heads by their CI run, so an older push that uploads late ends nothing of the newer head's", async () => {
-    const { deletes, open, statusOf } = await renderingServer();
+  test("orders heads by their CI run, so an older push that uploads late ends itself, not the newer head", async () => {
+    const { deps, acme, deletes, open, statusOf } = await renderingServer();
     // Push OLD (run 100), then NEW (run 101); NEW's run reaches the server first.
     const fresh = await open(head(NEW, { ciRunId: 101 }));
-    const late = await open(head(OLD, { ciRunId: 100 }));
+    const opened = await call(deps, "POST /api/v1/builds", acme.token, head(OLD, { ciRunId: 100 }));
+    expect(opened.status).toBe(201);
+    const late = await idOf(opened);
+    expect((await statusOf(fresh))?.status).toBe("uploading");
+    const row = await statusOf(late);
+    expect(row?.status).toBe("errored");
+    expect(row?.error).toMatch(/^superseded: commit ddddddd of pull request #7/);
+    expect(deletes).toEqual([]);
+    // Its CLI is refused the bundle, and told why.
+    const put = await call(deps, `PUT /api/v1/builds/${late}/bundle`, acme.token, "x");
+    expect(put.status).toBe(400);
+    expect(await put.text()).toContain("superseded: commit ddddddd of pull request #7");
+    // NEW's next build (a re-run keeps the run id) has nothing left to end.
+    await open(head(NEW, { ciRunId: 101 }));
     expect((await statusOf(fresh))?.status).toBe("uploading");
     expect(deletes).toEqual([]);
-    // NEW's next build (a re-run keeps the run id) ends the late OLD one.
-    await open(head(NEW, { ciRunId: 101 }));
-    expect((await statusOf(late))?.status).toBe("errored");
-    expect((await statusOf(fresh))?.status).toBe("uploading");
-    expect(deletes).toEqual(dropped(late));
+  });
+
+  test("a late run at the same commit, a client capture and a skipped build are not ended as they open", async () => {
+    const { deps, acme, open, statusOf } = await renderingServer();
+    const fresh = await open(head(NEW, { ciRunId: 101 }));
+    // The same commit from an older run is the same head, not an older one.
+    const same = await open(head(NEW, { ciRunId: 100 }));
+    const client = await open(newBuild({ commitSha: OLD, prNumber: 7, ciRunId: 100 }));
+    const skipped = await call(
+      deps,
+      "POST /api/v1/builds",
+      acme.token,
+      newBuild({ commitSha: OLD, prNumber: 7, ciRunId: 100, skipped: true }),
+    );
+    expect(skipped.status).toBe(201);
+    await inOrder([fresh, same, client], async (id) => {
+      expect((await statusOf(id))?.status).toBe("uploading");
+      return true;
+    });
+    const row = await statusOf(await idOf(skipped));
+    expect(row?.status).not.toBe("errored");
+    expect(row?.error).toBeNull();
   });
 
   test("a chained run sends the run it follows, so the older push's later chained upload ends nothing", async () => {
