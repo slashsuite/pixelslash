@@ -6,11 +6,7 @@ import { DEFAULT_FLAKE_RETRIES } from "./config-flake.ts";
 import { isHttpUrl } from "./routes.ts";
 import { UploadError, UsageError } from "./errors.ts";
 import type { FetchLike } from "./figma.ts";
-import {
-  FINALISE_BUDGET_MS,
-  FINALISE_POLL_DELAYS_MS,
-  FINALIZE_TIMEOUT_MS,
-} from "./finalize-timing.ts";
+import { FINALIZE_TIMEOUT_MS } from "./finalize-timing.ts";
 import { type FlakeOutcome, clearFlakeOutput, flakePass } from "./flake-upload.ts";
 import { type GitContext, type GitOptions, gitContext } from "./git.ts";
 import { identity, readManifest } from "./manifest.ts";
@@ -24,6 +20,7 @@ import {
   type Timings,
 } from "./timings.ts";
 import { type Client, isObj, send } from "./upload-client.ts";
+import { checkOutcome, finalise } from "./upload-finalise.ts";
 import { readShot } from "./upload-form.ts";
 import { shotSender } from "./upload-send.ts";
 import { withDiffPool } from "./diff-pool.ts";
@@ -122,93 +119,6 @@ export type UploadResult = {
    */
   timings: Timings;
 } & FlakeOutcome;
-
-/** How many finalises in a row may measure nothing before the CLI gives up on the build. */
-const FINALISE_STALLS = 3;
-
-/**
- * Finalise, and again until the server's measuring ends. The server diffs in the request, so the
- * reply is the outcome, except in two cases where a finalise sent again moves the build on:
- *
- * - `processing`: a run is still measuring the build. That is an earlier finalise's run, whose
- *   request this CLI gave up on after `FINALIZE_TIMEOUT_MS` (or whose answer was lost). The CLI
- *   waits and asks again until the run ends and the reply carries its outcome. The request timeout
- *   sits well inside the server's `STALE_PROCESSING_MS`, so the first ask comes while the claim is
- *   fresh: a CI project's build is then never errored as "died" by its own CLI's retry.
- * - `errored` with shots left (ob 1645): the run ran out of budget. The server resumes, measuring
- *   only what is not yet measured, so this is the CLI doing what a person would otherwise click. A
- *   slow shot can use a whole run's budget and measure nothing (one shot took 11 s on a wide
- *   change), so a count that does not fall is not the end: the CLI gives up after FINALISE_STALLS
- *   such replies in a row. An errored reply with no count left is failing for another reason and
- *   is not tried again.
- *
- * Both stop once `FINALISE_BUDGET_MS` has passed since the first finalise.
- */
-async function finalise(
-  client: Client,
-  id: string,
-  count: number,
-  timings: Timings | undefined,
-  timeoutMs: number,
-): Promise<unknown> {
-  const now = client.now ?? Date.now;
-  const started = now();
-  const overBudget = () => now() - started >= FINALISE_BUDGET_MS;
-  // `left` is the fewest shots still to measure so far, `stalls` the replies in a row that did not
-  // lower it, `polls` the replies in a row that met a run still going.
-  const tryFinalise = async (left: number, stalls: number, polls: number): Promise<unknown> => {
-    const reply = await send(client, {
-      step: "finalize",
-      method: "POST",
-      path: `/api/v1/builds/${id}/finalize`,
-      body: JSON.stringify({ snapshots: count, ...(timings ? { timings } : {}) }),
-      timeoutMs,
-    });
-    if (!isObj(reply)) return reply;
-    if (reply.status === "processing") {
-      if (overBudget()) return reply;
-      const wait =
-        FINALISE_POLL_DELAYS_MS[Math.min(polls, FINALISE_POLL_DELAYS_MS.length - 1)] ?? 0;
-      client.warn(
-        `upload: build ${id} is still being measured on the server; asking again in ${wait / 1000} s`,
-      );
-      await client.sleep(wait);
-      return tryFinalise(left, stalls, polls + 1);
-    }
-    if (reply.status !== "errored") return reply;
-    const unmeasured = reply.unmeasured;
-    if (typeof unmeasured !== "number" || unmeasured <= 0) return reply;
-    const stalled = unmeasured < left ? 0 : stalls + 1;
-    if (stalled >= FINALISE_STALLS || overBudget()) return reply;
-    client.warn(
-      `upload: ${unmeasured} of ${count} shots still to measure on the server; continuing`,
-    );
-    return tryFinalise(Math.min(left, unmeasured), stalled, 0);
-  };
-  return tryFinalise(Infinity, 0, 0);
-}
-
-/**
- * The outcome `finalise` ended on. `processing` means the server was still measuring when the
- * finalise budget ran out: nothing has a verdict yet. `errored` is a failed upload (PS-228):
- * `finalise` has already given up on it, so the server could not measure the build and a CI step
- * that read exit 0 would pass a build nobody diffed. The reason is the server's; the build page,
- * when the server names it, goes on the same line so the last line of stderr stays the
- * `UPLOAD FAILED:` one.
- */
-function checkOutcome(id: string, done: unknown): void {
-  if (!isObj(done)) return;
-  if (done.status === "processing")
-    throw new UploadError(
-      `upload failed: finalize: build ${id} was still being measured on the server after ${FINALISE_BUDGET_MS / 60_000} minutes`,
-    );
-  if (done.status === "errored") {
-    const page = typeof done.web_url === "string" && done.web_url ? ` (${done.web_url})` : "";
-    throw new UploadError(
-      `upload failed: build ${id} errored on the server: ${String(done.error)}${page}`,
-    );
-  }
-}
 
 export type OpenBuild = {
   id: string;
@@ -354,7 +264,11 @@ async function sendShots(
   const runTimings = uploadRun(timed, manifest.snapshots.length, loadStart);
   const sent = timingsToSend(opts.timings, started, log.finish(), runTimings);
   const timeoutMs = deps.finalizeTimeoutMs ?? FINALIZE_TIMEOUT_MS;
-  const done = await finalise(client, id, manifest.snapshots.length, sent, timeoutMs);
+  const done = await finalise(client, id, {
+    count: manifest.snapshots.length,
+    timings: sent,
+    timeoutMs,
+  });
   progress.finalised = true;
   checkOutcome(id, done);
   const outcome = await flakes.finish(manifest.snapshots);

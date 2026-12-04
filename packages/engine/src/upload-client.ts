@@ -119,7 +119,18 @@ function requestOf(client: Client, call: Call): RequestInit {
   else if (body instanceof Uint8Array)
     headers["content-type"] = call.contentType ?? "application/octet-stream";
   const sent = body instanceof Uint8Array ? new Blob([body]) : body;
-  return { method: call.method, headers, ...(sent === undefined ? {} : { body: sent }) };
+  const init: RequestInit = { method: call.method, headers };
+  if (sent !== undefined) init.body = sent;
+  if (call.timeoutMs !== undefined) init.signal = AbortSignal.timeout(call.timeoutMs);
+  return init;
+}
+
+/** Why a request got no answer: its own timeout, said in seconds, or the fetch's error. */
+function unanswered(e: unknown, call: Call): string {
+  if (!(e instanceof Error)) return String(e);
+  if (e.name === "TimeoutError" && call.timeoutMs !== undefined)
+    return `no answer within ${call.timeoutMs / 1000} s`;
+  return e.message;
 }
 
 async function attempt(client: Client, call: Call): Promise<Attempt> {
@@ -128,17 +139,9 @@ async function attempt(client: Client, call: Call): Promise<Attempt> {
   let res: Response;
   try {
     const init = requestOf(client, call);
-    const timed =
-      call.timeoutMs === undefined ? {} : { signal: AbortSignal.timeout(call.timeoutMs) };
-    res = await client.fetch(`${client.base}${call.path}`, { ...init, ...timed });
+    res = await client.fetch(`${client.base}${call.path}`, init);
   } catch (e) {
-    const why =
-      e instanceof Error && e.name === "TimeoutError" && call.timeoutMs !== undefined
-        ? `no answer within ${call.timeoutMs / 1000} s`
-        : e instanceof Error
-          ? e.message
-          : String(e);
-    const message = `${call.method} ${client.base}${shown}: ${why}`;
+    const message = `${call.method} ${client.base}${shown}: ${unanswered(e, call)}`;
     return { ok: false, message, transient: true };
   }
   if (res.ok) {
