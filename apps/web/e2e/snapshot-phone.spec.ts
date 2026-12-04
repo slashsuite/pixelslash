@@ -126,6 +126,42 @@ async function noControlCovered(page: Page) {
 }
 
 /**
+ * The app header grows after the page has loaded (as a wrapped line or a late font makes it), with
+ * the bar's own size unchanged: a control focused from the bottom of the page is scrolled fully
+ * below what sticks at the top, so the page's scroll padding followed the header, not its first
+ * height.
+ */
+async function headerGrows(page: Page) {
+  const grown = await page.evaluate(() => {
+    const header = document.querySelector("header");
+    if (!header) throw new Error("no app header");
+    const before = header.getBoundingClientRect().height;
+    header.style.paddingBottom = "160px";
+    return { before, after: header.getBoundingClientRect().height };
+  });
+  expect(grown.after, JSON.stringify(grown)).toBeGreaterThan(grown.before + 150);
+  // At 1:1 the tall shots make the page long enough to scroll a control out of view above.
+  await page.getByRole("radiogroup", { name: "Scale" }).getByRole("radio", { name: "1:1" }).click();
+  const controls = ["View mode", "Scale"].map((name) =>
+    page.getByRole("radiogroup", { name }).getByRole("radio", { checked: true }),
+  );
+  await inOrder(controls, async (control) => {
+    // Brought to the top of the view, as a link to it does: it stops at the scroll padding. (Focus
+    // centres a control, so it would clear even a padding measured once.)
+    await control.evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }));
+    const stuck = await stuckBottom(page);
+    const box = await control.evaluate((el) => {
+      const { top, bottom } = el.getBoundingClientRect();
+      return { top, bottom, height: innerHeight };
+    });
+    const seen = JSON.stringify({ stuck, box });
+    expect(box.top, `below what sticks: ${seen}`).toBeGreaterThanOrEqual(stuck - 0.5);
+    expect(box.bottom, `on screen: ${seen}`).toBeLessThanOrEqual(box.height);
+    return true;
+  });
+}
+
+/**
  * Each line of the breadcrumb as it is drawn: the text of every element in the trail with no element
  * inside it, grouped by the top of its box, left to right. A separator is such an element ("/"), so
  * a line that starts with one shows here as a line whose first word is "/".
@@ -223,6 +259,10 @@ for (const scheme of ["light", "dark"] as const) {
 
       await test.step("no control is under it, at any scroll", async () => {
         await noControlCovered(page);
+      });
+
+      await test.step("the header grows after load: a focused control still clears it", async () => {
+        await headerGrows(page);
       });
 
       await test.step("from sm, where the bar is the full one, the same check fails", async () => {
