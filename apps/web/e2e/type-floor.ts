@@ -10,6 +10,9 @@ export type Measured = { text: string; px: number; testid: string };
  * Every visible element with a non-blank text node of its own, and the font size the browser
  * computed for it. Visible means `checkVisibility` with opacity and visibility, in a box wider and
  * taller than 1 px, which leaves out `sr-only` text.
+ *
+ * Not measured: text inside a shadow root (`querySelectorAll` does not cross one), the value and
+ * placeholder of an input or textarea (not text nodes), and `::before` / `::after` content.
  */
 export function measureText(page: Page): Promise<Measured[]> {
   return page.evaluate(() => {
