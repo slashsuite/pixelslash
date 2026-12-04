@@ -176,12 +176,8 @@ export async function overlayFitOf(page: Page, name: string) {
   });
 }
 
-/**
- * The tops and bottoms of the Main and Branch panes of shot `name` (the figures round its images),
- * and the empty band under the page's content at the top of the page: the viewport's height less
- * the lowest bottom of the viewer and the side panel, in CSS px.
- */
-export async function layoutOf(page: Page, name: string) {
+/** The tops, bottoms and widths of the Main and Branch panes of shot `name` (the figures round its images), in CSS px. */
+export async function panesOf(page: Page, name: string) {
   await page.evaluate(() => window.scrollTo(0, 0));
   const pane = async (alt: string) => {
     const image = page.getByRole("img", { name: alt, exact: true });
@@ -193,19 +189,27 @@ export async function layoutOf(page: Page, name: string) {
       return { top, bottom, width };
     });
   };
-  const main = await pane(`${name} on main`);
-  const branch = await pane(`${name} on the branch`);
+  return { main: await pane(`${name} on main`), branch: await pane(`${name} on the branch`) };
+}
+
+/**
+ * The panes of shot `name` at Fit, side by side (`panesOf`), the viewer's width, and the empty band
+ * under the page's content at the top of the page: the viewport's height less the viewer's bottom,
+ * in CSS px. The side panel must be folded away, as it is at Fit: its column stretches to the
+ * page's height, so with it open the band would measure the column, not the content.
+ */
+export async function layoutOf(page: Page, name: string) {
+  await expect(
+    page.getByRole("button", { name: "Side panel", exact: true }),
+    "the side panel is folded at Fit",
+  ).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("complementary", { name: "Review panel" })).toHaveCount(0);
+  const { main, branch } = await panesOf(page, name);
   const { viewer, band } = await page.evaluate(() => {
     const section = document.querySelector('section[aria-label="Snapshot viewer"]');
     if (!section) throw new Error("no viewer on the page");
-    const viewerRect = section.getBoundingClientRect();
-    // The side panel is folded away at Fit; when it is open its bottom counts too.
-    const panel = document.querySelector('[aria-label="Review panel"]');
-    const lowest = Math.max(viewerRect.bottom, panel?.getBoundingClientRect().bottom ?? 0);
-    return {
-      viewer: viewerRect.width,
-      band: window.innerHeight - Math.min(lowest, window.innerHeight),
-    };
+    const { width, bottom } = section.getBoundingClientRect();
+    return { viewer: width, band: window.innerHeight - Math.min(bottom, window.innerHeight) };
   });
   return { main, branch, viewer, band };
 }

@@ -3,7 +3,8 @@ import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { expect, expectHydrated, open, test } from "./fixtures";
 import { SHA_MAIN, SHA_WORK, uploadBuild } from "./api-upload";
 import { png } from "./png";
-import { explanationAbove, fitOf, layoutOf, overlayFitOf } from "./snapshot-viewer";
+import { sql } from "./d1";
+import { explanationAbove, fitOf, layoutOf, overlayFitOf, panesOf } from "./snapshot-viewer";
 
 /**
  * Fit's size on a wide screen, measured: every shot fills the pane's width at one scale for its
@@ -204,7 +205,15 @@ test("at Fit a short wide pair stacks and fills the screen, light and dark", asy
   await test.step("a short pair stacks, each side wider than half the viewer", async () => {
     await shot("banner");
     const theme = page.getByRole("button", { name: /^Switch to (dark|light) theme$/ });
+    // Which theme the page opened in: the toggle names the other one.
+    const startDark =
+      (await page.getByRole("button", { name: "Switch to light theme" }).count()) > 0;
     await inOrder(["first", "second"], async (pass) => {
+      // The toggle really switched the theme: the second pass measures the other one.
+      const dark = (pass === "first") === startDark;
+      await expect(theme, `the ${pass} theme`).toHaveAccessibleName(
+        `Switch to ${dark ? "light" : "dark"} theme`,
+      );
       const layout = await layoutOf(page, "banner");
       const seen = `the ${pass} theme: ${JSON.stringify(layout)}`;
       expect(layout.branch.top, seen).toBeGreaterThanOrEqual(layout.main.bottom);
@@ -219,6 +228,29 @@ test("at Fit a short wide pair stacks and fills the screen, light and dark", asy
       await theme.click();
       return true;
     });
+  });
+
+  await test.step("a short pair keeps its two columns at 1:1, at Zoom, and with no diff result", async () => {
+    await shot("banner");
+    const columns = async (why: string) => {
+      const panes = await panesOf(page, "banner");
+      const seen = `${why}: ${JSON.stringify(panes)}`;
+      expect(Math.abs(panes.main.top - panes.branch.top), seen).toBeLessThanOrEqual(1);
+      expect(panes.branch.top, seen).toBeLessThan(panes.main.bottom);
+    };
+    await inOrder(["1:1", "Zoom to change"], async (scale) => {
+      await radioOf(page)(scale).click();
+      await expect(radioOf(page)(scale)).toHaveAttribute("aria-checked", "true");
+      await columns(scale);
+      return true;
+    });
+    // Nothing measured the pair (its diff was never stored): not known to be short, so not stacked.
+    const id = new URL(page.url()).pathname.split("/").pop();
+    sql(`UPDATE snapshots SET diff_result = NULL WHERE id = '${id}'`);
+    await page.reload();
+    await expectHydrated(page);
+    await expect(radioOf(page)("Fit")).toHaveAttribute("aria-checked", "true");
+    await columns("no diff result, at Fit");
   });
 
   await test.step("a tall pair keeps its two columns", async () => {
