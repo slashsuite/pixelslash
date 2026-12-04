@@ -96,6 +96,7 @@ describe("pixelslash whoami", () => {
     const cap = capture();
     const code = await run(["whoami", "--server", SERVER], cap.io, {
       env: { PIXELSLASH_TOKEN: USER_TOKEN },
+      sleep: async () => {},
       fetch: async () => {
         throw new Error("connection refused");
       },
@@ -103,7 +104,7 @@ describe("pixelslash whoami", () => {
     expect(code).toBe(3);
     expect(cap.stderr).toMatch(
       new RegExp(
-        `^GET /api/v1/me: cannot reach ${SERVER} at \\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z \\(connection refused\\)\\n$`,
+        `^GET /api/v1/me: cannot reach ${SERVER} at \\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z \\(connection refused\\) \\(after 6 tries\\)\\n$`,
       ),
     );
   });

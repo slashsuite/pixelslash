@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { apiClient, RemoteError, type FetchLike } from "../src/api.ts";
 
 const SERVER = "https://ps.example";
+const noWait = { sleep: async () => {} };
 
 const answering =
   (status: number, body: string, headers: Record<string, string> = {}): FetchLike =>
@@ -9,7 +10,7 @@ const answering =
     new Response(body, { status, headers });
 
 async function refused(fetch: FetchLike): Promise<string> {
-  const err = await apiClient(SERVER, "psu_secret", fetch)
+  const err = await apiClient(SERVER, "psu_secret", fetch, noWait)
     .get("/api/v1/projects")
     .then(
       () => undefined,
@@ -25,14 +26,14 @@ describe("a refused request", () => {
     const msg = await refused(answering(520, page, { "cf-ray": "a5c12f8309c3cd06-AMS" }));
     const head = page.slice(0, 200);
     expect(msg).toBe(
-      `GET /api/v1/projects -> 520 not the API's answer (cf-ray a5c12f8309c3cd06-AMS; body ${JSON.stringify(head)})`,
+      `GET /api/v1/projects -> 520 not the API's answer (cf-ray a5c12f8309c3cd06-AMS; body ${JSON.stringify(head)}) (after 6 tries)`,
     );
     expect(msg).not.toContain("psu_secret");
   });
 
   test("with no cf-ray and no body it says so", async () => {
     expect(await refused(answering(502, ""))).toBe(
-      "GET /api/v1/projects -> 502 not the API's answer (no cf-ray; empty body)",
+      "GET /api/v1/projects -> 502 not the API's answer (no cf-ray; empty body) (after 6 tries)",
     );
   });
 
@@ -65,7 +66,7 @@ describe("a request with no answer", () => {
     try {
       const url = `http://127.0.0.1:${server.port}`;
       const before = Date.now();
-      const err = await apiClient(url, "psu_secret", fetch)
+      const err = await apiClient(url, "psu_secret", fetch, noWait)
         .get("/api/v1/projects")
         .then(
           () => undefined,
@@ -84,5 +85,122 @@ describe("a request with no answer", () => {
     } finally {
       server.stop(true);
     }
+  });
+});
+
+/** A fetch that gives each answer in turn (an Error is thrown), and how many calls it took. */
+function inTurn(...answers: (() => Response | Error)[]): FetchLike & { calls: number } {
+  const fetch = Object.assign(
+    async (): ReturnType<FetchLike> => {
+      const next = answers[Math.min(fetch.calls++, answers.length - 1)]?.();
+      if (next instanceof Error) throw next;
+      if (!next) throw new Error("no answer");
+      return next;
+    },
+    { calls: 0 },
+  );
+  return fetch;
+}
+
+const edgePage = (status: number): Response =>
+  new Response("<!DOCTYPE html><title>502: Bad gateway</title>", {
+    status,
+    headers: { "cf-ray": "a649ad9f6ec85121-LAX" },
+  });
+const ok = () => Response.json({ projects: [] });
+
+describe("a GET retries what the edge or the network dropped", () => {
+  test("a Cloudflare 502 page, then the answer: the call succeeds", async () => {
+    const fetch = inTurn(
+      () => edgePage(502),
+      () => ok(),
+    );
+    const waits: number[] = [];
+    const reply = await apiClient(SERVER, "t", fetch, {
+      sleep: async (ms) => void waits.push(ms),
+    }).get("/api/v1/projects");
+    expect(reply.body).toEqual({ projects: [] });
+    expect(fetch.calls).toBe(2);
+    expect(waits).toEqual([1000]);
+  });
+
+  test.each([503, 504, 520, 524, 429])("a %i, then the answer", async (status) => {
+    const fetch = inTurn(
+      () => edgePage(status),
+      () => ok(),
+    );
+    await apiClient(SERVER, "t", fetch, noWait).get("/api/v1/projects");
+    expect(fetch.calls).toBe(2);
+  });
+
+  test("a reset socket, then the answer", async () => {
+    const fetch = inTurn(
+      () => new Error("socket closed"),
+      () => ok(),
+    );
+    await apiClient(SERVER, "t", fetch, noWait).get("/api/v1/projects");
+    expect(fetch.calls).toBe(2);
+  });
+
+  test("a body cut off mid-read, then the answer", async () => {
+    const fetch = inTurn(
+      () => new Response(new ReadableStream({ start: (c) => c.error(new Error("socket closed")) })),
+      () => ok(),
+    );
+    await apiClient(SERVER, "t", fetch, noWait).get("/api/v1/projects");
+    expect(fetch.calls).toBe(2);
+  });
+
+  test("six edge pages in a row: the last one's cf-ray and body show", async () => {
+    const fetch = inTurn(() => edgePage(502));
+    const err = await apiClient(SERVER, "t", fetch, noWait)
+      .get("/api/v1/projects")
+      .catch((e: unknown) => e);
+    expect(fetch.calls).toBe(6);
+    if (!(err instanceof RemoteError))
+      throw new Error(`expected a RemoteError, got ${String(err)}`);
+    expect(err.message).toBe(
+      'GET /api/v1/projects -> 502 not the API\'s answer (cf-ray a649ad9f6ec85121-LAX; body "<!DOCTYPE html><title>502: Bad gateway</title>") (after 6 tries)',
+    );
+  });
+
+  test.each([401, 404])("a %i is the API's answer and is not retried", async (status) => {
+    const fetch = inTurn(
+      () => Response.json({ error: { code: "x", message: "no" } }, { status }),
+      () => ok(),
+    );
+    await expect(apiClient(SERVER, "t", fetch, noWait).get("/api/v1/projects")).rejects.toThrow(
+      RemoteError,
+    );
+    expect(fetch.calls).toBe(1);
+  });
+
+  test("the API's own 500 is not retried", async () => {
+    const fetch = inTurn(
+      () => Response.json({ error: "boom" }, { status: 500 }),
+      () => ok(),
+    );
+    await expect(apiClient(SERVER, "t", fetch, noWait).get("/api/v1/projects")).rejects.toThrow(
+      "500 boom",
+    );
+    expect(fetch.calls).toBe(1);
+  });
+
+  test("a POST is a write and is never retried", async () => {
+    const fetch = inTurn(
+      () => edgePage(502),
+      () => ok(),
+    );
+    await expect(apiClient(SERVER, "t", fetch, noWait).post("/api/v1/x", {})).rejects.toThrow(
+      "502",
+    );
+    const reset = inTurn(
+      () => new Error("socket closed"),
+      () => ok(),
+    );
+    await expect(apiClient(SERVER, "t", reset, noWait).post("/api/v1/x")).rejects.toThrow(
+      "cannot reach",
+    );
+    expect(fetch.calls + reset.calls).toBe(2);
   });
 });
