@@ -15,6 +15,26 @@ import type { OrgInvite, OrgOverview } from "#/db/orgs";
 import { DeleteOrg } from "./org-delete";
 import { type MemberActions, MemberRow } from "./org-member-row";
 
+/**
+ * An owner's download of the org as JSON: its projects, builds, review decisions, flaky shots and
+ * review-UI config, without images (`src/db/org-export.ts`). A plain link: the browser saves it.
+ */
+function ExportOrg({ orgId, orgName }: { orgId: string; orgName: string }) {
+  return (
+    <Card title="Export data">
+      <Stack gap="sm" align="start">
+        <Text>
+          Download {orgName}'s projects, builds, review decisions, flaky shots and review settings
+          as one JSON file. It holds no images.
+        </Text>
+        <Button variant="outline" href={`/orgs/${encodeURIComponent(orgId)}/export.json`} download>
+          Export JSON
+        </Button>
+      </Stack>
+    </Card>
+  );
+}
+
 function InviteRow({
   invite,
   onWithdraw,
@@ -191,6 +211,7 @@ export function MembersPanel({
           ))}
         </Stack>
       </Card>
+      {viewerIsOwner && <ExportOrg orgId={org.id} orgName={org.name} />}
       {viewerIsOwner && (
         <DeleteOrg key={org.id} orgId={org.id} orgName={org.name} hydrated={hydrated} />
       )}

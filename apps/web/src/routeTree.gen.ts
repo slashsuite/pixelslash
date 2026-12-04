@@ -20,6 +20,7 @@ import { Route as ImagesSplatRouteImport } from './routes/images/$'
 import { Route as ApiV1SplatRouteImport } from './routes/api/v1/$'
 import { Route as AuthGithubCallbackRouteImport } from './routes/auth/github.callback'
 import { Route as AuthGoogleCallbackRouteImport } from './routes/auth/google.callback'
+import { Route as OrgsOrgIdExportDotjsonRouteImport } from './routes/orgs.$orgId.export[.]json'
 import { Route as ProjectsProjectIdIndexRouteImport } from './routes/projects/$projectId.index'
 import { Route as ProjectsProjectIdFlagsDotjsonRouteImport } from './routes/projects/$projectId.flags[.]json'
 import { Route as ProjectsProjectIdFlakesRouteImport } from './routes/projects/$projectId.flakes'
@@ -85,6 +86,11 @@ const AuthGoogleCallbackRoute = AuthGoogleCallbackRouteImport.update({
   path: '/callback',
   getParentRoute: () => AuthGoogleRoute,
 } as any)
+const OrgsOrgIdExportDotjsonRoute = OrgsOrgIdExportDotjsonRouteImport.update({
+  id: '/$orgId/export.json',
+  path: '/$orgId/export.json',
+  getParentRoute: () => OrgsRoute,
+} as any)
 const ProjectsProjectIdIndexRoute = ProjectsProjectIdIndexRouteImport.update({
   id: '/projects/$projectId/',
   path: '/projects/$projectId/',
@@ -141,7 +147,7 @@ const ProjectsProjectIdBuildsBuildIdSnapshotsSnapshotIdRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/_admin': typeof AdminRoute
-  '/orgs': typeof OrgsRoute
+  '/orgs': typeof OrgsRouteWithChildren
   '/settings': typeof SettingsRoute
   '/auth/github': typeof AuthGithubRouteWithChildren
   '/auth/google': typeof AuthGoogleRouteWithChildren
@@ -150,6 +156,7 @@ export interface FileRoutesByFullPath {
   '/api/v1/$': typeof ApiV1SplatRoute
   '/auth/github/callback': typeof AuthGithubCallbackRoute
   '/auth/google/callback': typeof AuthGoogleCallbackRoute
+  '/orgs/$orgId/export.json': typeof OrgsOrgIdExportDotjsonRoute
   '/projects/$projectId/flags.json': typeof ProjectsProjectIdFlagsDotjsonRoute
   '/projects/$projectId/flakes': typeof ProjectsProjectIdFlakesRoute
   '/projects/$projectId/settings': typeof ProjectsProjectIdSettingsRoute
@@ -163,7 +170,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/_admin': typeof AdminRoute
-  '/orgs': typeof OrgsRoute
+  '/orgs': typeof OrgsRouteWithChildren
   '/settings': typeof SettingsRoute
   '/auth/github': typeof AuthGithubRouteWithChildren
   '/auth/google': typeof AuthGoogleRouteWithChildren
@@ -172,6 +179,7 @@ export interface FileRoutesByTo {
   '/api/v1/$': typeof ApiV1SplatRoute
   '/auth/github/callback': typeof AuthGithubCallbackRoute
   '/auth/google/callback': typeof AuthGoogleCallbackRoute
+  '/orgs/$orgId/export.json': typeof OrgsOrgIdExportDotjsonRoute
   '/projects/$projectId/flags.json': typeof ProjectsProjectIdFlagsDotjsonRoute
   '/projects/$projectId/flakes': typeof ProjectsProjectIdFlakesRoute
   '/projects/$projectId/settings': typeof ProjectsProjectIdSettingsRoute
@@ -186,7 +194,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_admin': typeof AdminRoute
-  '/orgs': typeof OrgsRoute
+  '/orgs': typeof OrgsRouteWithChildren
   '/settings': typeof SettingsRoute
   '/auth/github': typeof AuthGithubRouteWithChildren
   '/auth/google': typeof AuthGoogleRouteWithChildren
@@ -195,6 +203,7 @@ export interface FileRoutesById {
   '/api/v1/$': typeof ApiV1SplatRoute
   '/auth/github/callback': typeof AuthGithubCallbackRoute
   '/auth/google/callback': typeof AuthGoogleCallbackRoute
+  '/orgs/$orgId/export.json': typeof OrgsOrgIdExportDotjsonRoute
   '/projects/$projectId/flags.json': typeof ProjectsProjectIdFlagsDotjsonRoute
   '/projects/$projectId/flakes': typeof ProjectsProjectIdFlakesRoute
   '/projects/$projectId/settings': typeof ProjectsProjectIdSettingsRoute
@@ -219,6 +228,7 @@ export interface FileRouteTypes {
     | '/api/v1/$'
     | '/auth/github/callback'
     | '/auth/google/callback'
+    | '/orgs/$orgId/export.json'
     | '/projects/$projectId/flags.json'
     | '/projects/$projectId/flakes'
     | '/projects/$projectId/settings'
@@ -241,6 +251,7 @@ export interface FileRouteTypes {
     | '/api/v1/$'
     | '/auth/github/callback'
     | '/auth/google/callback'
+    | '/orgs/$orgId/export.json'
     | '/projects/$projectId/flags.json'
     | '/projects/$projectId/flakes'
     | '/projects/$projectId/settings'
@@ -263,6 +274,7 @@ export interface FileRouteTypes {
     | '/api/v1/$'
     | '/auth/github/callback'
     | '/auth/google/callback'
+    | '/orgs/$orgId/export.json'
     | '/projects/$projectId/flags.json'
     | '/projects/$projectId/flakes'
     | '/projects/$projectId/settings'
@@ -277,7 +289,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdminRoute: typeof AdminRoute
-  OrgsRoute: typeof OrgsRoute
+  OrgsRoute: typeof OrgsRouteWithChildren
   SettingsRoute: typeof SettingsRoute
   AuthGithubRoute: typeof AuthGithubRouteWithChildren
   AuthGoogleRoute: typeof AuthGoogleRouteWithChildren
@@ -374,6 +386,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthGoogleCallbackRouteImport
       parentRoute: typeof AuthGoogleRoute
     }
+    '/orgs/$orgId/export.json': {
+      id: '/orgs/$orgId/export.json'
+      path: '/$orgId/export.json'
+      fullPath: '/orgs/$orgId/export.json'
+      preLoaderRoute: typeof OrgsOrgIdExportDotjsonRouteImport
+      parentRoute: typeof OrgsRoute
+    }
     '/projects/$projectId/': {
       id: '/projects/$projectId/'
       path: '/projects/$projectId'
@@ -440,6 +459,16 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface OrgsRouteChildren {
+  OrgsOrgIdExportDotjsonRoute: typeof OrgsOrgIdExportDotjsonRoute
+}
+
+const OrgsRouteChildren: OrgsRouteChildren = {
+  OrgsOrgIdExportDotjsonRoute: OrgsOrgIdExportDotjsonRoute,
+}
+
+const OrgsRouteWithChildren = OrgsRoute._addFileChildren(OrgsRouteChildren)
+
 interface AuthGithubRouteChildren {
   AuthGithubCallbackRoute: typeof AuthGithubCallbackRoute
 }
@@ -467,7 +496,7 @@ const AuthGoogleRouteWithChildren = AuthGoogleRoute._addFileChildren(
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRoute: AdminRoute,
-  OrgsRoute: OrgsRoute,
+  OrgsRoute: OrgsRouteWithChildren,
   SettingsRoute: SettingsRoute,
   AuthGithubRoute: AuthGithubRouteWithChildren,
   AuthGoogleRoute: AuthGoogleRouteWithChildren,

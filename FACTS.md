@@ -1,6 +1,6 @@
 # PixelSlash facts
 
-Checked against main at 1010742f on 2026-12-03.
+Checked against main at 4ba6b423 on 2026-12-04.
 
 ## What it is
 PixelSlash shows what changed on a web page between two versions of it, Main and Branch, as a report you open in a browser, and can send those shots to a review app where a person accepts or rejects each change. It is in alpha, and the command line tool is at version 0.11.
@@ -40,6 +40,7 @@ PixelSlash shows what changed on a web page between two versions of it, Main and
 - `retention-windows`: the review app can delete pull request builds, and default-branch builds, past a window of days you set for each, and images no shot names any more; both windows are off unless set, it never deletes a project's newest default-branch build or a test's current accepted shot, and it deletes nothing until told to.
 - `database-size-alert`: past 70% of the 10 GB database cap the review app logs a warning every hour, marks the size on its admin page and, with a webhook URL set, posts once a day; it deletes nothing.
 - `org-owner-role`: an organization's members are owners or members; only an owner removes a member, changes a role, issues or revokes an org token and sets the org's AI model, any member invites and can leave, and an organization always keeps at least one owner.
+- `org-export`: an owner can download an organization's projects, builds, review decisions, flaky shots and review settings as one JSON file, from the organizations page or `GET /api/v1/orgs/:id/export` with a personal token; the file holds no images.
 - `api-v1`: the review app has an HTTP API under `/api/v1`, which may still change while PixelSlash is in alpha.
 
 ## Planned

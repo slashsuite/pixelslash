@@ -28,6 +28,7 @@ import {
 } from "./read";
 import { putProjectTwin } from "./twins-link";
 import { acceptBuild, reviewShot } from "./review";
+import { exportOrgEndpoint } from "./org-export";
 import { jsonBody } from "./json-body";
 import { BadRequest, object, parseFinalise, parseNewBuild } from "./validate";
 import { knownImages } from "./known";
@@ -250,6 +251,7 @@ export const ENDPOINTS: readonly Endpoint[] = [
   { method: "GET", path: "/api/v1/snapshots/:id", run: byId(getSnapshot) },
   { method: "POST", path: "/api/v1/snapshots/:id/review", run: reviewShot },
   { method: "POST", path: "/api/v1/builds/:id/accept-all", run: acceptBuild },
+  { method: "GET", path: "/api/v1/orgs/:id/export", run: exportOrgEndpoint },
 ];
 
 type Hit = { endpoint: Endpoint; params: string[] };

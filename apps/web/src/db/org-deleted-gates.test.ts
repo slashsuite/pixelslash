@@ -5,6 +5,7 @@ import { testDb } from "#/test/store";
 import { actorOrgs } from "./actor";
 import { NotFoundError } from "./db";
 import { requireOwner } from "./members";
+import { exportOrg } from "./org-export";
 import { deleteOrg } from "./org-delete";
 import {
   createOrg,
@@ -89,6 +90,15 @@ describe("a deleted org with its members rows and tokens put back", () => {
     await expect(requireOwner(fx.db, fx.alice.id, fx.acme.id)).rejects.toThrow(notFound("org"));
     await expect(requireMember(fx.db, fx.alice.id, fx.other.id)).resolves.toBeUndefined();
     await expect(requireOwner(fx.db, fx.alice.id, fx.other.id)).resolves.toBeUndefined();
+  });
+
+  test("exportOrg reads it as not found, for its owner and its member, and exports a live org", async () => {
+    const fx = await deletedAcme();
+    await expect(exportOrg(fx.db, fx.alice.id, fx.acme.id)).rejects.toThrow(notFound("org"));
+    await expect(exportOrg(fx.db, fx.bob.id, fx.acme.id)).rejects.toThrow(notFound("org"));
+    const live = await exportOrg(fx.db, fx.alice.id, fx.other.id);
+    expect(live.org).toEqual({ id: fx.other.id, name: "Other" });
+    expect(live.projects.map((p) => p.id)).toEqual([fx.otherProject.id]);
   });
 
   test("listOrgs and actorOrgs leave it out, for a user and for its org token", async () => {
