@@ -104,7 +104,7 @@ describe("pixelslash whoami", () => {
     expect(code).toBe(3);
     expect(cap.stderr).toMatch(
       new RegExp(
-        `^GET /api/v1/me: cannot reach ${SERVER} at \\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z \\(connection refused\\)\\n$`,
+        `^GET /api/v1/me: cannot reach ${SERVER} at \\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z \\(connection refused\\) \\(after 6 tries\\)\\n$`,
       ),
     );
   });

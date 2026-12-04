@@ -113,6 +113,17 @@ function transient(status: number, text: string): boolean {
 
 export type ApiClientOptions = { sleep?: ((ms: number) => Promise<void>) | undefined };
 
+function parseReply(call: string, text: string): Record<string, unknown> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new RemoteError(`${call}: the server did not answer with JSON`);
+  }
+  if (!isObj(parsed)) throw new RemoteError(`${call}: the server's answer is not an object`);
+  return parsed;
+}
+
 export function apiClient(
   server: string,
   token: string,
@@ -124,17 +135,17 @@ export function apiClient(
   // Each failed attempt of a GET waits its turn in RETRY_DELAYS_MS and goes again; the last throws.
   const request = async (call: Call, n = 0): Promise<Reply> => {
     const retries = call.method === "GET" ? RETRY_DELAYS_MS : [];
-    const last = n >= retries.length;
     try {
-      return await once(call, last);
+      return await once(call);
     } catch (e) {
       if (!(e instanceof Retry)) throw e;
-      if (last) throw e.error;
+      if (n >= retries.length)
+        throw n > 0 ? new RemoteError(`${e.error.message} (after ${n + 1} tries)`) : e.error;
       await sleep(retries[n] ?? 0);
       return request(call, n + 1);
     }
   };
-  const once = async ({ method, path, qs, body }: Call, last: boolean): Promise<Reply> => {
+  const once = async ({ method, path, qs, body }: Call): Promise<Reply> => {
     const call = `${method} ${path}`;
     const headers: Record<string, string> = {
       authorization: `Bearer ${token}`,
@@ -149,22 +160,17 @@ export function apiClient(
         ...(body !== undefined && { body: JSON.stringify(body) }),
       });
     } catch (e) {
-      const error = unreachable(server, call, e);
-      throw last ? error : new Retry(error);
+      throw new Retry(unreachable(server, call, e));
     }
-    const text = await res.text().catch(() => "");
+    // A body cut off mid-read is a dropped connection: on a refusal the status still tells.
+    const text = await res.text().catch((e: unknown) => e);
+    if (typeof text !== "string" && res.ok) throw new Retry(unreachable(server, call, text));
+    const read = typeof text === "string" ? text : "";
     if (!res.ok) {
-      const error = refusal(server, call, res, text);
-      throw !last && transient(res.status, text) ? new Retry(error) : error;
+      const error = refusal(server, call, res, read);
+      throw transient(res.status, read) ? new Retry(error) : error;
     }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      throw new RemoteError(`${call}: the server did not answer with JSON`);
-    }
-    if (!isObj(parsed)) throw new RemoteError(`${call}: the server's answer is not an object`);
-    return { text, body: parsed };
+    return { text: read, body: parseReply(call, read) };
   };
   return {
     server,

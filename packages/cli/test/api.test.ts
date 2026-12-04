@@ -26,14 +26,14 @@ describe("a refused request", () => {
     const msg = await refused(answering(520, page, { "cf-ray": "a5c12f8309c3cd06-AMS" }));
     const head = page.slice(0, 200);
     expect(msg).toBe(
-      `GET /api/v1/projects -> 520 not the API's answer (cf-ray a5c12f8309c3cd06-AMS; body ${JSON.stringify(head)})`,
+      `GET /api/v1/projects -> 520 not the API's answer (cf-ray a5c12f8309c3cd06-AMS; body ${JSON.stringify(head)}) (after 6 tries)`,
     );
     expect(msg).not.toContain("psu_secret");
   });
 
   test("with no cf-ray and no body it says so", async () => {
     expect(await refused(answering(502, ""))).toBe(
-      "GET /api/v1/projects -> 502 not the API's answer (no cf-ray; empty body)",
+      "GET /api/v1/projects -> 502 not the API's answer (no cf-ray; empty body) (after 6 tries)",
     );
   });
 
@@ -142,6 +142,15 @@ describe("a GET retries what the edge or the network dropped", () => {
     expect(fetch.calls).toBe(2);
   });
 
+  test("a body cut off mid-read, then the answer", async () => {
+    const fetch = inTurn(
+      () => new Response(new ReadableStream({ start: (c) => c.error(new Error("socket closed")) })),
+      () => ok(),
+    );
+    await apiClient(SERVER, "t", fetch, noWait).get("/api/v1/projects");
+    expect(fetch.calls).toBe(2);
+  });
+
   test("six edge pages in a row: the last one's cf-ray and body show", async () => {
     const fetch = inTurn(() => edgePage(502));
     const err = await apiClient(SERVER, "t", fetch, noWait)
@@ -151,7 +160,7 @@ describe("a GET retries what the edge or the network dropped", () => {
     if (!(err instanceof RemoteError))
       throw new Error(`expected a RemoteError, got ${String(err)}`);
     expect(err.message).toBe(
-      'GET /api/v1/projects -> 502 not the API\'s answer (cf-ray a649ad9f6ec85121-LAX; body "<!DOCTYPE html><title>502: Bad gateway</title>")',
+      'GET /api/v1/projects -> 502 not the API\'s answer (cf-ray a649ad9f6ec85121-LAX; body "<!DOCTYPE html><title>502: Bad gateway</title>") (after 6 tries)',
     );
   });
 
