@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "vitest";
 import { existsSync, statSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { CLIENT_VERSION } from "@slashsuite/pixelslash-engine";
 import { run } from "../src/run.ts";
 import { capture, cleanup } from "./support.ts";
@@ -105,5 +106,27 @@ describe("pixelslash whoami", () => {
         `^GET /api/v1/me: cannot reach ${SERVER} at \\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z \\(connection refused\\)\\n$`,
       ),
     );
+  });
+});
+
+const FIRST_LINE_CHILD = fileURLToPath(new URL("./first-line-child.ts", import.meta.url));
+
+describe("firstLine", () => {
+  test("reads stdin across chunks until the first newline, and returns that line", async () => {
+    const child = Bun.spawn([process.execPath, FIRST_LINE_CHILD], {
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "inherit",
+    });
+    // The token arrives in two chunks, the second a moment later: a read that stopped after the
+    // first chunk would return half of it.
+    void child.stdin.write("psu_first");
+    await child.stdin.flush();
+    await Bun.sleep(200);
+    void child.stdin.write("half\nsecond line\n");
+    await child.stdin.end();
+    const out = await new Response(child.stdout).text();
+    expect(await child.exited).toBe(0);
+    expect(JSON.parse(out)).toBe("psu_firsthalf");
   });
 });

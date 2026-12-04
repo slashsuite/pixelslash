@@ -1,0 +1,13 @@
+diff --git a/package.json b/package.json
+index fe986a73b204d3fe09aaf0d4890c10e4269112ff..dcc3c4355e6129c8dfdeebc9d71aab99404881df 100644
+--- a/package.json
++++ b/package.json
+@@ -139,5 +139,8 @@
+ 			"types": "./api.d.mts",
+ 			"default": "./api.mjs"
+ 		}
++	},
++	"peerDependencies": {
++		"drizzle-orm": ">=0.44.0"
+ 	}
+ }

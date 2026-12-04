@@ -1,12 +1,25 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
-import type { Build } from "#/db/builds";
+import { type Build, BuildFinalisedError, finaliseBuild, getBuild, putSnapshot } from "#/db/builds";
+import { putHeldSnapshots } from "#/db/held-snapshots";
+import type { UploadHooks } from "#/db/image-deletes";
+import { sha256Bytes } from "#/lib/crypto";
 import { buildView } from "#/db/review";
 import { builds, snapshots } from "#/db/schema";
 import { unchangedShots } from "#/db/schema-unchanged-shots";
 import { must } from "#/test/must";
 import { rerunShots } from "./rerun";
-import { type Ctx, type Shot, context, diffFinalised, finalised, sha, upload } from "./test-builds";
+import {
+  type Ctx,
+  type Shot,
+  context,
+  diffFinalised,
+  finalised,
+  inputOf,
+  open,
+  sha,
+  upload,
+} from "./test-builds";
 import { RED, shot } from "./test-shots";
 
 /**
@@ -199,4 +212,89 @@ test("a re-diff of one shot of a build that holds entries lists none twice", asy
   const result = await rerunShots({ db: ctx.db, blobs: ctx.scoped }, feature, about.id);
   expect(result.error).toBeNull();
   expect(await listed(ctx, feature)).toEqual(["about:changed", "home:unchanged"]);
+});
+
+/** A feature build off main's first build, open for uploads, and what home is sent as. */
+async function homeRace() {
+  const { ctx } = await mainOf();
+  const feature = await open(ctx, {
+    branch: "feature",
+    commit: sha(2),
+    mergeBase: sha(1),
+    shots: [],
+  });
+  const input = inputOf(held("home"));
+  const hold = async () => {
+    await putHeldSnapshots({ db: ctx.db }, feature, [
+      { input, sha256: await sha256Bytes(white.buffer) },
+    ]);
+  };
+  const put = async (hooks: UploadHooks = {}) => {
+    await putSnapshot({ db: ctx.db, blobs: ctx.scoped, hooks }, feature, {
+      input,
+      png: red.buffer,
+      flake: null,
+      metrics: null,
+    });
+  };
+  /** Finalised as one shot and diffed: home is listed once, as the PUT's red. */
+  const settles = async () => {
+    const done = await diffFinalised(ctx, await finaliseBuild(ctx.db, feature, 1));
+    expect(done.status).toBe("changes");
+    expect(await listed(ctx, done)).toEqual(["about:removed", "home:changed"]);
+  };
+  return { ctx, feature, input, hold, put, settles };
+}
+
+describe("a held shot and a PUT of the same key", () => {
+  test("a PUT between the batch's decision and its write takes the key: listed once, and the finalise succeeds", async () => {
+    const { ctx, feature, input, put, settles } = await homeRace();
+    const sent = [{ input, sha256: await sha256Bytes(white.buffer) }];
+    await putHeldSnapshots({ db: ctx.db, hooks: { beforeEntries: () => put() } }, feature, sent);
+    expect(await entries(ctx, feature)).toEqual([]);
+    await settles();
+  });
+
+  test("a batch's entry written before a PUT's row is dropped by the PUT", async () => {
+    const { ctx, feature, hold, put, settles } = await homeRace();
+    await put({ beforeRow: hold });
+    expect(await entries(ctx, feature)).toEqual([]);
+    await settles();
+  });
+
+  test("a finalise between a PUT's row and its drop still loses the entry", async () => {
+    const { ctx, feature, hold, put } = await homeRace();
+    await hold();
+    expect(await entries(ctx, feature)).toHaveLength(1);
+    const finalise = async () => {
+      await ctx.db.update(builds).set({ status: "processing" }).where(eq(builds.id, feature.id));
+    };
+    await put({ beforeDrop: finalise });
+    expect(await entries(ctx, feature)).toEqual([]);
+    const done = await diffFinalised(ctx, await getBuild(ctx.db, ctx.projectId, feature.id));
+    expect(await listed(ctx, done)).toEqual(["about:removed", "home:changed"]);
+  });
+
+  test("a batch sent to a build finalised since its check keeps the entry a re-sent key would drop", async () => {
+    const { ctx } = await mainOf();
+    const feature = await open(ctx, {
+      branch: "feature",
+      commit: sha(2),
+      mergeBase: sha(1),
+      shots: [held("home")],
+    });
+    expect(await entries(ctx, feature)).toHaveLength(1);
+    await finaliseBuild(ctx.db, feature, 1);
+    // `feature` is the build as read before the finalise: still uploading. The key sent again
+    // with an ignore area takes a row, so the batch would drop its entry first.
+    const ignore = [{ x: 0, y: 0, width: 4, height: 4 }];
+    const sent = [
+      { input: inputOf(held("home", white, { ignore })), sha256: await sha256Bytes(white.buffer) },
+    ];
+    await expect(putHeldSnapshots({ db: ctx.db }, feature, sent)).rejects.toBeInstanceOf(
+      BuildFinalisedError,
+    );
+    expect(await entries(ctx, feature)).toHaveLength(1);
+    expect(await rowsOf(ctx, feature)).toEqual([]);
+  });
 });

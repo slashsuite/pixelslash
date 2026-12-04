@@ -3,86 +3,11 @@ import { afterAll, describe, expect, test } from "vitest";
 import { run } from "../src/run.ts";
 import { capture, cleanup, tmp } from "./support.ts";
 import { SERVER, USER_TOKEN, build, fakeApi } from "./remote-support.ts";
+import { buildAt, ceiling, shot, walk } from "./status-support.ts";
 import { gitRepo, snapshotDir } from "./upload-support.ts";
 import { at as valueAt } from "./json-support.ts";
 
 afterAll(cleanup);
-
-type Step = "processing" | "changes" | "passed" | "failed" | "errored";
-
-const COUNTS: Record<Step, Record<string, number>> = {
-  processing: { to_review: 0, accepted: 0, rejected: 0 },
-  changes: { to_review: 1, accepted: 0, rejected: 0 },
-  passed: { to_review: 0, accepted: 1, rejected: 0 },
-  failed: { to_review: 0, accepted: 0, rejected: 1 },
-  errored: { to_review: 0, accepted: 0, rejected: 0 },
-};
-
-const shot = (name: string, extra: Record<string, unknown> = {}) => ({
-  name,
-  viewport: "1280x720",
-  theme: "light",
-  group: "changed",
-  review_state: "pending",
-  skipped_flaky: false,
-  ...extra,
-});
-
-/** A step, or an `errored` build with that error. */
-type Read = Step | { error: string };
-
-const ceiling = (left: number) => ({ error: `diff ceiling: ${left} left` });
-
-/** The build read for `id`, as the server would answer it at `read`. */
-const buildAt = (id: string, read: Read, snapshots = [shot("home")]) => {
-  const at = read === "errored" ? { error: "diff ceiling" } : read;
-  const step = typeof at === "string" ? at : "errored";
-  const error = typeof at === "string" ? null : at.error;
-  return {
-    api_version: 1,
-    build: {
-      ...build(id),
-      status: step,
-      error,
-      counts: { ...build(id).counts, ...COUNTS[step] },
-      snapshots,
-    },
-  };
-};
-
-/**
- * `fakeApi`, with `/api/v1/builds/<id>` walking `steps` one read at a time and staying on the
- * last. A fake clock: `sleep` moves `now` on, so a timeout costs no real time.
- */
-function walk(steps: Read[], id = "b2", snapshots?: ReturnType<typeof shot>[]) {
-  const api = fakeApi();
-  let reads = 0;
-  let clock = 0;
-  const sleeps: number[] = [];
-  const fetch = (raw: string, init?: RequestInit) => {
-    if (new URL(raw).pathname === `/api/v1/builds/${id}` && (init?.method ?? "GET") === "GET") {
-      const step = steps[Math.min(reads, steps.length - 1)] ?? "processing";
-      api.replies[`/api/v1/builds/${id}`] = buildAt(id, step, snapshots);
-      reads += 1;
-    }
-    return api.fetch(raw, init);
-  };
-  return {
-    api,
-    sleeps,
-    reads: () => reads,
-    deps: async (cwd?: string) => ({
-      env: { PIXELSLASH_TOKEN: USER_TOKEN },
-      fetch,
-      cwd: cwd ?? (await tmp()),
-      now: () => clock,
-      sleep: async (ms: number) => {
-        sleeps.push(ms);
-        clock += ms;
-      },
-    }),
-  };
-}
 
 const status = (...more: string[]) => ["status", "--server", SERVER, ...more];
 
@@ -128,6 +53,30 @@ describe("pixelslash status --wait", () => {
     expect(await run(status("--build", "b2", "--wait"), cap.io, await w.deps())).toBe(3);
     expect(cap.stdout).toContain("errored (diff ceiling: 30 left)");
     expect(w.reads()).toBe(4);
+  });
+
+  test("an error that changes on every read is read until --timeout, then exits 3 with the last one", async () => {
+    const w = walk(Array.from({ length: 50 }, (_, i) => ceiling(100 - i)));
+    const deps = await w.deps();
+    const sleep = async (ms: number) => {
+      // A wait that ignored the deadline would read for ever; stop it here instead of hanging.
+      if (w.sleeps.length >= 20) throw new Error("still reading past --timeout");
+      await deps.sleep(ms);
+    };
+    const cap = capture();
+    const argv = status("--build", "b2", "--wait", "--timeout", "1m", "--interval", "15s");
+    expect(await run(argv, cap.io, { ...deps, sleep })).toBe(3);
+    expect(w.sleeps).toEqual([15_000, 15_000, 15_000, 15_000]);
+    expect(w.reads()).toBe(5);
+    expect(cap.stdout).toContain("errored (diff ceiling: 96 left)");
+  });
+
+  test("a processing read forgets the error: errored, processing, then the same error again reads on", async () => {
+    const w = walk(["errored", "processing", "errored", "passed"]);
+    const cap = capture();
+    expect(await run(status("--build", "b2", "--wait"), cap.io, await w.deps())).toBe(0);
+    expect(w.reads()).toBe(4);
+    expect(cap.stdout).toContain("passed: 0 waiting · 1 accepted · 0 rejected");
   });
 
   test("a build errored for a moment between two of the renderer's runs is waited on, not the end", async () => {

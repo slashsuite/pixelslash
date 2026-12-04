@@ -25,6 +25,7 @@ FROM base AS build
 ARG CLOUDFLARE_ENV=
 ARG BUILD_COMMIT=
 COPY package.json bun.lock tsconfig.base.json ./
+COPY patches patches/
 COPY packages/engine/package.json packages/engine/
 COPY apps/web/package.json apps/web/
 RUN bun install --frozen-lockfile
@@ -42,6 +43,7 @@ ENV NODE_ENV=production \
 # not the app's build and browser dependencies. Hoisted, so Miniflare sits in the root node_modules,
 # where start.ts finds it: bun.lock's config would otherwise pick the isolated linker.
 COPY package.json bun.lock ./
+COPY patches patches/
 COPY docker/self-host/package.json docker/self-host/
 RUN bun install --frozen-lockfile --production --linker hoisted
 COPY apps/web/deploy apps/web/deploy

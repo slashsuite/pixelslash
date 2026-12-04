@@ -20,9 +20,11 @@ async function paged(
   const api = fakeApi();
   Object.assign(api.replies, replies);
   const lists: string[] = [];
-  const fetch = (raw: string, init?: RequestInit) => {
+  const fetch = async (raw: string, init?: RequestInit) => {
     const url = new URL(raw);
     if (url.pathname === "/api/v1/projects/p1/builds") {
+      // A page counter that never moves would page for ever: past any sane bound, fail the read.
+      if (lists.length >= 50) throw new Error("paged past 50 pages");
       lists.push(url.search);
       api.replies[url.pathname] = { api_version: 1, ...page(url.searchParams.get("cursor")) };
     }

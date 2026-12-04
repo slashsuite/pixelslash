@@ -69,6 +69,18 @@ describe("pixelslash parity", () => {
     expect(api.seen.some((s) => s.url.pathname.startsWith("/api/v1/snapshots/"))).toBe(false);
   });
 
+  test("an unmeasured pair first does not stop the pairs after it being compared", async () => {
+    const api = parityApi(
+      [other("web", "w2", 4), { ...other("android", "a2", 4), metrics: null }],
+      [[web({ gap: 8 }), android({ gap: 6 })]],
+    );
+    const r = await parity(api);
+    expect(r.code).toBe(8);
+    expect(r.out).toContain("not measured: Card dark (android has no metrics file)\n");
+    expect(r.out).toContain("Button/md-primary dark: button gap 8 web vs 6 android\n");
+    expect(r.out).toContain("parity: 2 pairs, 1 with drift, 1 not measured\n");
+  });
+
   test("an unmeasured pair does not hide drift in another", async () => {
     const api = parityApi(
       [web({ gap: 8 }), android({ gap: 6 })],

@@ -117,7 +117,7 @@ export async function open(ctx: Uploads, spec: BuildSpec): Promise<Build> {
 }
 
 /** What a client sends of a shot beside its image. */
-const inputOf = (s: Shot): SnapshotInput => ({
+export const inputOf = (s: Shot): SnapshotInput => ({
   name: s.name ?? "pricing",
   ...(s.renderer ?? { platform: "linux", browser: "chromium" }),
   viewport: "1280x720",

@@ -1,5 +1,5 @@
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
-import { Param, SQL, eq, getTableColumns, is, sql } from "drizzle-orm";
+import { Param, SQL, and, eq, getTableColumns, inArray, is, sql } from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { timeIf, type PartTimer } from "#/server/server-timing";
 import { type SnapshotKey, snapshotKeyOf } from "./baselines";
@@ -10,7 +10,7 @@ import {
   fieldsOf,
   stillUploading,
 } from "./builds";
-import { MAX_PARAMS } from "./chunks";
+import { MAX_PARAMS, inChunks } from "./chunks";
 import type { Db } from "./db";
 import { labelOpenFlakes } from "./flakes";
 import { heldImages } from "./held-images";
@@ -34,23 +34,47 @@ const IDENTITY = new Set(["id", "buildId", "name", "platform", "browser", "viewp
  * Pack rows into statements that each bind at most `MAX_PARAMS` parameters (D1's limit). Each is one
  * VALUES list, not a UNION ALL of selects: D1 allows a compound select only five terms.
  */
-function statementsOf(table: SQLiteTable, buildId: string, rows: object[]): SQL[] {
+function statementsOf(
+  table: SQLiteTable,
+  buildId: string,
+  rows: object[],
+  { also, binds: alsoBinds }: { also: SQL; binds: number } = { also: sql``, binds: 0 },
+): SQL[] {
   const statements: SQL[][] = [];
-  // Each statement's guard binds the build id once.
+  // Each statement's guard binds the build id once, and `also` what it binds.
+  const guard = 1 + alsoBinds;
   let binds = MAX_PARAMS;
   for (const row of rows) {
     const cells = tableCells(table, row);
     const own = cells.filter((c) => is(c, Param)).length;
     if (binds + own > MAX_PARAMS) {
       statements.push([]);
-      binds = 1;
+      binds = guard;
     }
     (statements.at(-1) ?? []).push(sql`(${sql.join(cells, sql`, `)})`);
     binds += own;
   }
   return statements.map(
-    (values) => sql`select * from (values ${sql.join(values, sql`, `)}) ${stillUploading(buildId)}`,
+    (values) =>
+      sql`select * from (values ${sql.join(values, sql`, `)}) as sent ${stillUploading(buildId)}${also}`,
   );
+}
+
+/**
+ * `and` the build holds no row under the sent entry's key, for `statementsOf`: a PUT of the key
+ * between the batch's decision and its write took the key, so the entry is not written. A VALUES
+ * list names its columns `column1`, `column2`, ... in table order.
+ */
+function noRowUnder(buildId: string): { also: SQL; binds: number } {
+  const order = Object.keys(getTableColumns(unchangedShots));
+  const sent = (key: string) => sql.raw(`sent."column${order.indexOf(key) + 1}"`);
+  const same = (["name", "platform", "browser", "viewport", "theme"] as const).map(
+    (key) => sql` and ${snapshots[key]} = ${sent(key)}`,
+  );
+  return {
+    also: sql` and not exists (select 1 from ${snapshots} where ${snapshots.buildId} = ${buildId}${sql.join(same)})`,
+    binds: 1,
+  };
 }
 
 /**
@@ -104,12 +128,15 @@ export async function putHeldSnapshots(
   const entries = [...holds.held].map(([key, base]) =>
     entryOf(build.id, byKey.get(key) ?? fail(), base, holds.onBranch),
   );
+  await hooks?.beforeEntries?.();
   const stored = [
     ...(await writeRows({ db, timer }, build.id, rows)),
     ...(await writeEntries({ db, timer }, build.id, entries)),
   ];
-  // A finalise between the check above and a statement leaves that statement's shots unwritten.
-  if (stored.length !== byKey.size) throw new BuildFinalisedError();
+  // A finalise between the check above and a statement leaves that statement's shots unwritten. An
+  // entry a PUT's row took the key from is not written either, and that shot is stored as the row.
+  const taken = await rowsTaking(db, build.id, stored, entries);
+  if (stored.length + taken !== byKey.size) throw new BuildFinalisedError();
   const images = [...held].map(([sha256, { imageKey }]) => ({ imageKey, sha256 }));
   const marked = await timeIf(timer, "db", () => refusedByHash(db, build.projectId, images, hooks));
   const imageOfRow = (key: SnapshotKey) => byKey.get(snapshotKeyOf(key));
@@ -127,6 +154,33 @@ export async function putHeldSnapshots(
   const keptRows = kept.flatMap((s) => (s.id === null ? [] : [{ ...s, id: s.id }]));
   await timeIf(timer, "flake", () => labelOpenFlakes(db, build.projectId, keptRows));
   return { stored: kept.length, missing: [...new Set([...missing, ...refusedHashes])] };
+}
+
+/** How many of `entries` were not written because the build now holds a row under the key. */
+async function rowsTaking(
+  db: Db,
+  buildId: string,
+  stored: Stored[],
+  entries: (typeof unchangedShots.$inferInsert)[],
+): Promise<number> {
+  const written = new Set(stored.map((s) => snapshotKeyOf(s.key)));
+  const unwritten = entries.filter((e) => !written.has(snapshotKeyOf(e)));
+  if (unwritten.length === 0) return 0;
+  const names = [...new Set(unwritten.map((e) => e.name))];
+  const rows = await inChunks(names, 1, (part) =>
+    db
+      .select({
+        name: snapshots.name,
+        platform: snapshots.platform,
+        browser: snapshots.browser,
+        viewport: snapshots.viewport,
+        theme: snapshots.theme,
+      })
+      .from(snapshots)
+      .where(and(eq(snapshots.buildId, buildId), inArray(snapshots.name, part))),
+  );
+  const held = new Set(rows.map(snapshotKeyOf));
+  return unwritten.filter((e) => held.has(snapshotKeyOf(e))).length;
 }
 
 const fail = (): never => {
@@ -207,32 +261,35 @@ async function writeEntries(
 ) {
   const set = upsertSet(unchangedShots, entries);
   const stored: Stored[] = [];
-  await inOrder(statementsOf(unchangedShots, buildId, entries), async (select) => {
-    const out = await timeIf(timer, "db", () =>
-      db
-        .insert(unchangedShots)
-        .select(select)
-        .onConflictDoUpdate({
-          target: [
-            unchangedShots.buildId,
-            unchangedShots.name,
-            unchangedShots.platform,
-            unchangedShots.browser,
-            unchangedShots.viewport,
-            unchangedShots.theme,
-          ],
-          set,
-        })
-        .returning({
-          name: unchangedShots.name,
-          platform: unchangedShots.platform,
-          browser: unchangedShots.browser,
-          viewport: unchangedShots.viewport,
-          theme: unchangedShots.theme,
-        }),
-    );
-    for (const key of out) stored.push({ id: null, flakeId: null, key });
-    return true;
-  });
+  await inOrder(
+    statementsOf(unchangedShots, buildId, entries, noRowUnder(buildId)),
+    async (select) => {
+      const out = await timeIf(timer, "db", () =>
+        db
+          .insert(unchangedShots)
+          .select(select)
+          .onConflictDoUpdate({
+            target: [
+              unchangedShots.buildId,
+              unchangedShots.name,
+              unchangedShots.platform,
+              unchangedShots.browser,
+              unchangedShots.viewport,
+              unchangedShots.theme,
+            ],
+            set,
+          })
+          .returning({
+            name: unchangedShots.name,
+            platform: unchangedShots.platform,
+            browser: unchangedShots.browser,
+            viewport: unchangedShots.viewport,
+            theme: unchangedShots.theme,
+          }),
+      );
+      for (const key of out) stored.push({ id: null, flakeId: null, key });
+      return true;
+    },
+  );
   return stored;
 }

@@ -90,6 +90,9 @@
   "nx": {
     "name": "workspace"
   },
+  "patchedDependencies": {
+    "drizzle-kit@0.31.11": "patches/drizzle-kit@0.31.11.patch"
+  },
   "trustedDependencies": [
     "@moonrepo/cli"
   ]
