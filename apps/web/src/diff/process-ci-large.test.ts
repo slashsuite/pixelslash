@@ -127,4 +127,27 @@ describe("a CI build where most shots changed", () => {
     expect(result).toMatchObject({ status: "changes", error: null });
     expect(reads.toSorted()).toEqual(main.map((s) => s.imageKey).toSorted());
   });
+  test("a build longer than one run's budget stops with its results kept and resumes", async () => {
+    const { ctx, done } = await largeChange(5);
+    // A CI run writes no image, so the fake clock moves 5 s at every reading: the budget reads it
+    // when it starts and around each shot, so two shots fit in its 25 s.
+    let t = 0;
+    const now = () => (t += 5_000);
+    const deps = { db: ctx.db, blobs: ctx.scoped, diff: noDiff, now };
+    const first = await processBuild(deps, done);
+    expect(first).toMatchObject({ status: "errored", unmeasured: 3 });
+    expect(first.error).toMatch(/^diff ceiling: measured 2 of 5 shots/);
+    const kept = (await rows(ctx, done)).filter((s) => s.diffStatus !== null);
+    expect(kept).toHaveLength(2);
+
+    // The CLI finalises again while shots are left: each run checks only the rest.
+    const second = await processBuild(deps, await getBuild(ctx.db, ctx.projectId, done.id));
+    expect(second).toMatchObject({ status: "errored", unmeasured: 1 });
+    const last = await processBuild(deps, await getBuild(ctx.db, ctx.projectId, done.id));
+    expect(last).toMatchObject({ status: "changes", error: null, unmeasured: 0 });
+    const shots = await rows(ctx, done);
+    expect(new Set(shots.map((s) => `${s.diffStatus} ${s.measuredBy}`))).toEqual(
+      new Set(["changed ci"]),
+    );
+  });
 });

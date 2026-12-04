@@ -15,7 +15,7 @@ import { written } from "./written";
 import { type PartTimer, timeIf } from "#/server/server-timing";
 import type { BlobStore } from "#/storage/blobs";
 import { CiResultError, refusedMessage } from "./ci-result";
-import { NoRecoveryError, claim, dead } from "./claim";
+import { claim, dead, refuseRecovery } from "./claim";
 import { RunTimer } from "./run-timer";
 import { shotsToMeasure } from "./held-reconcile";
 import {
@@ -287,23 +287,30 @@ async function diffOrRecord(
 }
 
 /**
- * Store the results a CI run sent (ob 1727). No PNG is read and no budget applies: each shot is a
- * check of some JSON. A shot whose result is refused keeps the reason in `diff_error` and is left
- * unmeasured; the others are stored, and the build errors with the count and the first few by name.
+ * Store the results a CI run sent (ob 1727). No PNG is read: each shot is a check of some JSON. A
+ * shot whose result is refused keeps the reason in `diff_error` and is left unmeasured; the others
+ * are stored, and the build errors with the count and the first few by name. It keeps the server
+ * diff's budget (`DiffCeilingError`), so no finalise outlasts the CLI's wait, which on Workers
+ * would cancel the run with the request; the next finalise checks the rest.
  */
 async function measureFromCi(deps: RunDeps, rows: SnapshotRow[], baselines: Baselines) {
+  const budget = new Budget(deps.now ?? Date.now);
   const refused: string[] = [];
-  await inOrder(rows, async (shot) => {
+  await inOrder(rows, async (shot, done) => {
     // The pick `POST /baselines` told the CLI, which sent each shot's fingerprint (PS-283).
     const baseline = baselineFor(baselines, shot);
     if (stands(shot, baseline)) return true;
-    try {
-      await diffOne(deps, ciComparer(deps.blobs), shot, baseline);
-    } catch (e) {
-      if (!(e instanceof CiResultError)) throw e;
-      deps.writes.update(shot, { diffStatus: null, diffError: e.message });
-      refused.push(`${shotLabel(shot)}: ${e.message}`);
-    }
+    if (!budget.fits())
+      throw new DiffCeilingError(done, rows.length, budget.used(), budget.slowest);
+    await budget.spend(async () => {
+      try {
+        await diffOne(deps, ciComparer(deps.blobs), shot, baseline);
+      } catch (e) {
+        if (!(e instanceof CiResultError)) throw e;
+        deps.writes.update(shot, { diffStatus: null, diffError: e.message });
+        refused.push(`${shotLabel(shot)}: ${e.message}`);
+      }
+    });
     if (deps.writes.full) await deps.writes.flush();
     return true;
   });
@@ -394,7 +401,7 @@ export async function processBuild(deps: ProcessDeps, build: Build): Promise<Pro
     return { status: build.status, error: build.error, unmeasured: 0 };
   const project = await projectOf(deps.db, build);
   const ci = project.diffLocation === "ci";
-  if (ci && build.status === "errored") throw new NoRecoveryError();
+  refuseRecovery(build, ci);
   const timer = new RunTimer(deps.now ?? Date.now, build, build.processingStartedAt !== null);
   if (!(await claim(deps.db, build, { ci, startedAt: timer.startedAt })))
     return heldElsewhere(deps.db, build, ci);
