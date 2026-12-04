@@ -1,10 +1,7 @@
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import type { RenderJob, RenderOutcome } from "@slashsuite/pixelslash-engine";
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
-import { type Kept, MAX_QUEUED, MAX_STARTS, fileStore, renderWorker } from "./render-worker";
+import { type Kept, MAX_QUEUED, MAX_STARTS, renderWorker } from "./render-worker";
 
 const post = (body: unknown, type = "application/json") =>
   new Request("http://127.0.0.1:3100/jobs", {
@@ -57,7 +54,12 @@ describe("the render worker", () => {
     // The same build handed again (a retried finalise), rendering or queued, is not queued twice.
     await handEach(worker, ["a", "b"]);
     const health = await worker.handle(new Request("http://127.0.0.1:3100/health"));
-    expect(await health.json()).toEqual({ queued: 1, rendering: ["a"] });
+    expect(await health.json()).toEqual({
+      queued: 1,
+      queuedIds: ["b"],
+      rendering: ["a"],
+      spent: [],
+    });
     expect(gated.events).toEqual(["start a"]);
     gated.release();
     await vi.waitFor(() => expect(gated.events).toEqual(["start a", "end a", "start b"]));
@@ -172,6 +174,11 @@ describe("the render worker", () => {
     // The stop resolved only after the server's answer, not while the give-up was in flight.
     expect(order).toEqual(["answered", "stopped"]);
     expect(store.saved).toEqual([{ buildId: "killer", token: "psr_killer.x", starts: MAX_STARTS }]);
+    // Its health names it, so the server does not hand it again, and a job for it is not taken.
+    const health = await first.handle(new Request("http://127.0.0.1:3100/health"));
+    expect(await health.json()).toMatchObject({ queuedIds: [], spent: ["killer"] });
+    expect((await first.handle(post({ buildId: "killer", token: "t" }))).status).toBe(202);
+    expect(first.queued()).toBe(0);
 
     const second = renderWorker(gatedRender().render, () => {}, { store, giveUp });
     const resumed = second.resume();
@@ -204,7 +211,12 @@ describe("the render worker", () => {
     await handEach(worker, ["a", "b", "c", "d"]);
     expect(gated.events).toEqual(["start a", "start b"]);
     const health = await worker.handle(new Request("http://127.0.0.1:3100/health"));
-    expect(await health.json()).toEqual({ queued: 2, rendering: ["a", "b"] });
+    expect(await health.json()).toEqual({
+      queued: 2,
+      queuedIds: ["c", "d"],
+      rendering: ["a", "b"],
+      spent: [],
+    });
     // Killed here, a new worker would render a and b again, then c and d.
     expect(store.saved.map((j) => `${j.buildId} ${j.starts}`)).toEqual([
       "a 1",
@@ -297,39 +309,10 @@ describe("the render worker", () => {
     expect(await (await worker.handle(new Request("http://127.0.0.1:3100/health"))).json()).toEqual(
       {
         queued: 1,
+        queuedIds: ["a"],
         rendering: [],
+        spent: [],
       },
     );
-  });
-});
-
-describe("the queue's file", () => {
-  test("is written whole, mode 600, read back as written, and a file it did not write is an empty queue", () => {
-    const dir = mkdtempSync(join(tmpdir(), "render-queue-"));
-    try {
-      const path = join(dir, "queue.json");
-      const warnings: string[] = [];
-      const store = fileStore(path, (l) => warnings.push(l));
-      expect(store.load()).toEqual([]);
-      const jobs = [{ buildId: "a", token: "psr_a.x", starts: 1 }];
-      store.save(jobs);
-      expect(statSync(path).mode & 0o777).toBe(0o600);
-      expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(jobs);
-      expect(fileStore(path, () => {}).load()).toEqual(jobs);
-      expect(warnings).toEqual([]);
-
-      for (const junk of ["{not json", '[{"buildId":"a"}]', '{"buildId":"a"}']) {
-        writeFileSync(path, junk);
-        expect(store.load()).toEqual([]);
-      }
-      expect(warnings).toHaveLength(3);
-      expect(warnings[0]).toContain("starting with an empty queue");
-
-      // A save that cannot be written is warned of; the worker goes on.
-      fileStore(join(dir, "missing", "queue.json"), (l) => warnings.push(l)).save(jobs);
-      expect(warnings.at(-1)).toContain("was not saved");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
   });
 });

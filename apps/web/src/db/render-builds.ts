@@ -1,5 +1,5 @@
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
-import { and, desc, eq, gt, inArray, isNotNull, min, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, lt, min, ne, or } from "drizzle-orm";
 import type { Db } from "./db";
 import { builds, projects } from "./schema";
 
@@ -15,6 +15,31 @@ export async function renderBuildRow(db: Db, buildId: string) {
     .from(builds)
     .where(eq(builds.id, buildId));
   return row ?? null;
+}
+
+/**
+ * The bundle builds still `uploading` that were opened between `after` and `before`, oldest first,
+ * at most `limit` when one is given, with the org their bundle is stored under: what the server checks against the
+ * renderer's queue (`reconcileRenderQueue`). Across every project: one renderer serves them all.
+ */
+export async function waitingBundleBuilds(
+  db: Db,
+  { after, before, limit }: { after: Date; before: Date; limit?: number },
+): Promise<{ id: string; orgId: string }[]> {
+  const rows = db
+    .select({ id: builds.id, orgId: projects.orgId })
+    .from(builds)
+    .innerJoin(projects, eq(projects.id, builds.projectId))
+    .where(
+      and(
+        eq(builds.status, "uploading"),
+        isNotNull(builds.renderPlan),
+        lt(builds.createdAt, before),
+        gt(builds.createdAt, after),
+      ),
+    )
+    .orderBy(asc(builds.createdAt));
+  return limit === undefined ? rows : rows.limit(limit);
 }
 
 /**
