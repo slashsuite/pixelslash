@@ -78,7 +78,10 @@ function RegionBox({ region }: { region: DiffRegion }) {
 const MAX_ZOOM = 6;
 
 /** The kit's `RegionFrame` draws a 1px border round the image: 2px across, 2px down. */
-const FRAME_BORDER = 2;
+export const FRAME_BORDER = 2;
+
+/** The kit's `Card` draws its own 1px border, so a frame inside one has 2px more across. */
+export const CARD_BORDER = 2;
 
 /**
  * Fit: fit to the pane's width at one scale for the pair, `min(pane / pairWidth, MAX_ZOOM)`, where
@@ -90,10 +93,12 @@ const FRAME_BORDER = 2;
 function FitBox({
   width,
   pairWidth,
+  border: borderPx,
   children,
 }: {
   width: number;
   pairWidth: number | null;
+  border: number;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -102,19 +107,20 @@ function FitBox({
     const box = ref.current;
     if (!box || typeof ResizeObserver === "undefined") return undefined;
     const observer = new ResizeObserver(([entry]) => {
-      // The box holds the frame's border as well as the image.
-      if (entry) setUpscaled(entry.contentRect.width > width + FRAME_BORDER + 0.5);
+      // The box holds the frame's border as well as the image. Drawn wider than the shot by a whole
+      // px is above 1x; at 1x, or less than half a px over it, the shot is left smooth.
+      if (entry) setUpscaled(Math.round(entry.contentRect.width - borderPx) > width);
     });
     observer.observe(box);
     return () => observer.disconnect();
-  }, [width]);
+  }, [width, borderPx]);
   // This side's share of the pair's width, so the wider side fills the pane and the narrower one is
   // drawn at the same scale. The frame's border is taken off before the share and added back.
   const share = width / Math.max(pairWidth ?? width, width);
-  const border = `${FRAME_BORDER}px`;
+  const border = `${borderPx}px`;
   const bounds = [
     `calc((100% - ${border}) * ${share} + ${border})`,
-    `${width * MAX_ZOOM + FRAME_BORDER}px`,
+    `${width * MAX_ZOOM + borderPx}px`,
   ];
   return (
     <div
@@ -143,6 +149,7 @@ export function widestOf(result: DiffResult | null): number | null {
 export function Viewport({
   width,
   pairWidth = null,
+  border = FRAME_BORDER,
   scale,
   crop,
   children,
@@ -151,6 +158,8 @@ export function Viewport({
   width: number | null;
   /** The wider shot of the pair, which Fit scales by so both sides match; null fits this one alone. */
   pairWidth?: number | null;
+  /** The px of border across the image at Fit: the frame's, and a card's when the frame sits in one. */
+  border?: number;
   scale: Scale;
   crop: Crop | null;
   children: ReactNode;
@@ -187,7 +196,7 @@ export function Viewport({
       </div>
     );
   }
-  if (width) return <FitBox {...{ width, pairWidth, children }} />;
+  if (width) return <FitBox {...{ width, pairWidth, border, children }} />;
   // Nothing measured the shot: it is drawn at its own size, down to the pane's width.
   return (
     <div data-scale="fit" className="w-fit max-w-full">

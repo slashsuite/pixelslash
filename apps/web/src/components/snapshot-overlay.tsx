@@ -11,7 +11,14 @@ import {
 } from "@slashsuite/ui-react";
 import { useState } from "react";
 import type { Crop } from "../../../../packages/engine/src/report-crop.ts";
-import { RegionBoxes, type Scale, Viewport, widestOf } from "#/components/snapshot-frame";
+import {
+  CARD_BORDER,
+  FRAME_BORDER,
+  RegionBoxes,
+  type Scale,
+  Viewport,
+  widestOf,
+} from "#/components/snapshot-frame";
 import { useHydrated } from "#/components/ui";
 import type { DiffRegion, DiffResult } from "#/db/schema";
 
@@ -165,6 +172,8 @@ export function SnapshotOverlay({
       <Viewport
         width={result?.branchWidth ?? null}
         pairWidth={widestOf(result)}
+        // The frame sits in a card, whose own border is round it too.
+        border={FRAME_BORDER + CARD_BORDER}
         scale={scale}
         crop={crop}
       >
