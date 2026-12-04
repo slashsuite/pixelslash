@@ -817,10 +817,8 @@ points `current` at it and restarts the units. **The downtime is that restart on
 does not come up on :3000 goes back to the previous one by itself and is deleted; the script's header
 and comments have the details. A sha still kept on the CT (the last 3) is switched to without
 unpacking it again, so deploying the current sha applies a changed `.dev.vars.e2e`, and deploying
-an older one from a clean checkout of it is the rollback by hand. Every deploy also retires the old
-opencode helper from a CT that still runs it (its unit, switch, key and binary, and the org model
-rows that point at it); on a CT without it this does nothing. An org explains through
-its own model endpoint, set in the project's or org's settings.
+an older one from a clean checkout of it is the rollback by hand. An org explains through its own
+model endpoint, set in the project's or org's settings.
 wrangler is a runtime dependency of `apps/web` so the production install has it for the migrations.
 
 **A deploy does not run under a live build (PS-228).** The restart kills the Worker mid-diff and the
@@ -900,8 +898,7 @@ fed 1280x16800 diffs, the diff process wedged the same way and stayed wedged pas
 - **No `MemoryHigh` and no swap.** Over `MemoryMax` the kernel kills the process, the unit fails,
   and `Restart=` brings it back. The same overload with no High was killed within seconds.
 - **One unit holds it all.** Every server diff runs in `pixelslash-web`, so its `MemoryMax` is
-  4000M: the 2500M it had, the 1000M of the diff process it replaced and the 500M of the retired
-  opencode helper. The bundle renderer has its own 4000M beside it, so the two fit the CT's 8 GB; the stub is small. The Proxmox host is
+  4000M: the 2500M it had, the 1000M of the diff process it replaced and 500M of headroom. The bundle renderer has its own 4000M beside it, so the two fit the CT's 8 GB; the stub is small. The Proxmox host is
   overcommitted, so the limit is a ceiling, not a reservation.
 - **The limit rests on these numbers** (PS-464), measured locally with `perf/web-burst.ts` on one
   `systemd-run --user` unit shaped like the CT's (`MemoryMax=4000M`, `MemorySwapMax=0`, no

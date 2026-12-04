@@ -280,7 +280,7 @@ async function outcomeOf(
   // A reviewer decided it, or the project's model was removed, while it waited.
   if (!owner || shot.reviewState !== "pending" || shot.aiReview)
     return { aiError: null, passed: false };
-  const answer = await answerShot(deps, owner, shot, buildId);
+  const answer = await answerShot(deps, owner, shot);
   if (answer.stored) return { aiError: null, passed: answer.passed };
   if (!last) return "retry";
   warn(`build ${buildId}: the project's model explained nothing for a shot: ${answer.failure}`);
@@ -294,7 +294,6 @@ async function answerShot(
   deps: ConsumerDeps,
   owner: NonNullable<Awaited<ReturnType<typeof ownerOf>>>,
   shot: Shot,
-  buildId: string,
 ): Promise<Answer> {
   const now = deps.now ?? Date.now;
   const explain: ExplainDeps = {
@@ -305,10 +304,7 @@ async function answerShot(
     modelKeySecret: deps.modelKeySecret,
   };
   try {
-    const { stored, passed, failure } = await storeShot(explain, owner.model, shot, {
-      buildId,
-      now,
-    });
+    const { stored, passed, failure } = await storeShot(explain, owner.model, shot, { now });
     return { stored, passed, failure: failure ?? "the model explained no region" };
   } catch (e) {
     return { stored: false, passed: false, failure: messageOf(e) };

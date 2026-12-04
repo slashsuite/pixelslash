@@ -100,7 +100,6 @@ async function explainShot(
   deps: ExplainDeps,
   endpoint: { baseUrl: string; model: string; apiKey: string },
   shot: Shot,
-  buildId: string,
 ): Promise<{ notes: AiRegionNote[]; usage: AiUsage; whole: boolean; failure: string | null }> {
   const changes = (shot.diffResult?.regions ?? []).filter((r) => r.kind === "change");
   const asked: Box[] = changes.slice(0, MAX_REGIONS_PER_SHOT);
@@ -123,7 +122,6 @@ async function explainShot(
     const crop = crops[i];
     if (!crop) throw new Error("region is outside the overlap");
     const { usage, ...answer } = await explainRegion(endpoint, crop, {
-      buildId,
       fetcher: deps.modelFetch,
       timeoutMs: MODEL_TIMEOUT_MS,
     });
@@ -166,10 +164,10 @@ export async function storeShot(
   deps: ExplainDeps,
   model: Model,
   shot: Shot,
-  { buildId, now }: { buildId: string; now: () => number },
+  { now }: { now: () => number },
 ): Promise<{ stored: boolean; passed: boolean; failure: string | null }> {
   const endpoint = { baseUrl: model.baseUrl, model: model.model, apiKey: model.apiKey };
-  const { notes, usage, whole, failure } = await explainShot(deps, endpoint, shot, buildId);
+  const { notes, usage, whole, failure } = await explainShot(deps, endpoint, shot);
   if (notes.length === 0) return { stored: false, passed: false, failure };
   const autoPassed =
     model.autoPassNoise &&

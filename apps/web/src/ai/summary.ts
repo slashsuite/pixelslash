@@ -271,7 +271,7 @@ async function ask(deps: SummaryDeps, build: Build): Promise<AiSummary | null> {
   if (tooManyChanges(rows.filter((row) => row.diffStatus === "changed").length)) return null;
   const input = summaryInput(rows, build.brief);
   if (!input.describable) return null;
-  const { text, usage } = await complete(model, [{ type: "text", text: input.prompt }], build.id, {
+  const { text, usage } = await complete(model, [{ type: "text", text: input.prompt }], {
     fetcher: deps.modelFetch,
     timeoutMs: MODEL_TIMEOUT_MS,
   });

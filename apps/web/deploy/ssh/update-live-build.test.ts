@@ -65,7 +65,7 @@ describe("a build in flight (PS-228)", () => {
 
   test("a D1 that cannot be asked blocks too, and FORCE gets past it", () => {
     const s = serving();
-    // Only the question fails; the migrations, the install and the helper cleanup still work.
+    // Only the question fails; the migrations and the install still work.
     writeFileSync(
       join(s.stubs, "bunx"),
       "#!/usr/bin/env bash\n" +

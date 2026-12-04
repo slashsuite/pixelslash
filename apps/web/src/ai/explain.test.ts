@@ -77,13 +77,11 @@ describe("explaining changed regions (ob 1473)", () => {
   test("one call per change region, each with that region's three crops only", async () => {
     const ctx = await context();
     await withModel(ctx, false);
-    const { sent, sessions, modelFetch } = stubModel(
+    const { sent, modelFetch } = stubModel(
       inOrder("LABEL intended\nWHY A red block was added.", "LABEL unintended\nWHY Overlap."),
     );
     const build = await branchBuild(ctx, modelFetch);
     const row = await onlyShot(ctx, build);
-    // Both region calls and the summary call name the build as their session.
-    expect(sessions).toEqual([build.id, build.id, build.id]);
     expect(row.diffResult).not.toBeNull();
     const regions = row.diffResult!.regions.filter((r) => r.kind === "change");
     expect(regions).toHaveLength(2);

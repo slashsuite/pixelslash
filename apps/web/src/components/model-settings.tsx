@@ -6,7 +6,6 @@ import {
   Card,
   Checkbox,
   Cluster,
-  Code,
   Field,
   Input,
   SectionHeading,
@@ -204,12 +203,6 @@ function ModelFields({
           data-testid="model-name"
         />
       </Field>
-      <Caption>
-        OpenCode Go works for a personal self-host (
-        <Code breakWords>https://opencode.ai/inference/go/openai/v1</Code>, a Go model that takes
-        images). A deployed service should use OpenCode Zen or the provider's own API, because Go is
-        licensed for coding-agent traffic.
-      </Caption>
       <Field
         label="API key"
         hint={`Stored for this ${owner} and never shown again. A new base URL needs its key again.`}

@@ -151,7 +151,7 @@ describe("the call-time guard", () => {
     const sent = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}"));
     try {
       // The default fetcher is the guarded one.
-      const refused = explainRegion(endpoint, images, { buildId: "b1" });
+      const refused = explainRegion(endpoint, images, {});
       await expect(refused).rejects.toThrow(ModelError);
       await expect(refused).rejects.toThrow(/link-local/);
       expect(sent).not.toHaveBeenCalled();
@@ -167,7 +167,7 @@ describe("the call-time guard", () => {
     try {
       const model = { ...endpoint, baseUrl: "https://model.example" };
       await expect(
-        explainRegion(model, images, { buildId: "b1", fetcher: guardedFetch(publicDns) }),
+        explainRegion(model, images, { fetcher: guardedFetch(publicDns) }),
       ).rejects.toThrow(/answered 302/);
       expect(sent.mock.calls[0]?.[1]).toMatchObject({ redirect: "manual" });
     } finally {
