@@ -96,6 +96,7 @@ describe("pixelslash whoami", () => {
     const cap = capture();
     const code = await run(["whoami", "--server", SERVER], cap.io, {
       env: { PIXELSLASH_TOKEN: USER_TOKEN },
+      sleep: async () => {},
       fetch: async () => {
         throw new Error("connection refused");
       },

@@ -78,7 +78,9 @@ export async function runLogin(argv: string[], io: Io, deps: AccountDeps = {}): 
       "login takes a personal token (psu_…); a CI token (psci_… or psorg_…) goes in PIXELSLASH_TOKEN or --token-path",
     );
   const fetch = deps.fetch ?? globalThis.fetch.bind(globalThis);
-  const user = meUser(await apiClient(server, token, fetch).get("/api/v1/me"));
+  const user = meUser(
+    await apiClient(server, token, fetch, { sleep: deps.sleep }).get("/api/v1/me"),
+  );
   if (!user) throw new UsageError("the server did not take this as a personal token");
   await storeToken(env, server, token);
   io.stdout.write(`logged in to ${server} as ${user.login}\n`);

@@ -38,6 +38,11 @@ export async function fetchBlob(
   return res.arrayBuffer();
 }
 
+/** An attempt that may succeed if tried again; `error` is what to show if none does. */
+class Retry {
+  constructor(readonly error: RemoteError) {}
+}
+
 export function isObj(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
@@ -63,7 +68,8 @@ function apiError(text: string): string | undefined {
 
 /**
  * What came back when the answer is not the API's own, such as a Cloudflare 520 page: the `cf-ray`
- * that names the request at the edge, and the start of the body. No retry: the cause has to show.
+ * that names the request at the edge, and the start of the body. A `GET` retries such an answer
+ * (`transient`); the message is the last attempt's, so the cause still shows when all of them fail.
  */
 function notApiAnswer(res: Response, text: string): string {
   const ray = res.headers.get("cf-ray");
@@ -81,7 +87,7 @@ function refusal(server: string, call: string, res: Response, text: string): Rem
 /**
  * A request that got no answer at all, such as a socket the far end closed: which call it was, when
  * (to match the server's or the edge's logs, since CI output can be buffered), and the error's code
- * (`ECONNRESET`, `ConnectionRefused`) when it has one. No retry: the cause has to show.
+ * (`ECONNRESET`, `ConnectionRefused`) when it has one. A `GET` retries it; a `POST` does not.
  */
 function unreachable(server: string, call: string, e: unknown): RemoteError {
   const message = e instanceof Error ? e.message : String(e);
@@ -91,8 +97,44 @@ function unreachable(server: string, call: string, e: unknown): RemoteError {
   );
 }
 
-export function apiClient(server: string, token: string, fetch: FetchLike): ApiClient {
-  const request = async (method: string, path: string, qs: string, body?: unknown) => {
+/**
+ * The wait before each retry of a `GET`, as the engine's upload client: bounded, about 30 s in all,
+ * which outlasts a brief edge or deploy hiccup. A `POST` is a write and is never retried.
+ */
+const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 15000];
+
+/**
+ * An answer worth another try: the edge's gateway and overload codes, and a 5xx that is not the API's
+ * own JSON error (Cloudflare's 52x pages). The API's own 500 and every other 4xx are its answer.
+ */
+function transient(status: number, text: string): boolean {
+  return [429, 502, 503, 504].includes(status) || (status >= 500 && !apiError(text));
+}
+
+export type ApiClientOptions = { sleep?: ((ms: number) => Promise<void>) | undefined };
+
+export function apiClient(
+  server: string,
+  token: string,
+  fetch: FetchLike,
+  options: ApiClientOptions = {},
+): ApiClient {
+  const sleep = options.sleep ?? ((ms: number) => Bun.sleep(ms));
+  type Call = { method: string; path: string; qs: string; body: unknown };
+  // Each failed attempt of a GET waits its turn in RETRY_DELAYS_MS and goes again; the last throws.
+  const request = async (call: Call, n = 0): Promise<Reply> => {
+    const retries = call.method === "GET" ? RETRY_DELAYS_MS : [];
+    const last = n >= retries.length;
+    try {
+      return await once(call, last);
+    } catch (e) {
+      if (!(e instanceof Retry)) throw e;
+      if (last) throw e.error;
+      await sleep(retries[n] ?? 0);
+      return request(call, n + 1);
+    }
+  };
+  const once = async ({ method, path, qs, body }: Call, last: boolean): Promise<Reply> => {
     const call = `${method} ${path}`;
     const headers: Record<string, string> = {
       authorization: `Bearer ${token}`,
@@ -107,10 +149,14 @@ export function apiClient(server: string, token: string, fetch: FetchLike): ApiC
         ...(body !== undefined && { body: JSON.stringify(body) }),
       });
     } catch (e) {
-      throw unreachable(server, call, e);
+      const error = unreachable(server, call, e);
+      throw last ? error : new Retry(error);
     }
     const text = await res.text().catch(() => "");
-    if (!res.ok) throw refusal(server, call, res, text);
+    if (!res.ok) {
+      const error = refusal(server, call, res, text);
+      throw !last && transient(res.status, text) ? new Retry(error) : error;
+    }
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);
@@ -125,8 +171,13 @@ export function apiClient(server: string, token: string, fetch: FetchLike): ApiC
     get(path, query = {}) {
       const params = new URLSearchParams();
       for (const [k, v] of Object.entries(query)) if (v !== undefined) params.set(k, v);
-      return request("GET", path, params.size > 0 ? `?${params.toString()}` : "");
+      return request({
+        method: "GET",
+        path,
+        qs: params.size > 0 ? `?${params.toString()}` : "",
+        body: undefined,
+      });
     },
-    post: (path, body) => request("POST", path, "", body),
+    post: (path, body) => request({ method: "POST", path, qs: "", body }),
   };
 }

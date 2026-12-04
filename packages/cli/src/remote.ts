@@ -15,7 +15,13 @@ export const REMOTE_FLAGS = ["server", "token-path", "config"] as const;
 
 export type RemoteFlags = Partial<Record<(typeof REMOTE_FLAGS)[number] | "project", string>>;
 
-export type RemoteDeps = { fetch?: FetchLike; env?: NodeJS.ProcessEnv; cwd?: string };
+export type RemoteDeps = {
+  fetch?: FetchLike;
+  env?: NodeJS.ProcessEnv;
+  cwd?: string;
+  /** The wait between retries of a `GET`; tests pass one that does not wait. */
+  sleep?: (ms: number) => Promise<void>;
+};
 
 type UploadConfig = CaptureConfig["upload"];
 
@@ -82,7 +88,7 @@ export async function connect(flags: RemoteFlags, deps: RemoteDeps = {}): Promis
   const server = resolveServer(flags, env, upload);
   const auth = await token(flags, env, server);
   const fetch = deps.fetch ?? globalThis.fetch.bind(globalThis);
-  return { client: apiClient(server, auth.token, fetch), ...auth, upload };
+  return { client: apiClient(server, auth.token, fetch, { sleep: deps.sleep }), ...auth, upload };
 }
 
 export async function listProjects(client: ApiClient): Promise<Project[]> {
