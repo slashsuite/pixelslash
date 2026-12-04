@@ -30,7 +30,8 @@
     "./sentry-scrub": "./src/sentry-scrub.ts",
     "./brief": "./src/brief.ts",
     "./bundle-tar": "./src/bundle-tar.ts",
-    "./in-order": "./src/in-order.ts"
+    "./in-order": "./src/in-order.ts",
+    "./finalize-timing": "./src/finalize-timing.ts"
   },
   "dependencies": {
     "axe-core": "catalog:",

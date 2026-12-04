@@ -35,8 +35,11 @@ function counted(scoped: BlobStore, stream?: (key: string) => ReadableStream) {
   return { blobs, reads };
 }
 
-/** Main with `n` white pages, then a branch where every page is red, measured as the CLI does. */
-async function largeChange(n: number) {
+/**
+ * Main with `n` white pages, then a branch where every page is red, measured as the CLI does.
+ * `baselineId` is the baseline each result names: main's own page unless a test says otherwise.
+ */
+async function largeChange(n: number, baselineId = (base: { id: string }) => base.id) {
   const ctx: Ctx = await context();
   await setDiffLocation(ctx.db, ctx.userId, ctx.projectId, "ci");
   await upload(
@@ -73,7 +76,9 @@ async function largeChange(n: number) {
       ci: {
         engineVersion: ENGINE_VERSION,
         image: { width: 64, height: 48 },
-        results: [{ baselineId: base.id, status, diffResult, mask: Uint8Array.from(mask).buffer }],
+        results: [
+          { baselineId: baselineId(base), status, diffResult, mask: Uint8Array.from(mask).buffer },
+        ],
       },
     });
     return true;
@@ -126,5 +131,42 @@ describe("a CI build where most shots changed", () => {
     const result = await processBuild({ db: ctx.db, blobs, diff: noDiff }, done);
     expect(result).toMatchObject({ status: "changes", error: null });
     expect(reads.toSorted()).toEqual(main.map((s) => s.imageKey).toSorted());
+  });
+  test("a build longer than one run's budget stops with its results kept and resumes", async () => {
+    const { ctx, done } = await largeChange(5);
+    // A CI run writes no image, so the fake clock moves 5 s at every reading: the budget reads it
+    // when it starts and around each shot, so two shots fit in its 25 s.
+    let t = 0;
+    const now = () => (t += 5_000);
+    const deps = { db: ctx.db, blobs: ctx.scoped, diff: noDiff, now };
+    const first = await processBuild(deps, done);
+    expect(first).toMatchObject({ status: "errored", unmeasured: 3 });
+    expect(first.error).toMatch(/^diff ceiling: measured 2 of 5 shots/);
+    const kept = (await rows(ctx, done)).filter((s) => s.diffStatus !== null);
+    expect(kept).toHaveLength(2);
+
+    // The CLI finalises again while shots are left: each run checks only the rest.
+    const second = await processBuild(deps, await getBuild(ctx.db, ctx.projectId, done.id));
+    expect(second).toMatchObject({ status: "errored", unmeasured: 1 });
+    const last = await processBuild(deps, await getBuild(ctx.db, ctx.projectId, done.id));
+    expect(last).toMatchObject({ status: "changes", error: null, unmeasured: 0 });
+    const shots = await rows(ctx, done);
+    expect(new Set(shots.map((s) => `${s.diffStatus} ${s.measuredBy}`))).toEqual(
+      new Set(["changed ci"]),
+    );
+  });
+  test("shots refused before a ceiling are not checked again, and the build ends naming them", async () => {
+    // Every result names a baseline the server did not pick, so every shot is refused.
+    const { ctx, done } = await largeChange(5, () => "not-the-pick");
+    let t = 0;
+    const deps = { db: ctx.db, blobs: ctx.scoped, diff: noDiff, now: () => (t += 5_000) };
+    const again = () => getBuild(ctx.db, ctx.projectId, done.id);
+    const first = await processBuild(deps, done);
+    expect(first).toMatchObject({ status: "errored", unmeasured: 3 });
+    // A resume moves past the shots already refused rather than checking them again.
+    expect(await processBuild(deps, await again())).toMatchObject({ unmeasured: 1 });
+    const last = await processBuild(deps, await again());
+    expect(last).toMatchObject({ status: "errored", unmeasured: 0 });
+    expect(last.error).toMatch(/^this project diffs in CI and 5 of 5 shots have no usable result/);
   });
 });

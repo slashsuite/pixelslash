@@ -42,6 +42,18 @@ export class Budget {
   }
 }
 
+/** How a ceiling's reason starts, in the error and in the build's `error` it is stored as. */
+export const CEILING = "diff ceiling:";
+
+/** The build's error is a ceiling: a run stopped with shots left, which the next finalise resumes. */
+export const stoppedAtCeiling = (error: string | null) => error?.startsWith(CEILING) ?? false;
+
+/** The shots a ceiling's stored reason says were left (its "(N left)"), or 0 for any other error. */
+export function leftAtCeiling(error: string | null): number {
+  if (!stoppedAtCeiling(error)) return 0;
+  return Number(/\((\d+) left\)/.exec(error ?? "")?.[1] ?? 0);
+}
+
 /**
  * This run stopped before the Worker's limit with shots left. Not a failure to start over from:
  * what was measured is kept, and the next finalise measures only the rest (ob 1645). Its count
@@ -51,7 +63,7 @@ export class DiffCeilingError extends Error {
   readonly unmeasured: number;
   constructor(measured: number, total: number, usedMs: number, slowestMs: number) {
     super(
-      `diff ceiling: measured ${measured} of ${total} shots (${total - measured} left); this run ` +
+      `${CEILING} measured ${measured} of ${total} shots (${total - measured} left); this run ` +
         `used ${(usedMs / 1000).toFixed(1)} s (slowest shot ${(slowestMs / 1000).toFixed(1)} s) ` +
         `and the next could pass the Worker's 30 s CPU limit. Finalise again to measure the rest.`,
     );

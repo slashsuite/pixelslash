@@ -1,4 +1,5 @@
 import { Callout, Stack, Text } from "@slashsuite/ui-react";
+import { stoppedAtCeiling } from "#/diff/budget";
 import { RerunErrored } from "./rerun";
 
 type Props = {
@@ -22,7 +23,9 @@ export function BuildError({ project, build }: Props) {
         <span>{build.error}</span>
         {project.diffLocation === "ci" && build.status === "errored" && (
           <Text strong tone="danger" data-testid="rerun-ci">
-            This project diffs in CI, so the server cannot measure it again: re-run the CI job.
+            {stoppedAtCeiling(build.error)
+              ? "This project diffs in CI: its upload resumes a stopped build while it runs, so once the upload has ended, re-run the CI job."
+              : "This project diffs in CI, so the server cannot measure it again: re-run the CI job."}
           </Text>
         )}
       </Stack>

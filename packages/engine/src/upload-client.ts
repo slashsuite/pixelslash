@@ -44,6 +44,8 @@ export type Client = {
   token: string;
   warn: (message: string) => void;
   sleep: (ms: number) => Promise<void>;
+  /** The clock a wait across requests is counted on. Default `Date.now`. */
+  now?: () => number;
   /** The command speaking, for its errors and warnings: `check` fails as "check failed". Default `upload`. */
   verb?: "upload" | "check";
   /**
@@ -62,6 +64,10 @@ export type Call = {
   contentType?: string;
   /** The reply is bytes, not JSON: a baseline image, or a bundle the renderer fetches. */
   png?: true;
+  /** How long one attempt waits for its answer; past it the attempt failed and may be tried again. */
+  timeoutMs?: number;
+  /** When, on `client.now`'s clock, a failure the API never answered is no longer tried again. */
+  deadline?: number;
 };
 
 /** One attempt's outcome: the reply, or why there is none and whether another try may get one. */
@@ -115,7 +121,18 @@ function requestOf(client: Client, call: Call): RequestInit {
   else if (body instanceof Uint8Array)
     headers["content-type"] = call.contentType ?? "application/octet-stream";
   const sent = body instanceof Uint8Array ? new Blob([body]) : body;
-  return { method: call.method, headers, ...(sent === undefined ? {} : { body: sent }) };
+  const init: RequestInit = { method: call.method, headers };
+  if (sent !== undefined) init.body = sent;
+  if (call.timeoutMs !== undefined) init.signal = AbortSignal.timeout(call.timeoutMs);
+  return init;
+}
+
+/** Why a request got no answer: its own timeout, said in seconds, or the fetch's error. */
+function unanswered(e: unknown, call: Call): string {
+  if (!(e instanceof Error)) return String(e);
+  if (e.name === "TimeoutError" && call.timeoutMs !== undefined)
+    return `no answer within ${call.timeoutMs / 1000} s`;
+  return e.message;
 }
 
 async function attempt(client: Client, call: Call): Promise<Attempt> {
@@ -126,7 +143,7 @@ async function attempt(client: Client, call: Call): Promise<Attempt> {
     const init = requestOf(client, call);
     res = await client.fetch(`${client.base}${call.path}`, init);
   } catch (e) {
-    const message = `${call.method} ${client.base}${shown}: ${e instanceof Error ? e.message : String(e)}`;
+    const message = `${call.method} ${client.base}${shown}: ${unanswered(e, call)}`;
     return { ok: false, message, transient: true };
   }
   if (res.ok) {
@@ -148,7 +165,8 @@ async function attempt(client: Client, call: Call): Promise<Attempt> {
 
 /**
  * One request to the API; anything but 2xx is an UploadError naming the step and carrying the
- * server's answer. A failure the API never answered is tried again, up to TRIES in all: every
+ * server's answer. A failure the API never answered is tried again, up to TRIES in all and not
+ * past the call's `deadline`: every
  * step is safe to repeat (a shot sent again replaces itself, a finalise again with the same
  * count is a no-op), and a repeated open at worst leaves an empty, unfinalised build behind.
  */
@@ -169,6 +187,9 @@ async function sendWithRetries(
   call: Call,
 ): Promise<{ body: unknown; server?: ServerParts | undefined }> {
   const verb = client.verb ?? "upload";
+  const now = client.now ?? Date.now;
+  // Past the deadline once `wait` more has gone: the retry would start too late to send.
+  const late = (wait: number) => call.deadline !== undefined && now() + wait >= call.deadline;
   // Try `n` (from 1): a transient failure waits its delay and tries again, up to TRIES.
   const tryFrom = async (
     n: number,
@@ -176,13 +197,14 @@ async function sendWithRetries(
     const result = await attempt(client, call);
     if (result.ok) return { body: result.body, server: result.server };
     const tries = n === 1 ? "" : ` (after ${n} tries)`;
-    if (!result.transient || n === TRIES)
+    const wait = RETRY_DELAYS_MS[n - 1] ?? 0;
+    if (!result.transient || n === TRIES || late(wait))
       throw new UploadError(`${verb} failed: ${call.step}: ${result.message}${tries}`, {
         ...(result.status === undefined ? {} : { status: result.status }),
         ...(result.code === undefined ? {} : { code: result.code }),
       });
     client.warn(`${verb}: ${call.step}: ${result.message}; trying again (${n + 1}/${TRIES})`);
-    await client.sleep(RETRY_DELAYS_MS[n - 1] ?? 0);
+    await client.sleep(wait);
     return tryFrom(n + 1);
   };
   return tryFrom(1);
