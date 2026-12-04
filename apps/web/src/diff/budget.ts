@@ -48,6 +48,12 @@ export const CEILING = "diff ceiling:";
 /** The build's error is a ceiling: a run stopped with shots left, which the next finalise resumes. */
 export const stoppedAtCeiling = (error: string | null) => error?.startsWith(CEILING) ?? false;
 
+/** The shots a ceiling's stored reason says were left (its "(N left)"), or 0 for any other error. */
+export function leftAtCeiling(error: string | null): number {
+  if (!stoppedAtCeiling(error)) return 0;
+  return Number(/\((\d+) left\)/.exec(error ?? "")?.[1] ?? 0);
+}
+
 /**
  * This run stopped before the Worker's limit with shots left. Not a failure to start over from:
  * what was measured is kept, and the next finalise measures only the rest (ob 1645). Its count

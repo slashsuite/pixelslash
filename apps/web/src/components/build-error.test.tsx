@@ -42,6 +42,16 @@ describe("the build page's error callout", () => {
     expect(screen.queryByRole("button", { name: /re-run/i })).toBeNull();
   });
 
+  test("a CI build stopped at the ceiling does not say the server cannot measure it again", async () => {
+    const ceiling =
+      "diff ceiling: measured 2 of 5 shots (3 left); Finalise again to measure the rest.";
+    await render(<BuildError {...errored("ci", "errored", ceiling)} />);
+    expect(screen.getByText(ceiling)).toBeTruthy();
+    const hint = screen.getByTestId("rerun-ci").textContent;
+    expect(hint).not.toContain("cannot measure it again");
+    expect(hint).toContain("re-run the CI job");
+  });
+
   test("a build with no error draws nothing", async () => {
     await render(<BuildError {...errored("server", "passed", null)} />);
     expect(screen.queryByText(MOVED)).toBeNull();

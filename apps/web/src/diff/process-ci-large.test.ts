@@ -35,8 +35,11 @@ function counted(scoped: BlobStore, stream?: (key: string) => ReadableStream) {
   return { blobs, reads };
 }
 
-/** Main with `n` white pages, then a branch where every page is red, measured as the CLI does. */
-async function largeChange(n: number) {
+/**
+ * Main with `n` white pages, then a branch where every page is red, measured as the CLI does.
+ * `baselineId` is the baseline each result names: main's own page unless a test says otherwise.
+ */
+async function largeChange(n: number, baselineId = (base: { id: string }) => base.id) {
   const ctx: Ctx = await context();
   await setDiffLocation(ctx.db, ctx.userId, ctx.projectId, "ci");
   await upload(
@@ -73,7 +76,9 @@ async function largeChange(n: number) {
       ci: {
         engineVersion: ENGINE_VERSION,
         image: { width: 64, height: 48 },
-        results: [{ baselineId: base.id, status, diffResult, mask: Uint8Array.from(mask).buffer }],
+        results: [
+          { baselineId: baselineId(base), status, diffResult, mask: Uint8Array.from(mask).buffer },
+        ],
       },
     });
     return true;
@@ -149,5 +154,19 @@ describe("a CI build where most shots changed", () => {
     expect(new Set(shots.map((s) => `${s.diffStatus} ${s.measuredBy}`))).toEqual(
       new Set(["changed ci"]),
     );
+  });
+  test("shots refused before a ceiling are not checked again, and the build ends naming them", async () => {
+    // Every result names a baseline the server did not pick, so every shot is refused.
+    const { ctx, done } = await largeChange(5, () => "not-the-pick");
+    let t = 0;
+    const deps = { db: ctx.db, blobs: ctx.scoped, diff: noDiff, now: () => (t += 5_000) };
+    const again = () => getBuild(ctx.db, ctx.projectId, done.id);
+    const first = await processBuild(deps, done);
+    expect(first).toMatchObject({ status: "errored", unmeasured: 3 });
+    // A resume moves past the shots already refused rather than checking them again.
+    expect(await processBuild(deps, await again())).toMatchObject({ unmeasured: 1 });
+    const last = await processBuild(deps, await again());
+    expect(last).toMatchObject({ status: "errored", unmeasured: 0 });
+    expect(last.error).toMatch(/^this project diffs in CI and 5 of 5 shots have no usable result/);
   });
 });

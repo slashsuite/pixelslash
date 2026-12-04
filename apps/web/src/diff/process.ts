@@ -41,7 +41,7 @@ import {
   projectOf,
 } from "./build-writes";
 import { ShotsUnmeasuredError, UnmeasuredError, assertMeasured } from "./measured";
-import { currentResult, endErrored, endRun } from "./run-end";
+import { currentResult, endErrored, endRun, resultOf } from "./run-end";
 import { carryOpenFromMain } from "./open-vs-main";
 import { withOverrides } from "./with-overrides";
 import type { ExplainQueue } from "#/ai/explain-queue";
@@ -295,11 +295,15 @@ async function diffOrRecord(
  */
 async function measureFromCi(deps: RunDeps, rows: SnapshotRow[], baselines: Baselines) {
   const budget = new Budget(deps.now ?? Date.now);
-  const refused: string[] = [];
+  // Refused by an earlier run of this build, which stopped at the ceiling: counted with its reason
+  // then, not checked again, so each resume moves past it.
+  const refused = rows
+    .filter((r) => r.diffError !== null)
+    .map((r) => `${shotLabel(r)}: ${r.diffError}`);
   await inOrder(rows, async (shot, done) => {
     // The pick `POST /baselines` told the CLI, which sent each shot's fingerprint (PS-283).
     const baseline = baselineFor(baselines, shot);
-    if (stands(shot, baseline)) return true;
+    if (stands(shot, baseline) || shot.diffError !== null) return true;
     if (!budget.fits())
       throw new DiffCeilingError(done, rows.length, budget.used(), budget.slowest);
     await budget.spend(async () => {
@@ -358,7 +362,7 @@ async function heldElsewhere(db: Db, build: Build, ci: boolean): Promise<Process
     if (ended === null) return currentResult(db, current);
     return { status: "errored", error: died, unmeasured: 0 };
   }
-  return { status: current.status, error: current.error, unmeasured: 0 };
+  return resultOf(current);
 }
 
 /**

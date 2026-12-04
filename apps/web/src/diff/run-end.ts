@@ -3,6 +3,7 @@ import type { Db } from "#/db/db";
 import { finishRun } from "#/db/verdict";
 import { recordRun, runFields } from "#/db/server-timings";
 import { queueExplain } from "#/ai/explain-queue";
+import { leftAtCeiling } from "./budget";
 import { markErrored } from "./build-writes";
 import type { ProcessDeps, ProcessResult } from "./process";
 import type { RunTimer } from "./run-timer";
@@ -15,8 +16,15 @@ import type { RunTimer } from "./run-timer";
 
 /** What the build says now, as the reply of a run that did not write its end. */
 export async function currentResult(db: Db, build: Build): Promise<ProcessResult> {
-  const current = await getBuild(db, build.projectId, build.id);
-  return { status: current.status, error: current.error, unmeasured: 0 };
+  return resultOf(await getBuild(db, build.projectId, build.id));
+}
+
+/**
+ * A stored build as a finalise's reply. One another run stopped at the ceiling names the shots it
+ * left, so the CLI finalises again rather than taking the stop for the end.
+ */
+export function resultOf(build: Build): ProcessResult {
+  return { status: build.status, error: build.error, unmeasured: leftAtCeiling(build.error) };
 }
 
 /**
