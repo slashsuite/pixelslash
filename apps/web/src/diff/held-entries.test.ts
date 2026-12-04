@@ -255,6 +255,37 @@ describe("a held shot and a PUT of the same key", () => {
     await settles();
   });
 
+  test("a PUT of a key that shares only the name keeps the batch's entry", async () => {
+    const { ctx, feature, input } = await homeRace();
+    const dark = async () => {
+      await putSnapshot({ db: ctx.db, blobs: ctx.scoped }, feature, {
+        input: { ...input, theme: "dark" },
+        png: red.buffer,
+        flake: null,
+        metrics: null,
+      });
+    };
+    const sent = [{ input, sha256: await sha256Bytes(white.buffer) }];
+    const hooks = { beforeEntries: dark };
+    expect((await putHeldSnapshots({ db: ctx.db, hooks }, feature, sent)).stored).toBe(1);
+    expect((await entries(ctx, feature)).map((e) => [e.name, e.theme])).toEqual([
+      ["home", "light"],
+    ]);
+    expect((await rowsOf(ctx, feature)).map((r) => [r.name, r.theme])).toEqual([["home", "dark"]]);
+  });
+
+  test("a finalise between the batch's decision and its entries refuses the batch", async () => {
+    const { ctx, feature, input } = await homeRace();
+    const finalise = async () => {
+      await ctx.db.update(builds).set({ status: "processing" }).where(eq(builds.id, feature.id));
+    };
+    const sent = [{ input, sha256: await sha256Bytes(white.buffer) }];
+    await expect(
+      putHeldSnapshots({ db: ctx.db, hooks: { beforeEntries: finalise } }, feature, sent),
+    ).rejects.toBeInstanceOf(BuildFinalisedError);
+    expect(await entries(ctx, feature)).toEqual([]);
+  });
+
   test("a batch's entry written before a PUT's row is dropped by the PUT", async () => {
     const { ctx, feature, hold, put, settles } = await homeRace();
     await put({ beforeRow: hold });
