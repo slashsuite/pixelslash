@@ -144,15 +144,17 @@ function measuringServer(runMs: number) {
         });
       });
     }
-    if (clock - claimedAt >= runMs)
-      return Response.json({ id: "b1", status: "passed", error: null, unmeasured: 0 });
-    if (clock - claimedAt > STALE_PROCESSING_MS)
+    // A stale claim is read first: on Workers the client's abort can cancel the run with its
+    // request, so a finalise that comes after the bound finds a dead claim, not a verdict.
+    if (clock - claimedAt >= STALE_PROCESSING_MS)
       return Response.json({
         id: "b1",
         status: "errored",
         error: "the run measuring this build died; re-run the CI job",
         unmeasured: 0,
       });
+    if (clock - claimedAt >= runMs)
+      return Response.json({ id: "b1", status: "passed", error: null, unmeasured: 0 });
     return Response.json({ id: "b1", status: "processing", error: null, unmeasured: 0 });
   };
   return {
@@ -178,6 +180,40 @@ describe("a finalise slower than the CLI's request timeout", () => {
     // The first ask after the timeout comes while the claim is fresh, and so do all the rest.
     expect(server.finalises[1]).toBeLessThan(STALE_PROCESSING_MS);
     expect(server.finalises.at(-1)).toBeLessThan(STALE_PROCESSING_MS);
+  });
+
+  // No finalise starts past the budget, so the upload ends within it plus one request's wait.
+  test.each([
+    ["from the first finalise", 0, /no answer within 0\.005 s/],
+    ["after answering processing for 9 minutes", 9 * 60_000, /no answer within 0\.005 s/],
+    // The last poll's wait reaches the budget: no finalise is sent after it.
+    [
+      "after answering processing for 10 minutes",
+      10 * 60_000,
+      /still being measured .* 10 minutes/,
+    ],
+  ])("a server that stops answering %s fails the upload in time", async (_, answersFor, fails) => {
+    let clock = 0;
+    const server = fakeServer();
+    const fetch = async (url: string, init?: RequestInit): Promise<Response> => {
+      if (!url.endsWith("/finalize")) return server.fetch(url, init);
+      if (clock < answersFor)
+        return Response.json({ id: "b1", status: "processing", error: null, unmeasured: 0 });
+      return new Promise((_settle, reject) => {
+        const signal = init?.signal;
+        if (!signal) return reject(new Error("finalize sent with no timeout"));
+        signal.addEventListener("abort", () => {
+          clock += FINALIZE_TIMEOUT_MS;
+          reject(signal.reason);
+        });
+      });
+    };
+    const { run } = await upload(fetch, (ms) => (clock += ms), {
+      now: () => clock,
+      finalizeTimeoutMs: 5,
+    });
+    await expect(run).rejects.toThrow(fails);
+    expect(clock).toBeLessThanOrEqual(FINALISE_BUDGET_MS + FINALIZE_TIMEOUT_MS);
   });
 
   test("a server that answers processing for ever is given up on after the budget", async () => {

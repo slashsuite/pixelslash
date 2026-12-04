@@ -14,7 +14,9 @@ export const FINALIZE_TIMEOUT_MS = 2 * 60_000;
 
 /**
  * How long the CLI keeps finalising a build the server has not finished measuring, in all: past
- * the server's bound plus one request, so a run that died is seen to have died, not waited on.
+ * the server's bound plus one request, so a run that died is seen to have died, not waited on. No
+ * finalise request, a retry of one included, starts after it, so a server that stops answering
+ * ends the upload within it plus one `FINALIZE_TIMEOUT_MS`.
  */
 export const FINALISE_BUDGET_MS = 10 * 60_000;
 

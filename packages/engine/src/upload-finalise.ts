@@ -40,7 +40,8 @@ type Loop = {
  *   such replies in a row. An errored reply with no count left is failing for another reason and
  *   is not tried again.
  *
- * Both stop once `FINALISE_BUDGET_MS` has passed since the first finalise.
+ * Both stop once `FINALISE_BUDGET_MS` has passed since the first finalise, and so does the retry of
+ * a finalise that got no answer.
  */
 export async function finalise(client: Client, id: string, f: Finalising): Promise<unknown> {
   const now = client.now ?? Date.now;
@@ -53,13 +54,15 @@ export async function finalise(client: Client, id: string, f: Finalising): Promi
       path: `/api/v1/builds/${id}/finalize`,
       body: JSON.stringify({ snapshots: f.count, ...(f.timings ? { timings: f.timings } : {}) }),
       timeoutMs: f.timeoutMs,
+      deadline: started + FINALISE_BUDGET_MS,
     });
     if (!isObj(reply) || overBudget()) return reply;
     const next =
       reply.status === "processing"
         ? await stillMeasuring(client, id, loop)
         : resumable(client, reply, f.count, loop);
-    return next ? tryFinalise(next) : reply;
+    // The wait before the next finalise may have used up the budget: then this reply is the last.
+    return next && !overBudget() ? tryFinalise(next) : reply;
   };
   return tryFinalise({ left: Infinity, stalls: 0, polls: 0 });
 }
