@@ -132,6 +132,34 @@ describe("a newer head of a pull request", () => {
     expect((await statusOf(fresh))?.status).toBe("errored");
   });
 
+  test("two heads that send the same CI run do not end each other", async () => {
+    const { deletes, open, statusOf } = await renderingServer();
+    // Neither run is older than the other, so neither head is the newer one.
+    const first = await open(head(OLD, { ciRunId: 100 }));
+    const second = await open(head(NEW, { ciRunId: 100 }));
+    await inOrder([first, second], async (id) => {
+      expect((await statusOf(id))?.status).toBe("uploading");
+      return true;
+    });
+    expect(deletes).toEqual([]);
+  });
+
+  test("a build of the same pull request number in another project's group is left alone", async () => {
+    const { db, acme, deletes, open, statusOf } = await renderingServer();
+    const other = await createProject(db, acme.user.id, acme.org.id, { name: "docs" });
+    const outside = await createBuild(db, other.id, {
+      commitSha: OLD,
+      branch: "feat/x",
+      mergeBaseSha: "b".repeat(40),
+      ancestorShas: [],
+      prNumber: 7,
+      renderPlan: JSON.stringify(PLAN),
+    });
+    await open(head(NEW));
+    expect((await statusOf(outside))?.status).toBe("uploading");
+    expect(deletes).toEqual([]);
+  });
+
   test("a head with no CI run is ordered by arrival", async () => {
     const { open, statusOf } = await renderingServer();
     const fresh = await open(head(NEW, { ciRunId: 101 }));

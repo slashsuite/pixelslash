@@ -238,7 +238,19 @@ describe("pins under a lock (PS-395)", () => {
     await Bun.write(lock, "");
     const old = new Date(Date.now() - 60_000);
     await utimes(lock, old, old);
-    expect(await withPinsLock(store, async () => "taken", { staleMs: 50 })).toBe("taken");
+    const taken = await withPinsLock(
+      store,
+      async () => {
+        // The stale lock was removed and taken again: it is held, so a second take waits and fails.
+        expect(await Bun.file(lock).exists()).toBe(true);
+        await expect(withPinsLock(store, async () => "second", { waitMs: 100 })).rejects.toThrow(
+          "pins.json is locked by another pixelslash",
+        );
+        return "taken";
+      },
+      { staleMs: 50 },
+    );
+    expect(taken).toBe("taken");
     expect(await Bun.file(lock).exists()).toBe(false);
   });
 
