@@ -117,25 +117,45 @@ function usePublishBarHeight() {
     const bar = ref.current?.parentElement;
     const layout = bar?.parentElement;
     if (!bar || !layout) return undefined;
-    // A focused or scrolled-to control stops below the app header and the bar, not under them.
-    // The bar sticks at the header's height (its computed `top`), so the two add up in px: the
-    // variables live on the shell and the layout, where the root's own style cannot read them.
     const root = document.documentElement;
+    const header = document.querySelector("header");
     const publish = () => {
       layout.style.setProperty(BAR_HEIGHT_VAR, `${bar.offsetHeight}px`);
-      const top = Number.parseFloat(getComputedStyle(bar).top) || 0;
-      root.style.scrollPaddingTop = `${top + bar.offsetHeight}px`;
+      root.style.scrollPaddingTop = `${clearLine(bar, header)}px`;
     };
     publish();
+    // The header can grow after load (a wrapped line, a late font) without the bar changing size,
+    // so both are watched. Where there is no ResizeObserver, the first measure stands.
+    if (typeof ResizeObserver === "undefined") return () => clearBarHeight(layout, root);
     const observer = new ResizeObserver(publish);
-    observer.observe(bar);
+    // Border box: a header that grows by its padding, not its content, still counts.
+    observer.observe(bar, { box: "border-box" });
+    if (header) observer.observe(header, { box: "border-box" });
     return () => {
       observer.disconnect();
-      layout.style.removeProperty(BAR_HEIGHT_VAR);
-      root.style.removeProperty("scroll-padding-top");
+      clearBarHeight(layout, root);
     };
   }, []);
   return ref;
+}
+
+/** Undoes what `usePublishBarHeight` set, when the bar leaves the page. */
+function clearBarHeight(layout: HTMLElement, root: HTMLElement) {
+  layout.style.removeProperty(BAR_HEIGHT_VAR);
+  root.style.removeProperty("scroll-padding-top");
+}
+
+/**
+ * Where a focused or scrolled-to control must stop, in px from the top of the viewport: below the
+ * app header, below the bar where it sticks (its computed `top` plus its height, wherever the page
+ * is scrolled now), and below a pane label that sticks under the bar. The root's own style cannot
+ * read the variables these live in (they sit on the shell and the layout), so it is set in px.
+ */
+function clearLine(bar: HTMLElement, header: HTMLElement | null): number {
+  const barBottom = (Number.parseFloat(getComputedStyle(bar).top) || 0) + bar.offsetHeight;
+  const labels = Array.from(document.querySelectorAll<HTMLElement>("[data-testid='pane-label']"));
+  const label = Math.max(0, ...labels.map((el) => el.offsetHeight));
+  return Math.max(barBottom, header?.getBoundingClientRect().bottom ?? 0) + label;
 }
 
 /**

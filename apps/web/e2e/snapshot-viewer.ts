@@ -122,6 +122,12 @@ export async function walkViewModes(
   await capture(page, "05-snapshot-slider");
 }
 
+/** Two drawn frames: by then a ResizeObserver has reported, so `data-upscaled` is current. */
+const observed = (page: Page) =>
+  page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+
 /**
  * One pane of shot `name` at Fit (the branch's unless `side` is "main"): the pane's width, the
  * fitted box and the image's drawn width and height, in CSS px.
@@ -130,6 +136,7 @@ export async function fitOf(page: Page, name: string, side: "main" | "branch" = 
   const alt = side === "main" ? `${name} on main` : `${name} on the branch`;
   const image = page.getByRole("img", { name: alt, exact: true });
   await expect(image).toBeVisible();
+  await observed(page);
   return image.evaluate((img) => {
     const fit = img.closest<HTMLElement>('[data-scale="fit"]');
     const pane = img.closest("figure");
@@ -148,11 +155,29 @@ export async function fitOf(page: Page, name: string, side: "main" | "branch" = 
 }
 
 /**
- * The tops and bottoms of the Main and Branch panes of shot `name` (the figures round its images),
- * and the empty band under the page's content at the top of the page: the viewport's height less
- * the lowest bottom of the viewer and the side panel, in CSS px.
+ * Shot `name` in the overlay at Fit: the width of what holds the fitted box (the viewer's column),
+ * the fitted box and the image's drawn width, in CSS px. The overlay draws one picture, the
+ * branch's, inside a card and with no pane round it.
  */
-export async function layoutOf(page: Page, name: string) {
+export async function overlayFitOf(page: Page, name: string) {
+  const image = page.getByRole("img", { name: `${name} with measured regions`, exact: true });
+  await expect(image).toBeVisible();
+  await observed(page);
+  return image.evaluate((img) => {
+    const fit = img.closest<HTMLElement>('[data-scale="fit"]');
+    const column = fit?.parentElement;
+    if (!fit || !column) throw new Error("the image is not in a fitted overlay");
+    return {
+      pane: column.getBoundingClientRect().width,
+      width: fit.getBoundingClientRect().width,
+      drawn: img.getBoundingClientRect().width,
+      upscaled: fit.dataset["upscaled"],
+    };
+  });
+}
+
+/** The tops, bottoms and widths of the Main and Branch panes of shot `name` (the figures round its images), in CSS px. */
+export async function panesOf(page: Page, name: string) {
   await page.evaluate(() => window.scrollTo(0, 0));
   const pane = async (alt: string) => {
     const image = page.getByRole("img", { name: alt, exact: true });
@@ -164,19 +189,43 @@ export async function layoutOf(page: Page, name: string) {
       return { top, bottom, width };
     });
   };
-  const main = await pane(`${name} on main`);
-  const branch = await pane(`${name} on the branch`);
+  return { main: await pane(`${name} on main`), branch: await pane(`${name} on the branch`) };
+}
+
+/**
+ * The panes of shot `name` at Fit, side by side (`panesOf`), the viewer's width, and the empty band
+ * under the page's content at the top of the page: the viewport's height less the viewer's bottom,
+ * in CSS px. The side panel must be folded away, as it is at Fit: its column stretches to the
+ * page's height, so with it open the band would measure the column, not the content.
+ */
+export async function layoutOf(page: Page, name: string) {
+  await expect(
+    page.getByRole("button", { name: "Side panel", exact: true }),
+    "the side panel is folded at Fit",
+  ).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("complementary", { name: "Review panel" })).toHaveCount(0);
+  const { main, branch } = await panesOf(page, name);
   const { viewer, band } = await page.evaluate(() => {
     const section = document.querySelector('section[aria-label="Snapshot viewer"]');
     if (!section) throw new Error("no viewer on the page");
-    const viewerRect = section.getBoundingClientRect();
-    // The side panel is folded away at Fit; when it is open its bottom counts too.
-    const panel = document.querySelector('[aria-label="Review panel"]');
-    const lowest = Math.max(viewerRect.bottom, panel?.getBoundingClientRect().bottom ?? 0);
-    return {
-      viewer: viewerRect.width,
-      band: window.innerHeight - Math.min(lowest, window.innerHeight),
-    };
+    const { width, bottom } = section.getBoundingClientRect();
+    return { viewer: width, band: window.innerHeight - Math.min(bottom, window.innerHeight) };
   });
   return { main, branch, viewer, band };
+}
+
+/**
+ * The explanation is on the first screen, directly above the viewer: its section is in the viewport
+ * and ends before the viewer starts.
+ */
+export async function explanationAbove(page: Page) {
+  const explanation = page.getByTestId("ai-explanation");
+  await expect(explanation).toBeInViewport();
+  const before = await explanation.evaluate((section) => {
+    const viewer = document.querySelector('section[aria-label="Snapshot viewer"]');
+    if (!viewer) throw new Error("no viewer on the page");
+    // Neither holds the other, so the position is "following" alone.
+    return section.compareDocumentPosition(viewer) === Node.DOCUMENT_POSITION_FOLLOWING;
+  });
+  expect(before, "the explanation comes before the viewer").toBe(true);
 }

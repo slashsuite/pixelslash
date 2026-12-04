@@ -81,25 +81,6 @@ test("no text on the builds list, a build page or /orgs is drawn under 14px; bod
   const list = `/projects/${projectId}`;
   const build = `${list}/builds/${buildId}`;
 
-  await test.step("the row's height and how many rows the first screen holds", async () => {
-    await open(page, list);
-    const rows = page.getByTestId("build-row");
-    await expect(rows.first()).toBeVisible();
-    const { heights, fit, room } = await rows.evaluateAll((all) => {
-      const boxes = all.map((row) => row.getBoundingClientRect());
-      return {
-        heights: boxes.map((box) => Math.round(box.height)),
-        fit: boxes.filter((box) => box.top >= 0 && box.bottom <= window.innerHeight).length,
-        // How many rows of this height the first screen could hold below the first row's top.
-        room: Math.floor((window.innerHeight - (boxes[0]?.top ?? 0)) / (boxes[0]?.height ?? 1)),
-      };
-    });
-    test.info().annotations.push({
-      type: "density",
-      description: `build-row heights ${heights.join(", ")} px; ${fit} of ${heights.length} rows fully in 1440x900, room for ${room}`,
-    });
-  });
-
   await inOrder(["light", "dark"] as const, async (theme) => {
     await page.emulateMedia({ colorScheme: theme });
     await test.step(`the builds list, its fold opened, ${theme}`, async () => {
@@ -141,13 +122,13 @@ test("no text on the builds list, a build page or /orgs is drawn under 14px; bod
 
   await test.step("the walker fails on 13px: a control", async () => {
     await open(page, list);
-    await page.addStyleTag({
+    const style = await page.addStyleTag({
       content: '[data-testid="build-status"] { font-size: 13px !important; }',
     });
     const under = underFloor(await measureText(page));
     expect(under.length, "the control found something").toBeGreaterThan(0);
     expect(under.filter((m) => m.testid !== "build-status")).toEqual([]);
-    await page.evaluate(() => document.head.lastElementChild?.remove());
+    await style.evaluate((tag) => tag.parentNode?.removeChild(tag));
     expect(underFloor(await measureText(page))).toEqual([]);
   });
 });
