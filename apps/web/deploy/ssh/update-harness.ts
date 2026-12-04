@@ -65,8 +65,6 @@ export function setup() {
 
   const db = new Database(join(root, "d1.sqlite"));
   db.run("CREATE TABLE builds (id TEXT PRIMARY KEY, status TEXT, processing_started_at INTEGER)");
-  // What the migrations make on a CT: every deploy deletes the retired helper's rows from it.
-  db.run("CREATE TABLE org_models (org_id TEXT PRIMARY KEY, base_url TEXT)");
   const build = (id: string, status: string, startedAgoMs: number | null) =>
     db.run("INSERT INTO builds VALUES (?, ?, ?)", [
       id,
@@ -74,24 +72,8 @@ export function setup() {
       startedAgoMs === null ? null : Date.now() - startedAgoMs,
     ]);
 
-  const model = (orgId: string, baseUrl: string) =>
-    db.run("INSERT INTO org_models VALUES (?, ?)", [orgId, baseUrl]);
-  const models = () =>
-    new Database(join(root, "d1.sqlite"))
-      .query("SELECT org_id AS orgId, base_url AS baseUrl FROM org_models ORDER BY org_id")
-      .all();
-  // Where the retired opencode helper left its files on a CT.
-  const helper = {
-    switchFile: join(root, "etc/opencode-helper"),
-    key: join(root, "opencode.key"),
-    bin: join(root, "opencode-bin"),
-  };
-
   return {
     build,
-    model,
-    models,
-    helper,
     home,
     legacyWeb,
     stubs,
@@ -184,9 +166,6 @@ export function deploy(s: Setup, tarball: string, env: Record<string, string> = 
       PIXELSLASH_APP_PATH: `${s.stubs}:/usr/bin:/bin`,
       PIXELSLASH_UNIT_DIR: s.unitDir,
       PIXELSLASH_WATCHDOG_BIN: join(root, "watchdog-bin"),
-      PIXELSLASH_HELPER_SWITCH: s.helper.switchFile,
-      PIXELSLASH_HELPER_KEY: s.helper.key,
-      PIXELSLASH_OPENCODE_BIN: s.helper.bin,
       PIXELSLASH_D1_RETRY_SLEEP: "0",
       PIXELSLASH_RENDER_HOME: join(root, "render-home"),
       STUB_LOG: s.log,

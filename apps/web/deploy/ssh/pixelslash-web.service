@@ -18,7 +18,7 @@ RestartSec=2
 # workerd steps from ~135 MB to 1.5-1.8 GB on an upload burst and keeps it until a restart (ob 1887,
 # PS-155; apps/web/README.md, "Run it on the Proxmox server"). Every server diff runs here, in
 # workerd, up to the build's DIFF_LIMIT_MPX (src/diff/limit.ts): 4000M is the 2500M it had plus the
-# 1000M of the separate diff unit it replaced and the 500M of the retired opencode helper, and the limit is
+# 1000M of the separate diff unit it replaced and 500M of headroom, and the limit is
 # measured to fit under it (README, "Memory limits and the watchdog"). Page cache from R2 counts too
 # and is reclaimed at the Max. The CT has 8 GB, shared with the renderer's 4000M, and the Proxmox host is overcommitted, so
 # this is a ceiling for a burst, not a reservation. Over MemoryMax the kernel

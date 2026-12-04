@@ -40,9 +40,7 @@ const replying =
   async () =>
     Response.json({ choices: [choice] });
 const errorOf = async (fetcher: ModelFetch) => {
-  const e = await explainRegion(endpoint, images, { buildId: "build-1", fetcher }).catch(
-    (x: unknown) => x,
-  );
+  const e = await explainRegion(endpoint, images, { fetcher }).catch((x: unknown) => x);
   return e instanceof Error ? e.message : "";
 };
 
@@ -71,7 +69,7 @@ describe("a reply cut off by the token ceiling (ob 1833)", () => {
       finish_reason: "stop",
       message: { content: "LABEL noise\nWHY Edges moved." },
     });
-    expect(await explainRegion(endpoint, images, { buildId: "build-1", fetcher })).toEqual({
+    expect(await explainRegion(endpoint, images, { fetcher })).toEqual({
       label: "noise",
       explanation: "Edges moved.",
       usage: null,
@@ -84,40 +82,29 @@ describe("explainRegion", () => {
     ["a refused call", refused],
     ["an unreachable endpoint", down],
   ])("%s fails without the key in the message", async (_, fetcher) => {
-    const error = await explainRegion(endpoint, images, { buildId: "build-1", fetcher }).catch(
-      (e: unknown) => e,
-    );
+    const error = await explainRegion(endpoint, images, { fetcher }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ModelError);
     expect(String(error)).not.toContain("sk-secret-value");
   });
 });
 
 /** The headers one call sends, as the stub endpoint saw them. */
-async function headersSentTo(baseUrl: string, buildId: string) {
+async function headersSentTo(baseUrl: string) {
   let seen: Headers | null = null;
   const fetcher: ModelFetch = async (_url, init) => {
     seen = new Headers(init.headers);
     return Response.json({ choices: [{ message: { content: "LABEL noise\nWHY Moved." } }] });
   };
-  await explainRegion({ ...endpoint, baseUrl }, images, { buildId, fetcher });
+  await explainRegion({ ...endpoint, baseUrl }, images, { fetcher });
   if (!seen) throw new Error("no call was made");
   return seen as Headers;
 }
 
-describe("the headers of a model call (ob 1794)", () => {
-  test("OpenCode Go gets a named client and the build's session id", async () => {
-    const headers = await headersSentTo("https://opencode.ai/inference/go/openai/v1", "build-7");
+describe("the headers of a model call", () => {
+  test("every endpoint gets the named client, the key and nothing about the build", async () => {
+    const headers = await headersSentTo("https://api.deepseek.com");
     expect(headers.get("user-agent")).toMatch(/^pixelslash\/\d+\.\d+\.\d+/);
-    expect(headers.get("x-opencode-session")).toBe("build-7");
     expect(headers.get("authorization")).toBe("Bearer sk-secret-value");
-  });
-
-  test("any other endpoint, or a look-alike host, gets the named client and no session header", async () => {
-    const headers = await headersSentTo("https://api.deepseek.com", "build-7");
-    expect(headers.get("user-agent")).toMatch(/^pixelslash\//);
-    expect(headers.has("x-opencode-session")).toBe(false);
-    expect(headers.get("authorization")).toBe("Bearer sk-secret-value");
-    const lookAlike = await headersSentTo("https://opencode.ai.example.com/v1", "build-7");
-    expect(lookAlike.has("x-opencode-session")).toBe(false);
+    expect([...headers.keys()].toSorted()).toEqual(["authorization", "content-type", "user-agent"]);
   });
 });

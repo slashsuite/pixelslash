@@ -32,11 +32,7 @@
 # the last 15 minutes (a build older than that is an orphan, as 7a698500 was, and never blocks).
 # PIXELSLASH_DEPLOY_FORCE=1 on the release.sh command line deploys anyway.
 #
-# The opencode helper is gone: every deploy retires one a CT still runs (its unit, switch, key and
-# binary) and removes the org_models rows that point at it, so an org explains only through its own
-# model endpoint. On a CT that never ran it this changes nothing.
-#
-# The separate diff process is gone too: the Worker diffs in-process, up to the build's
+# The separate diff process is gone: the Worker diffs in-process, up to the build's
 # DIFF_LIMIT_MPX, in pixelslash-web's memory. Every deploy retires a pixelslash-diff unit a CT still
 # runs (stopped, disabled, its unit file removed); on a CT without one this changes nothing. A
 # rollback to a release from before it does not bring the unit back: that release's Worker cannot
@@ -69,11 +65,6 @@ LEGACY=$APP_HOME/pixelslash
 SHARED_WEB=$LEGACY/apps/web
 UNIT_DIR=${PIXELSLASH_UNIT_DIR:-/etc/systemd/system}
 WATCHDOG_BIN=${PIXELSLASH_WATCHDOG_BIN:-/usr/local/sbin/pixelslash-watchdog}
-# What the retired opencode helper left on a CT.
-HELPER_SWITCH=${PIXELSLASH_HELPER_SWITCH:-/etc/pixelslash/opencode-helper}
-HELPER_KEY=${PIXELSLASH_HELPER_KEY:-$APP_HOME/.config/pixelslash/opencode.key}
-HELPER_URL=http://127.0.0.1:4180/v1
-OPENCODE_BIN=${PIXELSLASH_OPENCODE_BIN:-$APP_HOME/.opencode/bin/opencode}
 RENDER_USER=pixelslash-render
 RENDER_HOME=${PIXELSLASH_RENDER_HOME:-/var/lib/pixelslash-render}
 D1_RETRY_SLEEP=${PIXELSLASH_D1_RETRY_SLEEP:-2}
@@ -106,16 +97,6 @@ retire_diff() {
     systemctl disable --now --quiet pixelslash-diff || true
     rm -f "$UNIT_DIR"/pixelslash-diff.service
   fi
-}
-
-# Removes the opencode helper from a CT that still runs it: the unit, the switch (and its backups),
-# the key and the binary. Run on every deploy; on a clean CT it does nothing.
-retire_helper() {
-  if [[ -f $UNIT_DIR/pixelslash-opencode.service ]]; then
-    systemctl disable --now --quiet pixelslash-opencode || true
-    rm -f "$UNIT_DIR"/pixelslash-opencode.service
-  fi
-  rm -f "$HELPER_SWITCH" "$HELPER_SWITCH".bak-* "$HELPER_KEY" "$OPENCODE_BIN"
 }
 
 # `wrangler d1 $2...` on the local D1, in release $1. An upload in flight holds the database's write
@@ -419,13 +400,8 @@ main() {
   install_units "$rel"
   install_render_or_skip "$rel"
   retire_diff
-  retire_helper
   systemctl daemon-reload
   set_current "$rel"
-  # No org explains through the retired helper. The table is there: the migration above made it. A
-  # failure here is reported, not rolled back: the release is fine, and the next deploy tries again.
-  d1 "$rel" execute DB --command "$(printf %q "DELETE FROM org_models WHERE base_url = '$HELPER_URL';")" ||
-    echo "could not delete the retired helper's org_models rows: the next deploy tries again" >&2
   systemctl enable --quiet pixelslash-stub pixelslash-web
   systemctl restart pixelslash-stub pixelslash-web
   # serve.ts (PS-220) starts Miniflare on :3000 in under a second on the CT; it gets 30 s. A

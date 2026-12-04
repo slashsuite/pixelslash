@@ -22,8 +22,7 @@ export const twoChanges = shot({
   ],
 });
 
-// OpenCode Go, so every call names its build as its session (ob 1794).
-export const BASE_URL = "https://opencode.ai/inference/go/openai/v1";
+export const BASE_URL = "https://models.example/v1";
 export const KEY = "sk-test-not-a-real-key";
 
 export type Sent = { url: string; auth: string | null; model: string; images: PNG[] };
@@ -36,10 +35,8 @@ export function stubModel(
   reply: (n: number) => string | Error | Response = () => "LABEL noise\nWHY Edges moved.",
 ) {
   const sent: Sent[] = [];
-  const sessions: (string | null)[] = [];
   const modelFetch: ModelFetch = async (input, init) => {
     const body = typeof init.body === "string" ? init.body : "";
-    sessions.push(new Headers(init.headers).get("x-opencode-session"));
     if (!body.includes("image_url")) {
       const ref = /\\n(\[[CNR]\d+\])/.exec(body)?.[1] ?? "";
       return Response.json({ choices: [{ message: { content: `Something moved. ${ref}` } }] });
@@ -58,7 +55,7 @@ export function stubModel(
     if (answer instanceof Response) return answer;
     return Response.json({ choices: [{ message: { role: "assistant", content: answer } }] });
   };
-  return { sent, sessions, modelFetch };
+  return { sent, modelFetch };
 }
 
 /** A `reply` for `stubModel` giving the n-th region call the n-th answer, and the last to any after. */
