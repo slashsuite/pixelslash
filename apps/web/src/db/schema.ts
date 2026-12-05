@@ -250,6 +250,12 @@ export const builds = sqliteTable(
     timings: text("timings", { mode: "json" }).$type<BuildTimings>(),
     /** How long the server's own steps took (ob 1792). */
     ...serverTimingColumns,
+    /**
+     * How many of the build's shots its diff found changed, written with its verdict (`finishRun`),
+     * so a month's changed shots are read from one row per build rather than every shot. Null until a
+     * run ends, and on every build decided before the column: those count their shots instead.
+     */
+    changedShots: integer("changed_shots"),
     createdAt: createdAt(),
   },
   (t) => [index("builds_project_idx").on(t.projectId, t.createdAt)],

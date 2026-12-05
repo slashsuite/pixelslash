@@ -11,6 +11,7 @@ import {
   imageSigningSecret,
   minCliVersion,
   modelKeySecret,
+  plans,
   renderDispatch,
 } from "#/server/env";
 
@@ -28,6 +29,7 @@ const handle = ({ request }: { request: Request }) => {
     checkRuns: checkRunDeps(db),
     rateLimit: apiRateLimit(),
     render: renderDispatch(),
+    plans: plans(),
   });
 };
 

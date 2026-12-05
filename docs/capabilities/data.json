@@ -669,7 +669,7 @@
       "label": "Free tier / OSS plan",
       "ps": {
         "v": "p",
-        "note": "Free to self-host for your own use with every feature: no plan, billing or quota in the code. No hosted plan, free or otherwise: the hosted app at pixelslash.dev has no plans or billing",
+        "note": "Free to self-host for your own use with every feature: no billing in the code, and the plan limits it can enforce (builds a day, changed shots a month, shots per build) are off unless the operator defines plans. No hosted plan, free or otherwise: the hosted app at pixelslash.dev has no billing",
         "commit": "cad8b76"
       },
       "t": {

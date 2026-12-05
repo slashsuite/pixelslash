@@ -1,8 +1,9 @@
 /**
  * Plans: what an org may use. The definitions live outside the repo, in `PIXELSLASH_PLANS`, a JSON
  * object from a plan's name to its limits, set as a secret, so no name or number is committed. An
- * org names its plan in `orgs.plan`; null, or a name not defined here, is no limits. Nothing
- * enforces a limit yet: this is the shape the caps will read.
+ * org names its plan in `orgs.plan`; null, or a name not defined here, is no limits. The upload API
+ * enforces builds a day, changed shots a month and shots per build (`db/plan-limits.ts`); nothing
+ * reads `retentionDays` yet.
  */
 
 /** One plan's limits, each a whole number; a limit left out is unlimited. */

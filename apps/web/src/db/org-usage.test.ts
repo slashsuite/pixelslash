@@ -9,7 +9,15 @@ import type { Db } from "./db";
 import { orgPlanRows } from "./org-plans";
 import { createOrg, createProject } from "./orgs";
 import { type DiffStatus, builds, orgs, snapshots } from "./schema";
-import { monthStartOf, usageByOrg, usageForOrg } from "./usage";
+import { finishRun } from "./verdict";
+import {
+  changedShotsIn,
+  dayAfter,
+  dayStartOf,
+  monthStartOf,
+  usageByOrg,
+  usageForOrg,
+} from "./usage";
 import { signInGithubUser } from "./users";
 
 const DECEMBER = new Date("2026-12-01T00:00:00Z");
@@ -23,7 +31,13 @@ async function build(
     projectId,
     at,
     status = "passed",
-  }: { projectId: string; at: Date; status?: "uploading" | "passed" },
+    changedShots = null,
+  }: {
+    projectId: string;
+    at: Date;
+    status?: "uploading" | "passed" | "processing";
+    changedShots?: number | null;
+  },
   shots: Shot[],
 ) {
   const buildId = crypto.randomUUID();
@@ -34,8 +48,9 @@ async function build(
     branch: "feat/x",
     status,
     createdAt: at,
+    changedShots,
   });
-  if (shots.length === 0) return;
+  if (shots.length === 0) return buildId;
   await db.insert(snapshots).values(
     shots.map((s, i) => ({
       id: crypto.randomUUID(),
@@ -52,6 +67,7 @@ async function build(
       mainDiffStatus: s.mainDiffStatus ?? null,
     })),
   );
+  return buildId;
 }
 
 /** A store that counts the statements one piece of work sends, and only those. */
@@ -92,6 +108,42 @@ describe("an org's usage in a UTC month", () => {
   test("the month starts at the first, UTC", () => {
     expect(monthStartOf(new Date("2026-12-31T23:59:59Z"))).toEqual(DECEMBER);
     expect(monthStartOf(new Date("2026-12-01T00:00:00Z"))).toEqual(DECEMBER);
+  });
+
+  test("the day starts at midnight, UTC, and the next one a day on, across a month and a year", () => {
+    const day = dayStartOf(new Date("2026-12-31T23:59:59.999Z"));
+    expect(day).toEqual(new Date("2026-12-31T00:00:00Z"));
+    expect(dayAfter(day)).toEqual(new Date("2027-01-01T00:00:00Z"));
+  });
+
+  test("a build's changed shots are the count its run stored, else its own changed shots", async () => {
+    const db = testDb();
+    const { orgId, projectId } = await orgWithProject(db, "Stored");
+    // The stored count stands, whatever rows the build holds.
+    await build(db, { projectId, at: DECEMBER, changedShots: 7 }, [{ diffStatus: "changed" }]);
+    // Decided before the column: its changed shots are counted.
+    await build(db, { projectId, at: DECEMBER }, [
+      { diffStatus: "changed" },
+      { diffStatus: "changed" },
+      { diffStatus: "new" },
+    ]);
+    expect((await changedShotsIn(db, DECEMBER, orgId)).get(orgId)).toBe(9);
+    expect((await usageForOrg(db, orgId, DECEMBER)).changedShots).toBe(9);
+  });
+
+  test("a diff run stores how many of its build's shots it found changed", async () => {
+    const db = testDb();
+    const { projectId } = await orgWithProject(db, "Run");
+    const id = await build(db, { projectId, at: DECEMBER, status: "processing" }, [
+      { diffStatus: "changed" },
+      { diffStatus: "changed" },
+      { diffStatus: "unchanged" },
+    ]);
+    const startedAt = new Date("2026-12-01T00:00:01Z");
+    await db.update(builds).set({ processingStartedAt: startedAt }).where(eq(builds.id, id));
+    expect(await finishRun(db, id, startedAt)).toBe("changes");
+    const [row] = await db.select().from(builds).where(eq(builds.id, id));
+    expect(row?.changedShots).toBe(2);
   });
 
   test("counts the month's builds, their shots and the changed ones, and nothing else", async () => {
@@ -179,17 +231,42 @@ describe("an org's usage in a UTC month", () => {
   });
 });
 
+/** The migrations in order, and a fresh database to apply them to. */
+function migrations() {
+  const dir = join(import.meta.dirname, "../../drizzle");
+  const files = readdirSync(dir)
+    .filter((f) => f.endsWith(".sql"))
+    .toSorted();
+  const sqlite = new DatabaseSync(":memory:");
+  const apply = (f: string) => {
+    for (const stmt of readFileSync(join(dir, f), "utf8").split("--> statement-breakpoint"))
+      sqlite.exec(stmt);
+  };
+  return { files, sqlite, apply };
+}
+
+describe("the changed shots column", () => {
+  test("a build that existed before the migration reads no stored count", () => {
+    const { files, sqlite, apply } = migrations();
+    const at = files.findIndex((f) => f.startsWith("0051_"));
+    expect(at).toBeGreaterThan(0);
+    for (const f of files.slice(0, at)) apply(f);
+    sqlite.exec("INSERT INTO orgs (id, name, created_at) VALUES ('o', 'O', 0)");
+    sqlite.exec("INSERT INTO projects (id, org_id, name, created_at) VALUES ('p', 'o', 'web', 0)");
+    sqlite.exec(
+      "INSERT INTO builds (id, project_id, commit_sha, branch, status, created_at) VALUES ('before', 'p', 'abc', 'main', 'passed', 0)",
+    );
+    for (const f of files.slice(at)) apply(f);
+
+    expect(sqlite.prepare("SELECT changed_shots FROM builds WHERE id = 'before'").get()).toEqual({
+      changed_shots: null,
+    });
+  });
+});
+
 describe("the plan column", () => {
   test("an org that existed before the migration reads no plan", () => {
-    const dir = join(import.meta.dirname, "../../drizzle");
-    const files = readdirSync(dir)
-      .filter((f) => f.endsWith(".sql"))
-      .toSorted();
-    const sqlite = new DatabaseSync(":memory:");
-    const apply = (f: string) => {
-      for (const stmt of readFileSync(join(dir, f), "utf8").split("--> statement-breakpoint"))
-        sqlite.exec(stmt);
-    };
+    const { files, sqlite, apply } = migrations();
     const at = files.findIndex((f) => f.startsWith("0050_"));
     expect(at).toBeGreaterThan(0);
     for (const f of files.slice(0, at)) apply(f);

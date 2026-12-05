@@ -238,6 +238,7 @@ describe("upload API", () => {
       store: memoryStore(true).store,
       imageSecret: () => "s",
       defaultDiffLocation: () => "server",
+      plans: new Map(),
     };
     const id = await openBuild(deps, acme.token);
     await expect(

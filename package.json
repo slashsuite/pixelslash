@@ -51,6 +51,7 @@
     "wrangler": "catalog:"
   },
   "overrides": {
+    "minimatch": "11.0.10",
     "ws": "8.23.0"
   },
   "catalog": {

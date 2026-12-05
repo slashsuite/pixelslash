@@ -2,6 +2,7 @@ import { BuildFinalisedError, ImageUnknownError, SnapshotCountError } from "#/db
 import { NotFoundError } from "#/db/db";
 import { InheritedFromParentError } from "#/db/effective";
 import { SubprojectDepthError } from "#/db/orgs";
+import { PlanLimitError } from "#/db/plan-limits";
 import { NotReviewableError } from "#/db/review";
 import { UnknownSubprojectError } from "./build-target";
 import { NoRecoveryError } from "#/diff/process";
@@ -19,6 +20,8 @@ type ApiError = { status: number; code: string; message: string };
 function codedError(e: unknown): ApiError | null {
   if (e instanceof ImageUnknownError) return { status: 409, code: e.code, message: e.message };
   if (e instanceof UnknownSubprojectError) return { status: 404, code: e.code, message: e.message };
+  // A plan's limit reached: payment would lift it, so 402, never a retry.
+  if (e instanceof PlanLimitError) return { status: 402, code: e.code, message: e.message };
   if (e instanceof InheritedFromParentError)
     return { status: 400, code: e.code, message: e.message };
   if (e instanceof SubprojectDepthError)
@@ -49,7 +52,11 @@ export function errorOf(e: unknown): ApiError {
 }
 
 /** The codes an upload error carries beside its string: the ones a client acts on. */
-const UPLOAD_CODES = new Set<string>([ImageUnknownError.CODE, UnknownSubprojectError.CODE]);
+const UPLOAD_CODES = new Set<string>([
+  ImageUnknownError.CODE,
+  UnknownSubprojectError.CODE,
+  PlanLimitError.CODE,
+]);
 
 /**
  * An upload endpoint's error is the string it always was; every other carries a code. An upload

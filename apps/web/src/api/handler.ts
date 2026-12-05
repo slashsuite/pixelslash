@@ -2,6 +2,7 @@ import { actorBuild, actorUser } from "#/db/actor";
 import { buildProject, projectIdOf, skippedBuild } from "./build-target";
 import { type Build, createBuild, finaliseBuild, putSnapshot } from "#/db/builds";
 import { putHeldSnapshots } from "#/db/held-snapshots";
+import { orgLimits, refuseOverPlan } from "#/db/plan-limits";
 import { processBuild } from "#/diff/process";
 import { syncCheckRuns } from "#/github/check-run";
 import { overApiLimit, retryAfter } from "#/server/rate-limit";
@@ -94,6 +95,8 @@ async function startBuild(ctx: Ctx): Promise<Response> {
     object(body, "body").clientDiff !== true
   )
     return fail(426, "this project diffs in CI; upgrade the CLI");
+  // A skipped build, above, counts toward the day's builds but is never refused: it holds nothing.
+  await refuseOverPlan(ctx.db, await orgLimits(ctx.db, ctx.plans, project.orgId), project.orgId);
   const id = await createBuild(ctx.db, project.id, { ...input, renderPlan });
   await endIfLate(ctx, project.id, id, { ...input, renderPlan });
   await endAbandoned(ctx, project.id);
@@ -123,8 +126,9 @@ async function closeBuild(ctx: Ctx, build: Build, owner: BuildOwner): Promise<Re
   const { orgId } = owner;
   const { snapshots, timings } = parseFinalise(body);
   if (ctx.rendering) await dropBundle(ctx, build, owner);
+  const { shotsPerBuild } = await orgLimits(ctx.db, ctx.plans, orgId);
   const done = await ctx.timer.time("finalise", () =>
-    finaliseBuild(ctx.db, build, snapshots, timings),
+    finaliseBuild(ctx.db, build, snapshots, { timings, shotsPerBuild }),
   );
   // The diff runs here, in the request: inline for beta, no Queue (the map's server diff). One
   // whole-page change at 1280x4000 fits the 30 s CPU limit; several do not, and processBuild stops

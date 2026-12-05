@@ -111,6 +111,23 @@ describe("uploadSnapshots retries what the API never answered", () => {
     expect(warnings).toEqual([]);
     expect(server.calls.filter((c) => c.method === "PUT")).toHaveLength(1);
   });
+
+  test("a build the plan refuses fails at once, in the server's words, with its status and code", async () => {
+    const error = "this organisation's plan allows 3 builds a day (UTC)";
+    const server = fakeServer((c) =>
+      c.url.endsWith("/builds")
+        ? Response.json({ error, code: "plan_limit" }, { status: 402 })
+        : undefined,
+    );
+    const { run, warnings, waits } = await upload(server.fetch);
+    await expect(run).rejects.toThrow(
+      `upload failed: open build: POST /api/v1/builds -> 402 ${error}`,
+    );
+    await expect(run).rejects.toMatchObject({ status: 402, code: "plan_limit" });
+    expect(warnings).toEqual([]);
+    expect(waits).toEqual([]);
+    expect(server.calls).toHaveLength(1);
+  });
 });
 
 /** The server's bound on a run's claim (`STALE_PROCESSING_MS` in the web app, pinned there). */

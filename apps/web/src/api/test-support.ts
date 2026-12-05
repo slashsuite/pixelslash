@@ -83,6 +83,7 @@ export async function setup(beforeQuery?: Parameters<typeof testDb>[0]) {
     imageSecret: () => "test-image-secret",
     modelKeySecret: TEST_MODEL_KEY_SECRET,
     defaultDiffLocation: () => "server",
+    plans: new Map(),
   };
   return { db, deps, blobs, acme, other };
 }

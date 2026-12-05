@@ -1,0 +1,1 @@
+ALTER TABLE `builds` ADD `changed_shots` integer;
