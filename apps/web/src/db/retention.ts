@@ -1,5 +1,5 @@
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
-import { and, asc, desc, eq, inArray, isNotNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { SweepBlobStore } from "#/storage/blobs";
 import { DAY_MS } from "#/lib/retention";
 import { chunk, inChunks } from "./chunks";
@@ -8,10 +8,14 @@ import { heldShot, notSkippedFlaky } from "./markers";
 import { builds, flakes, projects, snapshots } from "./schema";
 import { effectiveDefaultBranch, parentJoin, parentProjects } from "./effective";
 import { unchangedShots } from "./schema-unchanged-shots";
+import { pastBranchWindows, pastWindow } from "./retention-past";
 
 /**
  * Retention (PS-239): a build older than the window, on a branch that is not its project's
  * default, is deleted with its blobs and rows, unless a build that stays still points at it.
+ *
+ * The branch window is global (`days`, `PIXELSLASH_RETENTION_DAYS`), or per org when the org's plan
+ * sets `retentionDays` (`orgDays`), which then replaces it for that org's builds.
  *
  * The default branch has a window of its own (`mainDays`, `PIXELSLASH_RETENTION_MAIN_DAYS`), off
  * unless set. Under it, two kinds of default-branch build are never candidates however old:
@@ -43,6 +47,11 @@ import { unchangedShots } from "./schema-unchanged-shots";
 export type RetentionOptions = {
   /** The window for builds off the default branch, in days; undefined leaves them all. */
   days?: number | undefined;
+  /**
+   * Per org, a branch window that replaces `days` for that org's builds (its plan's `retentionDays`),
+   * longer or shorter. An org not in it keeps `days`. The default branch always keeps `mainDays`.
+   */
+  orgDays?: ReadonlyMap<string, number> | undefined;
   /** The window for default-branch builds, in days; undefined (the default) leaves them all. */
   mainDays?: number | undefined;
   now: Date;
@@ -62,7 +71,7 @@ export type PlannedBuild = {
   blobs: { key: string; size: number }[];
 };
 
-type Window = "branch" | "main";
+export type Window = "branch" | "main";
 
 /** A window that is on: its days and the date before which a build is past it. */
 export type WindowPlan = { days: number; cutoff: Date };
@@ -84,35 +93,10 @@ export type RetentionPlan = {
 
 export type RetentionResult = { buildsDeleted: number; blobsDeleted: number; bytesFreed: number };
 
-type Candidate = Omit<PlannedBuild, "blobs">;
+export type Candidate = Omit<PlannedBuild, "blobs">;
 
 const windowOf = (days: number | undefined, now: Date): WindowPlan | null =>
   days === undefined ? null : { days, cutoff: new Date(now.getTime() - days * DAY_MS) };
-
-/** The builds past `cutoff` on the default branch (`main`) or off it. */
-async function pastWindow(db: Db, window: Window, cutoff: Date): Promise<Candidate[]> {
-  const rows = await db
-    .select({
-      id: builds.id,
-      projectId: builds.projectId,
-      orgId: projects.orgId,
-      branch: builds.branch,
-      createdAt: builds.createdAt,
-    })
-    .from(builds)
-    .innerJoin(projects, eq(projects.id, builds.projectId))
-    .leftJoin(parentProjects, parentJoin)
-    .where(
-      and(
-        lt(builds.createdAt, cutoff),
-        window === "main"
-          ? eq(builds.branch, effectiveDefaultBranch())
-          : ne(builds.branch, effectiveDefaultBranch()),
-      ),
-    )
-    .orderBy(asc(builds.createdAt), asc(builds.id));
-  return rows.map((row) => Object.assign(row, { window }));
-}
 
 /** Each project's newest default-branch build, of `projectIds`. */
 async function newestMainBuilds(db: Db, projectIds: string[]): Promise<Set<string>> {
@@ -179,10 +163,10 @@ async function currentAcceptedHolders(db: Db, projectIds: string[]): Promise<Set
  */
 async function candidatesOf(
   db: Db,
-  branch: WindowPlan | null,
+  options: RetentionOptions,
   main: WindowPlan | null,
 ): Promise<{ candidates: Candidate[]; keptCurrent: string[] }> {
-  const offMain = branch ? await pastWindow(db, "branch", branch.cutoff) : [];
+  const offMain = await pastBranchWindows(db, options);
   const onMain = main ? await pastWindow(db, "main", main.cutoff) : [];
   const projectIds = [...new Set(onMain.map((b) => b.projectId))];
   const current = new Set([
@@ -342,7 +326,7 @@ async function planRetention(
 ): Promise<RetentionPlan> {
   const branch = windowOf(options.days, options.now);
   const main = windowOf(options.mainDays, options.now);
-  const { candidates, keptCurrent } = await candidatesOf(db, branch, main);
+  const { candidates, keptCurrent } = await candidatesOf(db, options, main);
   const ids = new Set(candidates.map((c) => c.id));
   const onMain = new Set(candidates.filter((c) => c.window === "main").map((c) => c.id));
   const kept = referencedBuilds(ids, await referencesAmong(db, candidates), onMain);

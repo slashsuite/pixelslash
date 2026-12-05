@@ -198,7 +198,9 @@ Off unless you set it. There are two windows, each a whole number of days above 
 and each off when unset:
 
 - `PIXELSLASH_RETENTION_DAYS=30` expires PR builds: a build older than that window, on a branch that is
-  not the project's default branch.
+  not the project's default branch. An org whose plan sets `retentionDays` above 0 ([Plans](#plans)) uses
+  that window for its PR builds instead, longer or shorter, and is swept even with this unset; every other
+  org keeps this one.
 - `PIXELSLASH_RETENTION_MAIN_DAYS=365` expires default-branch builds older than that window, with two
   that always stay: **each project's newest default-branch build**, and **any build that holds the current
   accepted shot of a test** (for each test, the newest accepted shot on the default branch: what a new
@@ -214,7 +216,7 @@ baseline (`baselineKey`, `mainBaselineKey`, `baselineSnapshotId`, `carriedFrom`,
 nothing live reaches it. A default-branch build kept that way keeps the PR builds it points at, but not the
 default-branch build before it: each one diffed against the one before, so following that chain would keep the
 whole history. Flaky shot evidence of a deleted build goes too; the flaky shot itself stays. Usage
-counts drop with the builds. With the PR window on, a PR build's page says "expires in N days"; a
+counts drop with the builds. With a PR window on (the org's plan window, else this one), a PR build's page says "expires in N days"; a
 default-branch build shows no date, since it may be one that stays.
 
 **Orphaned images** are swept on the same schedule, whatever the windows: an `images/<sha256>.png` that no
@@ -233,7 +235,7 @@ hash reads it and looks the image up again (per chunk of a batch). No upload wri
 it is refused.
 
 - **Dry run first.** The Worker's hourly cron (`triggers.crons` in `wrangler.jsonc`) runs the build sweep only
-  with a window set, and both sweeps only log `retention dry run: would delete ...` and `orphaned images dry
+  with a window set (a global one, or an org's plan window), and both sweeps only log `retention dry run: would delete ...` and `orphaned images dry
   run: would delete ...` until `PIXELSLASH_RETENTION_DELETE=true` is also set. Each sweep takes the oldest 100
   builds and the first 1000 orphaned images, so a backlog clears over several runs.
 - **A deleted org is purged whatever `PIXELSLASH_RETENTION_DELETE` says.** That flag guards only the two
@@ -363,7 +365,10 @@ message says which limit, the org's count and when it is taken again:
   not refused. A bundle build's renderer is refused the same way, and its bundle is already dropped, so
   the build is ended by the abandoned-upload sweep.
 
-`retentionDays` is not read yet, and storage is not capped. The section shows each org's usage in the
+`retentionDays`, when above 0, is the org's window for PR builds (off the default branch) in the hourly
+retention sweep and the build page's "expires in N days", in place of `PIXELSLASH_RETENTION_DAYS`, longer or
+shorter; an org without one keeps the global window, and default-branch builds always keep
+`PIXELSLASH_RETENTION_MAIN_DAYS`. The self-host CLI (`deploy/retention.ts`) does not read plans. Storage is not capped. The section shows each org's usage in the
 current UTC calendar month: its delivered builds (not `uploading`), their shots (removed markers aside)
 and the shots whose own diff found a change (a shot carried from main is not counted again). Smoke orgs are
 left out. A diff run stores its build's changed count on the build (`builds.changed_shots`) in the same
