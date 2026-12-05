@@ -20,8 +20,8 @@ RestartSec=2
 # workerd, up to the build's DIFF_LIMIT_MPX (src/diff/limit.ts): 4000M is the 2500M it had plus the
 # 1000M of the separate diff unit it replaced and 500M of headroom, and the limit is
 # measured to fit under it (README, "Memory limits and the watchdog"). Page cache from R2 counts too
-# and is reclaimed at the Max. The CT has 8 GB, shared with the renderer's 4000M, and the Proxmox host is overcommitted, so
-# this is a ceiling for a burst, not a reservation. Over MemoryMax the kernel
+# and is reclaimed at the Max. The CT has 9216 MiB, shared with the renderer's 4800M, and the Proxmox host is overcommitted,
+# so this is a ceiling for a burst, not a reservation. Over MemoryMax the kernel
 # kills it, and OOMPolicy=stop turns that into a failed unit that Restart= brings back whole, not a
 # server with a dead workerd under it. No MemoryHigh and no swap (PS-323): over a High with nothing
 # left to reclaim workerd sits in D state, port 3000 accepts connections and answers nothing, and
