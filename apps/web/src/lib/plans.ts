@@ -2,8 +2,9 @@
  * Plans: what an org may use. The definitions live outside the repo, in `PIXELSLASH_PLANS`, a JSON
  * object from a plan's name to its limits, set as a secret, so no name or number is committed. An
  * org names its plan in `orgs.plan`; null, or a name not defined here, is no limits. The upload API
- * enforces builds a day, changed shots a month and shots per build (`db/plan-limits.ts`); nothing
- * reads `retentionDays` yet.
+ * enforces builds a day, changed shots a month and shots per build (`db/plan-limits.ts`), and
+ * `retentionDays`, when above 0, is the org's window for builds off the default branch in the hourly
+ * retention sweep and the build page's "expires" text, in place of `PIXELSLASH_RETENTION_DAYS`.
  */
 
 /** One plan's limits, each a whole number; a limit left out is unlimited. */
@@ -74,6 +75,15 @@ export function plansOf(raw: string | undefined): ParsedPlans {
 /** An org's limits: its plan's, or none (unlimited) for no plan or a name `plans` does not define. */
 export function planLimits(plans: Plans, plan: string | null): PlanLimits {
   return (plan === null ? undefined : plans.get(plan)) ?? {};
+}
+
+/**
+ * The org's branch retention window from its plan, or undefined to keep the global one: no plan, an
+ * unknown name, no `retentionDays`, or 0 (never a window, as in `retentionDaysOf`).
+ */
+export function planRetentionDays(plans: Plans, plan: string | null): number | undefined {
+  const days = planLimits(plans, plan).retentionDays;
+  return days !== undefined && days > 0 ? days : undefined;
 }
 
 /** How the operator page reads an org's plan: none, a defined one, or a name no plan matches. */

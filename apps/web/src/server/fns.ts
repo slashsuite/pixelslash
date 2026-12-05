@@ -15,6 +15,7 @@ import {
 } from "#/db/orgs";
 import { inviteMember, withdrawInvite } from "#/db/invites";
 import { deleteOrg } from "#/db/org-delete";
+import { orgRetentionDays } from "#/db/org-plans";
 import { listBuilds } from "#/db/build-list";
 import { NotReviewableError, buildView, decideAll, decideShot } from "#/db/review";
 import { type NextStep, nextAfterDecision } from "#/db/change-set";
@@ -32,6 +33,7 @@ import {
   database,
   defaultDiffLocation,
   githubChecksConfigured,
+  plans,
   retentionDays,
   sentryConfig,
   syncChecks,
@@ -220,7 +222,9 @@ export const getBuildPage = createServerFn()
     const thresholdChanges = await overrideChanges(db, user.id, project.id, names);
     const modelConfigured = (await projectModelSource(db, user.id, project.id)).source !== "none";
     const recaptures = await flakeRecaptures(db, view.build.id, view.snapshots);
-    const expiry = buildExpiry(view.build, project.defaultBranch, retentionDays(), new Date());
+    // The org's plan window, read here and never sent: an owner does not see a plan name.
+    const days = await orgRetentionDays(db, plans(), project.orgId, retentionDays());
+    const expiry = buildExpiry(view.build, project.defaultBranch, days, new Date());
     const twins = await twinsOfBuild(db, view.build.id);
     return {
       org,

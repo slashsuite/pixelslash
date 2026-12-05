@@ -1,6 +1,6 @@
 # PixelSlash facts
 
-Checked against main at 4d216314 on 2026-12-05.
+Checked against main at d07be291 on 2026-12-05.
 
 ## What it is
 PixelSlash shows what changed on a web page between two versions of it, Main and Branch, as a report you open in a browser, and can send those shots to a review app where a person accepts or rejects each change. It is in alpha, and the command line tool is at version 0.11.
@@ -37,7 +37,7 @@ PixelSlash shows what changed on a web page between two versions of it, Main and
 - `subprojects`: one project can hold subprojects (end-to-end shots, stories) with their own builds and review, and one GitHub status for them all.
 - `combined-subproject-review`: one page reviews every change on a commit across a project and all its subprojects, and the pull request gets one comment for the group; accepting change after change walks on through every subproject of the commit, and the counter counts them all.
 - `server-ai-explanations`: a project can name its own OpenAI-compatible model; the review app then sends it crops of the changed regions only, never a whole shot, to explain each change.
-- `retention-windows`: the review app can delete pull request builds, and default-branch builds, past a window of days you set for each, and images no shot names any more; both windows are off unless set, it never deletes a project's newest default-branch build or a test's current accepted shot, and it deletes nothing until told to.
+- `retention-windows`: the review app can delete pull request builds, and default-branch builds, past a window of days you set for each (the pull request window can also be set per org by its plan), and images no shot names any more; both windows are off unless set, it never deletes a project's newest default-branch build or a test's current accepted shot, and it deletes nothing until told to.
 - `database-size-alert`: past 70% of the 10 GB database cap the review app logs a warning every hour, marks the size on its admin page and, with a webhook URL set, posts once a day; it deletes nothing.
 - `org-owner-role`: an organization's members are owners or members; only an owner removes a member, changes a role, issues or revokes an org token and sets the org's AI model, any member invites and can leave, and an organization always keeps at least one owner.
 - `org-export`: an owner can download an organization's projects, builds, review decisions, flaky shots and review settings as one JSON file, from the organizations page or `GET /api/v1/orgs/:id/export` with a personal token; the file holds no images.
