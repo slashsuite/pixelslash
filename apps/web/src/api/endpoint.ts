@@ -3,6 +3,7 @@ import type { Build } from "#/db/builds";
 import type { Db } from "#/db/db";
 import type { ProcessDeps } from "#/diff/process";
 import type { DiffLocation } from "#/db/schema";
+import type { Plans } from "#/lib/plans";
 import type { CheckRunDeps } from "#/github/check-run";
 import type { RateLimiter } from "#/server/rate-limit";
 import type { ServerTimer } from "#/server/server-timing";
@@ -34,6 +35,8 @@ export type ApiDeps = {
   rateLimit?: RateLimiter | undefined;
   /** Where a bundle build is handed to be rendered (`RENDER_URL`); unset refuses bundle builds. */
   render?: RenderDispatch | undefined;
+  /** The plans an org's limits are read from (`PIXELSLASH_PLANS`); empty limits no org. */
+  plans: Plans;
 };
 
 /** `rendering` is the build a render token names: the request is the renderer's. */

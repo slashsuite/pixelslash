@@ -12,6 +12,7 @@ import { type Held, type HeldImage, heldImages } from "./held-images";
 import { type Reused, type UploadDeps, reuseRefused } from "./image-deletes";
 import { tableCells } from "./insert-select";
 import { heldShot } from "./markers";
+import { refuseShotsOverPlan } from "./plan-limits";
 import { type CiShot, putMasks, putMetrics } from "./shot-parts";
 import { arrival } from "./schema-columns";
 import { snapshotStem } from "./stem";
@@ -330,12 +331,15 @@ export async function putSnapshot(
  * Close the build to further uploads and hand it to processing. `expected` is how many
  * shots the client sent: a short count means an upload was lost, so the build stays open.
  * Finalising twice is fine (a retry after a lost reply); a changed count after that is not.
+ * `close.timings` are the CLI's step timings, stored with it.
+ * `close.shotsPerBuild` is the org plan's limit, if it sets one: a build over it is refused and stays
+ * open, so the shots it holds are never diffed. A retry of a build already past uploading is not.
  */
 export async function finaliseBuild(
   db: Db,
   build: Build,
   expected: number,
-  timings: BuildTimings | null = null,
+  close: { timings?: BuildTimings | null; shotsPerBuild?: number | undefined } = {},
 ): Promise<Build> {
   const [held] = await db
     .select({ n: count() })
@@ -351,9 +355,10 @@ export async function finaliseBuild(
   if (actual !== expected) throw new SnapshotCountError(expected, actual);
   // A retry after a lost reply: the build already moved on and is being, or has been, diffed.
   if (build.status !== "uploading") return build;
+  refuseShotsOverPlan(actual, close.shotsPerBuild);
   await db
     .update(builds)
-    .set({ status: "processing", timings })
+    .set({ status: "processing", timings: close.timings ?? null })
     .where(and(eq(builds.id, build.id), eq(builds.status, "uploading")));
   return getBuild(db, build.projectId, build.id);
 }

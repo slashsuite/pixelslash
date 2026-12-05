@@ -351,11 +351,24 @@ and never an error. An operator (`PIXELSLASH_ADMIN_LOGINS`) gives an org a plan,
 `/_admin`; a name not in `PIXELSLASH_PLANS` is refused with a 400. An org with no plan, or with a name the
 value no longer defines (shown as unknown), has no limits. Owners see nothing of this.
 
-Nothing enforces a limit yet. The section shows each org's usage in the current UTC calendar month: its
-delivered builds (not `uploading`), their shots (removed markers aside) and the shots whose own diff found
-a change (a shot carried from main is not counted again). Smoke orgs are left out. Usage is counted from
-the builds on read: no row is written per build for it, so the rows written per build are unchanged, and
-storage is not counted.
+The upload API enforces three of the limits, each answered with a `402` and `code: "plan_limit"`, whose
+message says which limit, the org's count and when it is taken again:
+
+- `buildsPerDay`: `POST /api/v1/builds` is refused once the org has started that many builds since the
+  UTC day began, whatever became of them. A skipped build counts but is never refused.
+- `changedShotsPerMonth`: `POST /api/v1/builds` is refused once the org's builds this UTC month have
+  found that many changed shots (the count below).
+- `shotsPerBuild`: a finalise of a build holding more shots than that is refused and the build stays
+  `uploading`; at exactly the limit it finalises. A finalise sent again for a build past `uploading` is
+  not refused. A bundle build's renderer is refused the same way, and its bundle is already dropped, so
+  the build is ended by the abandoned-upload sweep.
+
+`retentionDays` is not read yet, and storage is not capped. The section shows each org's usage in the
+current UTC calendar month: its delivered builds (not `uploading`), their shots (removed markers aside)
+and the shots whose own diff found a change (a shot carried from main is not counted again). Smoke orgs are
+left out. A diff run stores its build's changed count on the build (`builds.changed_shots`) in the same
+write as its verdict, so the month's count reads one row per build; a build decided before that column
+counts its own changed shots instead. Storage is not counted.
 
 ## Monitoring
 

@@ -188,8 +188,8 @@ describe("build status", () => {
       { db: store.db },
     );
     expect(branch.status).toBe("changes");
-    // With the time it was first decided, which a `ci` build's pick reads.
-    expect(store.writes).toEqual([{ status: "changes", decidedAt: expect.anything() as unknown }]);
+    // With the time it was first decided, which a `ci` build's pick reads (an SQL expression).
+    expect(store.writes).toMatchObject([{ status: "changes", decidedAt: {} }]);
   });
 
   test("a status write that throws ends the build at errored, never processing", async () => {

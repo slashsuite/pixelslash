@@ -22,9 +22,9 @@ export function verdictOf(rows: Parameters<typeof awaitsDecision>[0][]): Verdict
   return "passed";
 }
 
-/** The verdict the build's shots add up to. */
-async function verdictOfBuild(db: Db, buildId: string): Promise<Verdict> {
-  const rows = await db
+/** The build's shots, as its verdict reads them. */
+async function shotsOfBuild(db: Db, buildId: string) {
+  return db
     .select({
       diffStatus: buildShots.diffStatus,
       reviewState: buildShots.reviewState,
@@ -35,7 +35,11 @@ async function verdictOfBuild(db: Db, buildId: string): Promise<Verdict> {
     })
     .from(buildShots)
     .where(eq(buildShots.buildId, buildId));
-  return verdictOf(rows);
+}
+
+/** The verdict the build's shots add up to. */
+async function verdictOfBuild(db: Db, buildId: string): Promise<Verdict> {
+  return verdictOf(await shotsOfBuild(db, buildId));
 }
 
 export const VERDICT_STATUSES: Verdict[] = ["changes", "passed", "failed"];
@@ -70,16 +74,20 @@ export const decidedNow = (project: string | SQL): SQL =>
  * is fenced on `processing` and on the run's own `startedAt`, which `claim` and `claimForRerun`
  * stored as `processingStartedAt`: a run that outlived its claim (`STALE_PROCESSING_MS`) and a
  * successor that took the build over can then not both write the final status (PS-392). Returns
- * the verdict, or null when nothing was written: the build is no longer this run's.
+ * the verdict, or null when nothing was written: the build is no longer this run's. The same write
+ * stores how many shots the run found changed.
  */
 export async function finishRun(db: Db, buildId: string, startedAt: Date): Promise<Verdict | null> {
-  const status = await verdictOfBuild(db, buildId);
+  const shots = await shotsOfBuild(db, buildId);
+  const status = verdictOf(shots);
+  // What a plan's changed shots a month reads (`changedShotsIn`): one number per build, not a scan.
+  const changedShots = shots.filter((shot) => shot.diffStatus === "changed").length;
   // The first verdict only: a re-run keeps the time its build was first decided.
   const project = sql`(select ${builds.projectId} from ${builds} where ${builds.id} = ${buildId})`;
   const decidedAt = sql`coalesce(${builds.decidedAt}, ${decidedNow(project)})`;
   const written = await db
     .update(builds)
-    .set({ status, decidedAt })
+    .set({ status, decidedAt, changedShots })
     .where(
       and(
         eq(builds.id, buildId),
