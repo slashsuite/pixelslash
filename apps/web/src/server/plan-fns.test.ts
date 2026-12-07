@@ -6,13 +6,7 @@ import { orgs } from "#/db/schema";
 import { signInGithubUser } from "#/db/users";
 import { plansOf } from "#/lib/plans";
 import { testDb } from "#/test/store";
-import {
-  type PlanContext,
-  PlanRefused,
-  operatorPlans,
-  orgPlanInput,
-  saveOrgPlan,
-} from "./plan-fns";
+import { type PlanContext, PlanRefused, operatorPlans, saveOrgPlan } from "./plan-fns";
 
 vi.mock("#/server/env", () => import("#/test/render").then((m) => m.serverEnv));
 vi.mock("#/server/session", () => import("#/test/render").then((m) => m.serverSession));
@@ -77,7 +71,7 @@ describe("the operator's plans", () => {
     const { db, operator, orgId, planOf } = await world();
     expect(await planOf()).toBeNull();
 
-    await saveOrgPlan(db, operator, orgPlanInput({ orgId, plan: "fixture-small" }), ctx);
+    await saveOrgPlan(db, operator, { orgId, plan: "fixture-small" }, ctx);
     expect(await planOf()).toBe("fixture-small");
     const listed = await operatorPlans(db, operator, ctx);
     expect(listed.names).toEqual(["fixture-large", "fixture-small"]);
@@ -91,9 +85,24 @@ describe("the operator's plans", () => {
       },
     ]);
 
-    await saveOrgPlan(db, operator, orgPlanInput({ orgId, plan: "" }), ctx);
+    await saveOrgPlan(db, operator, { orgId, plan: "" }, ctx);
     expect(await planOf()).toBeNull();
   });
+
+  test.each([
+    ["a plan that is a number", { plan: 5 }],
+    ["no orgId", { orgId: undefined }],
+  ])(
+    "a malformed save (%s) is refused to an operator, and a 404 to anyone else",
+    async (_, bad) => {
+      const { db, operator, owner, orgId, planOf } = await world();
+      await saveOrgPlan(db, operator, { orgId, plan: "fixture-small" }, ctx);
+      const data = { orgId, plan: "fixture-large", ...bad };
+      expect(await refusal(saveOrgPlan(db, operator, data, ctx))).toBeInstanceOf(PlanRefused);
+      expect(isNotFound(await refusal(saveOrgPlan(db, owner, data, ctx)))).toBe(true);
+      expect(await planOf()).toBe("fixture-small");
+    },
+  );
 
   test("a name no plan defines is refused, and the stored plan is kept", async () => {
     const { db, operator, orgId, planOf } = await world();

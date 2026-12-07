@@ -56,23 +56,33 @@ export const getOperatorPlans = createServerFn().handler(async () =>
   operatorPlans(database(), await viewer(), deployment()),
 );
 
-/** A plan name no plan defines: the request is refused, not stored as an unknown plan. */
+/** A malformed save, or a plan name no plan defines: a 400, and nothing is stored. */
 export class PlanRefused extends Error {}
 
-export function orgPlanInput(d: unknown) {
+type OrgPlanInput = { orgId: string; plan: string | null };
+
+function orgPlanInput(d: unknown): OrgPlanInput {
   const plan: unknown = typeof d === "object" && d !== null ? Reflect.get(d, "plan") : null;
-  if (plan !== null && typeof plan !== "string") throw new Error("plan is a name or null");
-  return { orgId: field(d, "orgId"), plan: plan === "" ? null : plan };
+  if (plan !== null && typeof plan !== "string") throw new PlanRefused("plan is a name or null");
+  try {
+    return { orgId: field(d, "orgId"), plan: plan === "" ? null : plan };
+  } catch (error) {
+    throw new PlanRefused("orgId is required", { cause: error });
+  }
 }
 
-/** Sets an org's plan to a defined name, or clears it with null. */
+/**
+ * Sets an org's plan to a defined name, or clears it with null. `input` is the request's body as it
+ * came, read only once the viewer is known to be an operator: anyone else gets the 404 whatever they send.
+ */
 export async function saveOrgPlan(
   db: Db,
   user: User | null,
-  data: ReturnType<typeof orgPlanInput>,
+  input: unknown,
   ctx: PlanContext,
 ): Promise<void> {
   if (!isAdmin(user, ctx.adminLogins)) throw notFound();
+  const data = orgPlanInput(input);
   if (data.plan !== null && !ctx.plans.has(data.plan))
     throw new PlanRefused(`No plan is named "${data.plan}"`);
   await or404(setOrgPlan(db, data.orgId, data.plan));
@@ -82,7 +92,8 @@ export async function saveOrgPlan(
 const badRequest = createServerOnlyFn(() => setResponseStatus(400));
 
 export const saveOperatorOrgPlan = createServerFn({ method: "POST" })
-  .validator(orgPlanInput)
+  // Types the client's call and checks nothing: `saveOrgPlan` reads the body after its admin check.
+  .validator((d: OrgPlanInput) => d)
   .handler(async ({ data }) => {
     try {
       await saveOrgPlan(database(), await viewer(), data, deployment());

@@ -47,7 +47,7 @@ function PlanRow({
 }) {
   const router = useRouter();
   const saved = org.plan.kind === "none" ? "" : org.plan.name;
-  const [chosen, setChosen] = useState(org.plan.kind === "known" ? saved : "");
+  const [chosen, setChosen] = useState(saved);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const save = async () => {
@@ -77,7 +77,11 @@ function PlanRow({
           value={chosen}
           disabled={!hydrated}
           onChange={(e) => setChosen(e.target.value)}
-          items={[{ value: "", label: "No plan" }, ...names.map((n) => ({ value: n, label: n }))]}
+          items={[
+            { value: "", label: "No plan" },
+            ...(org.plan.kind === "unknown" ? [{ value: saved, label: `${saved} (unknown)` }] : []),
+            ...names.map((n) => ({ value: n, label: n })),
+          ]}
         />
         {error && (
           <div role="alert">
@@ -114,7 +118,7 @@ export function OperatorPlansView({
   return (
     <HealthSection
       title="Plans"
-      note={`Each org's plan and what it used in ${month} (UTC): delivered builds, their shots, and the shots whose diff found a change. No plan, or a name the deployment does not define, is no limits. ${plans.names.length === 0 ? "This deployment defines no plans." : ""}`}
+      note={`Each org's plan and what it used in ${month} (UTC): delivered builds, their shots, and the shots whose diff found a change. No plan, or a name the deployment does not define, is no limits.${plans.names.length === 0 ? " This deployment defines no plans." : ""}`}
       testId="admin-plans"
     >
       {plans.orgs.length === 0 ? (
