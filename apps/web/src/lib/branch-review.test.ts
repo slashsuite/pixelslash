@@ -50,6 +50,7 @@ const view = (name: string, over: Partial<SnapshotView> = {}): SnapshotView => (
   rebaselineNeeded: false,
   carriedFrom: null,
   carriedFromBuild: null,
+  carriedFromCommit: null,
   staleOf: null,
   approvedEarlier: null,
   measuredBy: null,

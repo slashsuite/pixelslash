@@ -67,16 +67,14 @@ export function awaitsDecision(row: Review): boolean {
 }
 
 /**
- * Why a shot waits for a reviewer when the diff found nothing in it (PS-297): `stale`, a native
- * shot whose twin key a web change left unreviewed. Null for every other shot, a changed, new or
- * carried one included, whose own words say why.
+ * Why a shot waits for a reviewer when the diff found nothing in it: `carried`, a shot that carries
+ * an earlier build's open change (ob 1712), stale or not; `stale`, a native shot whose twin key a
+ * web change left unreviewed (PS-297). Null for every other shot: a changed or new one says why itself.
  */
-export function awaitsReason(row: Review): "stale" | null {
-  if (!awaitsDecision(row)) return null;
-  const measuredChange = row.diffStatus === "changed" || row.diffStatus === "new";
-  return (row.staleOf ?? null) !== null && !measuredChange && row.carriedFrom === null
-    ? "stale"
-    : null;
+export function awaitsReason(row: Review): "carried" | "stale" | null {
+  if (!awaitsDecision(row) || row.diffStatus === "changed" || row.diffStatus === "new") return null;
+  // It waits and measured no change, so one of the two holds it.
+  return row.carriedFrom === null ? "stale" : "carried";
 }
 
 /**

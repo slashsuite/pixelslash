@@ -138,6 +138,29 @@ describe("review over the API", () => {
     expect(synced()).toEqual([feature.id, carrier.id]);
   });
 
+  test("a carried shot says it waits on a carried change, and the commit that measured it", async () => {
+    const { ctx, feature, about, ada } = await changed();
+    const carrier = await carrying(ctx);
+    const read = async () => {
+      const res = await call(ctx.deps, `GET /api/v1/builds/${carrier.id}`, ada);
+      const body: { build: { snapshots: { name: string }[] } } = await res.json();
+      return body.build.snapshots.find((s) => s.name === "about");
+    };
+    const root = { snapshot_id: about.id, build_id: feature.id, commit_sha: feature.commitSha };
+    expect(await read()).toMatchObject({
+      group: "unchanged",
+      awaits_decision: true,
+      awaits_reason: "carried",
+      carried_from: root,
+    });
+    // The root shot gone: its id stays, with no build or commit to name.
+    await ctx.db.delete(snapshots).where(eq(snapshots.id, about.id));
+    expect(await read()).toMatchObject({
+      awaits_reason: "carried",
+      carried_from: { snapshot_id: about.id, build_id: null, commit_sha: null },
+    });
+  });
+
   test("rejecting the changed shot fails the build", async () => {
     const { ctx, feature, about, ada, synced } = await changed();
     const res = await review(ctx, about.id, ada, { state: "rejected" });

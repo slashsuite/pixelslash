@@ -168,7 +168,7 @@ const approvedNow = (snapshot: SnapshotView) =>
  */
 function Carried({ projectId, snapshot }: { projectId: string; snapshot: SnapshotView }) {
   // A carried change that was accepted since reads as approved earlier instead (ob 1722).
-  const { carriedFrom, carriedFromBuild } = snapshot;
+  const { carriedFrom, carriedFromBuild, carriedFromCommit } = snapshot;
   if (!carriedFrom || approvedNow(snapshot)) return null;
   return (
     <Stack as="section" gap="xs" data-testid="carried">
@@ -180,15 +180,26 @@ function Carried({ projectId, snapshot }: { projectId: string; snapshot: Snapsho
         open. Accepting or rejecting here decides it on both builds.
       </Text>
       {carriedFromBuild && (
-        <TextLink
-          href={hrefTo("/projects/$projectId/builds/$buildId/snapshots/$snapshotId", {
-            projectId,
-            buildId: carriedFromBuild,
-            snapshotId: carriedFrom,
-          })}
-        >
-          See the change
-        </TextLink>
+        <Text>
+          <TextLink
+            href={hrefTo("/projects/$projectId/builds/$buildId/snapshots/$snapshotId", {
+              projectId,
+              buildId: carriedFromBuild,
+              snapshotId: carriedFrom,
+            })}
+          >
+            See the change
+          </TextLink>
+          {carriedFromCommit && (
+            <>
+              {" "}
+              on{" "}
+              <Caption as="span" mono>
+                {carriedFromCommit.slice(0, 7)}
+              </Caption>
+            </>
+          )}
+        </Text>
       )}
     </Stack>
   );

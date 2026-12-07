@@ -36,6 +36,13 @@ describe("a stale native shot (PS-297)", () => {
     expect(awaitsReason(unchanged)).toBeNull();
   });
 
+  test("a waiting unchanged shot that carries a change says so, stale or not", () => {
+    const carried = { ...unchanged, carriedFrom: "shot-1" };
+    expect(awaitsReason(carried)).toBe("carried");
+    expect(awaitsReason({ ...carried, staleOf: "web-1" })).toBe("carried");
+    expect(awaitsReason({ ...carried, reviewState: "accepted" })).toBeNull();
+  });
+
   test("a changed shot of a stale key keeps its own words", () => {
     const changed = { ...unchanged, diffStatus: "changed" as const, staleOf: "web-1" };
     expect(reviewGroupOf(changed)).toBe("changed");

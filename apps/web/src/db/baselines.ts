@@ -2,6 +2,7 @@ import { type SQL, and, eq, inArray, isNull, lte, ne, or } from "drizzle-orm";
 import type { Db } from "./db";
 import type { Build } from "./builds";
 import { pixelsOf } from "./approved-earlier";
+import { type Candidate, acceptedRow, imageBehind, openRow } from "./baseline-candidates";
 import { inChunks } from "./chunks";
 import { heldShot, notSkippedFlaky } from "./markers";
 import { builds, type IgnoreRect } from "./schema";
@@ -24,8 +25,11 @@ import { amongBuilds } from "./unchanged-shots";
  *
  * A previous shot whose change is still undecided is not an accepted image, so it is a baseline
  * only for an unchanged shot, which then carries the open change (`carried_from`). A shot that
- * differs from it is measured against rule 2's accepted shot instead, so accepting it never
- * approves a change nobody was shown. A build that was rejected never feeds a baseline. On the
+ * differs from it, or that is unchanged against rule 2's accepted shot too, is measured against
+ * that accepted shot instead (`diff/diff-one.ts`), so accepting a shot never approves a change
+ * nobody was shown and a shot back at the accepted image waits on nothing. A branch's
+ * unchanged shot with nothing open is never the baseline itself: the image it was measured against
+ * is (`imageBehind`), so a change that comes back is shown again. A build that was rejected never feeds a baseline. On the
  * project's default branch every shot is accepted, so rule 1 there is the rule it always had.
  *
  * Rule 1 compares with the previous shot only, so it cannot see a difference from main that the
@@ -63,8 +67,9 @@ export type Baseline = {
   /** The shot this one is compared against first. */
   shot: BaselineSnapshot;
   /**
-   * Set when `shot` holds an undecided change: the id of the shot that holds it. An identical
-   * shot carries it; a different one is compared against `accepted` instead.
+   * Set when `shot` holds an undecided change: the id of the shot that holds it. A shot with the
+   * same bytes carries it, and so does one unchanged against `shot` but not against `accepted`;
+   * any other is stored against `accepted`.
    */
   carry: string | null;
   /** The accepted shot at the nearest commit in reach; read only when `carry` is set. Missing is `new`. */
@@ -91,28 +96,6 @@ export type PickFor = Pick<
 >;
 
 const emptyBaselines = (): Baselines => ({ byKey: new Map(), removed: [], main: new Map() });
-
-type Candidate = BaselineSnapshot & {
-  branch: string;
-  buildId: string;
-  commitSha: string;
-  createdAt: Date;
-  buildStatus: string;
-  diffStatus: string | null;
-  reviewState: string;
-  carriedFrom: string | null;
-  /** The main shot this one was measured against (ob 1723), and that result; both null when it was not. */
-  mainBaselineKey: string | null;
-  mainDiffStatus: string | null;
-};
-
-/** Accepted for a baseline from any build: the build passed, or this one shot was accepted. */
-const acceptedRow = (row: Candidate) =>
-  row.buildStatus === "passed" || row.reviewState === "accepted";
-
-/** A shot whose change nobody has decided yet: a baseline only for an identical shot. */
-const openRow = (row: Candidate) =>
-  row.reviewState === "pending" && (row.diffStatus === "changed" || row.carriedFrom !== null);
 
 /**
  * A shot its own build measured, or one accepted as it is (PS-282): a row with no result that
@@ -184,6 +167,8 @@ async function queryCandidates(db: Db, build: PickFor, options: PickOptions): Pr
         diffStatus: buildShots.diffStatus,
         reviewState: buildShots.reviewState,
         carriedFrom: buildShots.carriedFrom,
+        baselineSnapshotId: buildShots.baselineSnapshotId,
+        reviewedBy: buildShots.reviewedBy,
         mainBaselineKey: buildShots.mainBaselineKey,
         mainDiffStatus: buildShots.mainDiffStatus,
       })
@@ -261,15 +246,8 @@ function pickMain(candidates: Candidate[], build: PickFor): Map<string, Baseline
   return picked;
 }
 
-/** One key's pick: main's shot once main has moved under the branch, else rule 1, else rule 2. */
-function pickOne(
-  prior: Candidate | undefined,
-  held: Candidate | undefined,
-  onMain: BaselineSnapshot | undefined,
-  moved: (prior: Candidate, main: BaselineSnapshot) => boolean,
-): Baseline | null {
-  if (prior && onMain && moved(prior, onMain))
-    return { shot: onMain, carry: null, accepted: onMain };
+/** One key's pick while main has not moved under the branch: rule 1, else rule 2. */
+function pickOne(prior: Candidate | undefined, held: Candidate | undefined): Baseline | null {
   const fallback = held && baselineOf(held);
   if (prior) {
     const carry = openRow(prior) ? (prior.carriedFrom ?? prior.id) : null;
@@ -290,10 +268,19 @@ function pick(
     const key = snapshotKeyOf(row);
     if (row.branch === build.branch && !previous.has(key)) previous.set(key, row);
   }
+  const behind = imageBehind(candidates);
+  const one = (key: string): Baseline | null => {
+    const prior = previous.get(key);
+    const onMain = main.get(key);
+    // Main's shot once main has moved under the branch.
+    if (prior && onMain && moved(prior, onMain))
+      return { shot: onMain, carry: null, accepted: onMain };
+    return pickOne(behind(prior), behind(accepted.get(key)));
+  };
   const picked = new Map<string, Baseline>();
   for (const key of new Set([...accepted.keys(), ...previous.keys()])) {
-    const one = pickOne(previous.get(key), accepted.get(key), main.get(key), moved);
-    if (one) picked.set(key, one);
+    const baseline = one(key);
+    if (baseline) picked.set(key, baseline);
   }
   return picked;
 }

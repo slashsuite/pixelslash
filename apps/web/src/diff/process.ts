@@ -1,12 +1,6 @@
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import type { diffPngs } from "@slashsuite/pixelslash-engine/diff";
-import {
-  type Baseline,
-  type Baselines,
-  type BaselineSnapshot,
-  baselineFor,
-  pickOptions,
-} from "#/db/baselines";
+import { type Baseline, type Baselines, baselineFor, pickOptions } from "#/db/baselines";
 import type { Db } from "#/db/db";
 import { type Build, getBuild } from "#/db/builds";
 import { markStale } from "#/db/stale-apply";
@@ -20,20 +14,17 @@ import { RunTimer } from "./run-timer";
 import { shotsToMeasure } from "./held-reconcile";
 import {
   type Comparer,
-  type Measured,
   type SnapshotRow,
   DiffRefusedError,
   ciComparer,
-  diffKeyOf,
   serverComparer,
   timedComparer,
 } from "./compare";
-import { snapshotStem } from "#/db/stem";
 import { measureAgainstMain } from "./against-main";
+import { type StoreDeps, diffOne } from "./diff-one";
 import { Budget, DiffCeilingError } from "./budget";
 import {
   type ProjectOfBuild,
-  UNCOMPARED,
   acceptDefaultBranchBuild,
   clearMarkers,
   markErrored,
@@ -80,115 +71,7 @@ export type ProcessDeps = {
 };
 
 /** A run's deps, with the batch its row writes queue in (`SnapshotWrites`). */
-type RunDeps = ProcessDeps & { writes: SnapshotWrites };
-
-/**
- * A shot with nothing to compare against. No baseline is `new`; a baseline rendered by a
- * different environment needs a re-baseline and is measured against nothing, so it never shows
- * a wall of false diffs. On the default branch it is accepted as the new baseline; a branch build
- * holding one has no verdict (`assertMeasured`, PS-282).
- */
-function storeUncompared(
-  deps: RunDeps,
-  shot: SnapshotRow,
-  baseline: BaselineSnapshot | undefined,
-): void {
-  // A shot measured again against another baseline may have had an overlay; one that now has no
-  // overlay to write drops it.
-  deps.writes.update(
-    shot,
-    baseline
-      ? {
-          ...UNCOMPARED,
-          rebaselineNeeded: true,
-          baselineKey: baseline.imageKey,
-          baselineSnapshotId: baseline.id,
-        }
-      : {
-          ...UNCOMPARED,
-          diffStatus: "new",
-          baselineKey: null,
-          baselineSnapshotId: null,
-        },
-    () => dropOwnOverlay(deps, shot),
-  );
-}
-
-/**
- * Only the server's own overlay goes; a mask a CI run uploaded is part of the upload, like the shot.
- * It runs after the batch that stopped the row naming it, so a delete that fails leaves a stray blob,
- * not a wrong result: it is reported, and the batch's other shots still drop theirs.
- */
-async function dropOwnOverlay(deps: ProcessDeps, shot: SnapshotRow): Promise<void> {
-  if (!shot.diffKey || shot.diffKey !== diffKeyOf(await snapshotStem(shot))) return;
-  await deps.blobs
-    .delete(shot.diffKey)
-    .catch((e: unknown) => reportError(e, { area: "diff", step: "overlay" }));
-}
-
-/** Store a comparison: the shot it was against, and the open change it carries, if any (ob 1712). */
-async function storeDiff(
-  deps: RunDeps,
-  shot: SnapshotRow,
-  measured: Measured,
-  against: { baseline: BaselineSnapshot; carriedFrom: string | null },
-): Promise<void> {
-  const { baseline, carriedFrom } = against;
-  const diffKey = await measured.diffKey();
-  // A shot measured again may have had an overlay (against another baseline) that this one, the
-  // same bytes, no longer needs (ob 1948).
-  const then = diffKey ? undefined : () => dropOwnOverlay(deps, shot);
-  const fields = {
-    diffMs: measured.compareMs?.() ?? null,
-    baselineKey: baseline.imageKey,
-    baselineSnapshotId: baseline.id,
-    diffKey,
-    diffStatus: measured.changed ? "changed" : "unchanged",
-    diffResult: measured.diffResult,
-    rebaselineNeeded: false,
-    carriedFrom,
-    measuredBy: measured.measuredBy,
-    engineVersion: measured.engineVersion,
-    diffError: null,
-    // An explanation was of the result this one replaces (ob 1473).
-    aiReview: null,
-  } as const;
-  deps.writes.update(shot, fields, then);
-}
-
-async function measureAgainst(
-  deps: RunDeps,
-  compare: Comparer,
-  shot: SnapshotRow,
-  baseline: BaselineSnapshot | undefined,
-): Promise<void> {
-  if (!baseline || baseline.envFingerprint !== shot.envFingerprint)
-    return storeUncompared(deps, shot, baseline);
-  await storeDiff(deps, shot, await compare(shot, baseline), { baseline, carriedFrom: null });
-}
-
-/**
- * Compare one shot with its baseline. When the baseline holds an undecided change (ob 1712), an
- * identical shot carries that change and one that differs is measured against the accepted shot,
- * so a reviewer is always shown the change against an image someone accepted.
- */
-async function diffOne(
-  deps: RunDeps,
-  compare: Comparer,
-  shot: SnapshotRow,
-  baseline: Baseline | undefined,
-): Promise<void> {
-  if (!baseline?.carry) return measureAgainst(deps, compare, shot, baseline?.shot);
-  if (baseline.shot.envFingerprint === shot.envFingerprint) {
-    const measured = await compare(shot, baseline.shot);
-    if (!measured.changed)
-      return storeDiff(deps, shot, measured, {
-        baseline: baseline.shot,
-        carriedFrom: baseline.carry,
-      });
-  }
-  await measureAgainst(deps, compare, shot, baseline.accepted);
-}
+type RunDeps = ProcessDeps & StoreDeps;
 
 type FailedShot = { reason: string; refused: boolean };
 
@@ -216,7 +99,7 @@ function stands(shot: SnapshotRow, baseline: Baseline | undefined): boolean {
   return measuredPastCarry(shot, baseline);
 }
 
-/** Measured against the accepted shot because it differed from an undecided one (`diffOne`). */
+/** Measured against the accepted shot: it differed from an undecided one, or matched both (`diffOne`). */
 function measuredPastCarry(shot: SnapshotRow, baseline: Baseline | undefined): boolean {
   if (!baseline?.carry || shot.carriedFrom !== null) return false;
   return shot.baselineSnapshotId === (baseline.accepted?.id ?? null);

@@ -10,7 +10,7 @@ import { cacheHit } from "./cache-hit";
 import { notSkippedFlaky } from "./markers";
 import { a11yDiffsOf } from "./review-a11y";
 import { type Verdict, VERDICT_STATUSES, refreshBuildStatus, verdictOf } from "./verdict";
-import { carriedRootBuilds, decideGroup, groupOfShot, groupsOfBuild } from "./carried";
+import { type CarriedRoot, carriedRoots, decideGroup, groupOfShot, groupsOfBuild } from "./carried";
 import { type Db, NotFoundError } from "./db";
 import { getProject } from "./orgs";
 import {
@@ -60,7 +60,7 @@ export class NotReviewableError extends Error {
   }
 }
 
-export type SnapshotView = {
+export type SnapshotView = CarriedRoot & {
   id: string;
   name: string;
   platform: string;
@@ -90,11 +90,9 @@ export type SnapshotView = {
   rebaselineNeeded: boolean;
   /**
    * The shot whose open change this one carries (ob 1712): it is identical to the branch's previous
-   * shot, which still waits for a decision. With the build that holds it, for a link.
+   * shot, which still waits for a decision. `CarriedRoot` is the build that holds it, for a link.
    */
   carriedFrom: string | null;
-  /** The build that holds `carriedFrom`; null when that shot is gone. */
-  carriedFromBuild: string | null;
   /** The web shot whose accepted change made this native shot stale (PS-297); it waits for a reviewer. */
   staleOf: string | null;
   /** Set on an unchanged shot whose difference from the default branch was accepted on an earlier build of this branch. */
@@ -235,7 +233,7 @@ export async function buildView(db: Db, projectId: string, buildId: string): Pro
     .leftJoin(users, eq(users.id, buildShots.reviewedBy))
     .where(eq(buildShots.buildId, buildId));
   const approved = await approvedEarlier(db, build);
-  const roots = await carriedRootBuilds(db, buildId);
+  const rootOf = await carriedRoots(db, buildId);
   const a11yDiffs = await a11yDiffsOf(db, rows);
   const now = Date.now();
   const ordered = rows
@@ -256,7 +254,7 @@ export async function buildView(db: Db, projectId: string, buildId: string): Pro
           aiError:
             row.aiError ?? (aiQueuedAt && !explaining(aiQueuedAt, now) ? STALE_FAILURE : null),
           reviewedBy: reviewer,
-          carriedFromBuild: (row.carriedFrom && roots.get(row.carriedFrom)) ?? null,
+          ...rootOf(row.carriedFrom),
           approvedEarlier: approved.get(row.id) ?? null,
         }),
     )

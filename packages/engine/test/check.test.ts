@@ -10,13 +10,13 @@ afterAll(cleanup);
 
 /** `pixelslash check` against a stubbed server (ob 1732): counts, a mismatch, a flaky shot, no writes. */
 
-/** A 16x16 white PNG, with a red square at (x, 4) when `at` is given. */
-function png(at?: number): Buffer {
+/** A 16x16 white PNG, with a red block at (x, 4) when `at` is given. */
+function png(at?: number, { w, h } = { w: 4, h: 6 }): Buffer {
   const img = new PNG({ width: 16, height: 16 });
   img.data.fill(255);
   if (at !== undefined)
-    for (let y = 4; y < 10; y++)
-      for (let x = at; x < at + 4; x++) img.data.set([220, 30, 30, 255], (y * 16 + x) << 2);
+    for (let y = 4; y < 4 + h; y++)
+      for (let x = at; x < at + w; x++) img.data.set([220, 30, 30, 255], (y * 16 + x) << 2);
   return PNG.sync.write(img);
 }
 
@@ -27,7 +27,13 @@ const picked = (id: string, fingerprint: object = FP) => ({
   fingerprint,
   ignore: [],
 });
-const IMAGES: Record<string, Buffer> = { white: png(), red: png(4), pinned: png() };
+const IMAGES: Record<string, Buffer> = {
+  white: png(),
+  red: png(4),
+  pinned: png(),
+  // The smallest block that is a change; half of it is unchanged against this and against white.
+  flake: png(4, { w: 2, h: 2 }),
+};
 
 /** The server's pick per route name; anything it is not told about has no baseline. */
 const PICKS: Record<string, object> = {
@@ -37,6 +43,10 @@ const PICKS: Record<string, object> = {
   drift: { baseline: picked("pinned", PINNED), carry: null, accepted: null },
   // An undecided change the shot still matches is kept as its baseline, as finalise does.
   carried: { baseline: picked("red"), carry: "red", accepted: picked("white") },
+  // One that matches the accepted image as well is measured against that, and carries nothing.
+  back: { baseline: picked("flake"), carry: "flake", accepted: picked("white") },
+  // The same shot with the accepted image from another environment keeps the carry.
+  apart: { baseline: picked("flake"), carry: "flake", accepted: picked("pinned", PINNED) },
 };
 const GONE = { name: "gone", platform: "linux", browser: "chromium", viewport: "16x16" };
 
@@ -70,7 +80,7 @@ function server(reportsRemoved = true) {
 function session(): CaptureSession {
   const config = parseConfig({
     baseUrl: "http://127.0.0.1:1",
-    routes: ["/same", "/changed", "/new", "/flaky", "/drift", "/carried"],
+    routes: ["/same", "/changed", "/new", "/flaky", "/drift", "/carried", "/back", "/apart"],
     variants: [{ name: "desktop", viewport: { width: 16, height: 16 } }],
   });
   let flakes = 0;
@@ -78,6 +88,8 @@ function session(): CaptureSession {
     changed: () => png(4),
     flaky: () => png(2 + 4 * (flakes++ % 3)),
     carried: () => png(4),
+    back: () => png(4, { w: 2, h: 1 }),
+    apart: () => png(4, { w: 2, h: 1 }),
   };
   return {
     config,
@@ -114,7 +126,7 @@ describe("checkAgainstServer", () => {
   test("counts what changed against the server's pick and writes the compare report", async () => {
     const { result } = await check();
     expect(names(result.changed)).toEqual(["changed", "flaky"]);
-    expect(names(result.unchanged)).toEqual(["same", "drift", "carried"]);
+    expect(names(result.unchanged)).toEqual(["same", "drift", "carried", "back", "apart"]);
     expect(names(result.added)).toEqual(["new"]);
     expect(names(result.removed)).toEqual(["gone"]);
     expect(result.removedReported).toBe(true);
@@ -125,6 +137,17 @@ describe("checkAgainstServer", () => {
     expect(changed?.regions.length).toBeGreaterThan(0);
     expect(await Bun.file(changed?.files.report ?? "").exists()).toBe(true);
     expect(await Bun.file(changed?.files.main ?? "").exists()).toBe(true);
+  });
+
+  test("a shot back at the accepted image is measured against it, not against the open change", async () => {
+    const { result } = await check(["carried", "back", "apart"]);
+    const against = async (name: string) =>
+      Buffer.from(
+        await Bun.file(result.shots.find((s) => s.name === name)?.files.main ?? "").arrayBuffer(),
+      );
+    expect(await against("carried")).toEqual(IMAGES.red);
+    expect(await against("back")).toEqual(IMAGES.white);
+    expect(await against("apart")).toEqual(IMAGES.flake);
   });
 
   test("a reply with no `removed` claims nothing: none are listed and it is not reported", async () => {
