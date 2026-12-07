@@ -1,4 +1,6 @@
 import { expect, test } from "vitest";
+import { buildView } from "#/db/review";
+import { summaryCounts } from "#/lib/summary-counts";
 import { context, onlyShot, sha, upload } from "./test-builds";
 import { RED, shot } from "./test-shots";
 
@@ -35,4 +37,20 @@ test("a shot within tolerance of an undecided change and of the accepted image s
     reviewState: "pending",
     carriedFrom: root.id,
   });
+});
+
+test("a drift past the threshold over builds that passed waits, and no build's change is named for it", async () => {
+  const ctx = await context();
+  await upload(ctx, { branch: "main", commit: sha(1), shots: [{ png: shot() }] });
+  const onBranch = { branch: "feat/x", mergeBase: sha(1) };
+  const first = await upload(ctx, { ...onBranch, commit: sha(2), shots: [{ png: between }] });
+  const second = await upload(ctx, { ...onBranch, commit: sha(3), shots: [{ png: between }] });
+  expect([first.status, second.status]).toEqual(["passed", "passed"]);
+  const third = await upload(ctx, { ...onBranch, commit: sha(4), shots: [{ png: change }] });
+  expect(third.status).toBe("changes");
+  const { snapshots } = await buildView(ctx.db, ctx.projectId, third.id);
+  expect(snapshots).toMatchObject([
+    { diffStatus: "unchanged", mainDiffStatus: "changed", carriedFromStatus: "unchanged" },
+  ]);
+  expect(summaryCounts(snapshots, null)).toContain("1 changed and 0 new against main only");
 });

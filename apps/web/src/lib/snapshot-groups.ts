@@ -1,4 +1,4 @@
-import type { DiffStatus, FlakyPolicy } from "#/db/schema";
+import type { DiffStatus, FlakyPolicy, ReviewState } from "#/db/schema";
 
 /** The order the review walks in: what needs a decision first, what needs none last. */
 export const SNAPSHOT_GROUPS = [
@@ -68,13 +68,39 @@ export function awaitsDecision(row: Review): boolean {
 
 /**
  * Why a shot waits for a reviewer when the diff found nothing in it: `carried`, a shot that carries
- * an earlier build's open change, stale or not; `stale`, a native shot whose twin key a
+ * an open change (an earlier build's, or its own difference from main), stale or not; `stale`, a native shot whose twin key a
  * web change left unreviewed (PS-297). Null for every other shot: a changed or new one says why itself.
  */
 export function awaitsReason(row: Review): "carried" | "stale" | null {
   if (!awaitsDecision(row) || row.diffStatus === "changed" || row.diffStatus === "new") return null;
   // It waits and measured no change, so one of the two holds it.
   return row.carriedFrom === null ? "stale" : "carried";
+}
+
+/**
+ * The shot carries a difference only main shows: its own (also while a failed re-diff leaves it
+ * unmeasured), or that of a shot which measured no change either. No earlier build holds a change to
+ * name or link to.
+ */
+export const differsFromMainOnly = (row: {
+  id?: string;
+  carriedFrom: string | null;
+  carriedFromStatus?: DiffStatus | null;
+}): boolean =>
+  row.carriedFrom !== null && (row.carriedFrom === row.id || row.carriedFromStatus === "unchanged");
+
+const DECIDED = { pending: "not decided yet", accepted: "accepted", rejected: "rejected" };
+
+/** What such a shot shows, and whether it is decided: the predicate of "This shot ...". */
+export function mainDifference(row: {
+  mainDiffStatus: DiffStatus | null;
+  reviewState: ReviewState;
+}): string {
+  const decided = DECIDED[row.reviewState];
+  if (row.mainDiffStatus === "changed") return `differs from main: ${decided}`;
+  if (row.mainDiffStatus === "new") return `is new against main: ${decided}`;
+  // Not measured against main here, or the same as main by now: claim no difference of its own.
+  return `carries an earlier difference from main: ${decided}`;
 }
 
 /**

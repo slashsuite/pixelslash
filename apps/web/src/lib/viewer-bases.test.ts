@@ -35,7 +35,7 @@ describe("the bases a shot's viewer offers", () => {
       input({
         baselineBuild: mainsBuild,
         images: { main: MAIN, mainBaseline: null, diff: null },
-        snapshot: { carriedFrom: null, diffResult: againstMain },
+        snapshot: { carriedFrom: null, diffStatus: "changed", diffResult: againstMain },
       }),
       {
         options: ["main"],
@@ -69,7 +69,13 @@ describe("the bases a shot's viewer offers", () => {
     ],
     [
       "not carried and off main: opens on the earlier build, main one click away",
-      input({ snapshot: { carriedFrom: null, diffResult: result({ changedPixels: 10 }) } }),
+      input({
+        snapshot: {
+          carriedFrom: null,
+          diffStatus: "changed",
+          diffResult: result({ changedPixels: 10 }),
+        },
+      }),
       {
         options: ["main", "build"],
         initial: "build",
@@ -112,6 +118,43 @@ describe("the bases a shot's viewer offers", () => {
         note: null,
         images: [null, PREVIOUS],
         summaries: ["New against main: main has no such shot.", SAME_BYTES],
+      },
+    ],
+    [
+      "that carries its own difference, first compared with an older shot of main: opens on main's baseline",
+      input({ baselineBuild: mainsBuild, snapshot: { carriedFrom: "snap-2" } }),
+      {
+        options: ["main", "build"],
+        initial: "main",
+        note: null,
+        images: [MAIN, PREVIOUS],
+        summaries: [DIFFERS, SAME_BYTES],
+      },
+    ],
+    [
+      "that carries its own difference and is new against main: shown as new, with no image",
+      input({
+        baselineBuild: mainsBuild,
+        images: { main: PREVIOUS, mainBaseline: null, diff: null },
+        snapshot: { carriedFrom: "snap-2", mainDiffStatus: "new", mainDiffResult: null },
+      }),
+      {
+        options: ["main", "build"],
+        initial: "main",
+        note: null,
+        images: [null, PREVIOUS],
+        summaries: ["New against main: main has no such shot.", SAME_BYTES],
+      },
+    ],
+    [
+      "rejected on its own difference, then measured again with nothing carried: still opens on main's baseline",
+      input({ baselineBuild: mainsBuild, snapshot: { carriedFrom: null } }),
+      {
+        options: ["main", "build"],
+        initial: "main",
+        note: null,
+        images: [MAIN, PREVIOUS],
+        summaries: [DIFFERS, SAME_BYTES],
       },
     ],
   ])("a shot %s", (_, given, expected) => {

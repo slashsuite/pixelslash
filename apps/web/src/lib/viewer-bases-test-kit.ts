@@ -64,6 +64,7 @@ export const input = (
   ...over,
   snapshot: {
     carriedFrom: "snap-1",
+    diffStatus: "unchanged",
     diffResult: againstPrevious,
     mainDiffStatus: "changed",
     mainDiffResult: againstMain,

@@ -1,6 +1,6 @@
 import { type SQL, and, eq, inArray, isNotNull, ne, or } from "drizzle-orm";
 import type { Db } from "./db";
-import { builds, snapshots } from "./schema";
+import { type DiffStatus, builds, snapshots } from "./schema";
 
 /**
  * A carried shot (ob 1712) and the shot it carries from are one change seen on several builds of
@@ -65,6 +65,8 @@ export type CarriedRoot = {
   /** Null when that shot is gone, or the shot carries nothing. */
   carriedFromBuild: string | null;
   carriedFromCommit: string | null;
+  /** What the root measured against its own baseline: `unchanged` when only main differs from it. */
+  carriedFromStatus: DiffStatus | null;
 };
 
 /** Looks up the root of each shot of this build that carries one, by its `carriedFrom`; read in bulk. */
@@ -77,6 +79,7 @@ export async function carriedRoots(
       id: snapshots.id,
       carriedFromBuild: snapshots.buildId,
       carriedFromCommit: builds.commitSha,
+      carriedFromStatus: snapshots.diffStatus,
     })
     .from(snapshots)
     .innerJoin(builds, eq(builds.id, snapshots.buildId))
@@ -91,5 +94,9 @@ export async function carriedRoots(
     );
   const byId = new Map<string | null, CarriedRoot>(roots.map(({ id, ...root }) => [id, root]));
   return (carriedFrom) =>
-    byId.get(carriedFrom) ?? { carriedFromBuild: null, carriedFromCommit: null };
+    byId.get(carriedFrom) ?? {
+      carriedFromBuild: null,
+      carriedFromCommit: null,
+      carriedFromStatus: null,
+    };
 }

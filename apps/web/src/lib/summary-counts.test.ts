@@ -24,6 +24,22 @@ describe("the counts line under a build's summary", () => {
     );
   });
 
+  test("a shot whose root measured no change is counted against main, never as carried from a build", () => {
+    const mainOnly = { carriedFrom: "a", carriedFromStatus: "unchanged" };
+    const drifted = shot({ ...mainOnly, mainDiffStatus: "changed" });
+    const line =
+      "1 changed and 0 new against main only: no change against what each was first compared with";
+    expect(summaryCounts([drifted, shot()], null)).toBe(`${line} · 1 unchanged.`);
+    const carried = shot({
+      carriedFrom: "b",
+      carriedFromStatus: "new",
+      mainDiffStatus: "new",
+    });
+    expect(summaryCounts([drifted, carried], null)).toBe(
+      `0 changed and 1 new carried from main: no change since the previous build, but they still differ from main · ${line} · 0 unchanged.`,
+    );
+  });
+
   test("nothing changed is said so, and with a brief says there was nothing to read it against", () => {
     expect(summaryCounts([shot()], null)).toBe("Nothing changed. 1 unchanged.");
     expect(summaryCounts([shot()], "make it blue")).toBe(

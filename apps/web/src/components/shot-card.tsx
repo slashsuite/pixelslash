@@ -14,8 +14,10 @@ import { formatNumber } from "#/lib/format";
 import {
   awaitsDecision,
   awaitsReason,
+  differsFromMainOnly,
   groupOf,
   holdsChange,
+  mainDifference,
   skippedFlaky,
 } from "#/lib/snapshot-groups";
 import { type ShotLabel, shownChips } from "#/lib/shot-label";
@@ -186,11 +188,15 @@ function approvedEarlierLine(shot: SnapshotView): string | null {
 /** An unchanged native shot of a twin key the web side changed (PS-297): nothing differs here, yet it was not looked at since. */
 const STALE = "no change here; the web twin changed, so this native shot needs a review";
 
+/** What a carried shot waits on; a difference only main shows is no earlier build's change. */
+const carriedLine = (shot: SnapshotView) =>
+  differsFromMainOnly(shot) ? mainDifference(shot) : CARRIED;
+
 const unchangedLine = (shot: SnapshotView) => {
   if (awaitsReason(shot) === "stale") return STALE;
-  if (awaitsDecision(shot)) return CARRIED;
+  if (awaitsDecision(shot)) return carriedLine(shot);
   const settled = shot.diffResult?.settledBy ? IDENTICAL_NOTE : "no change";
-  return approvedEarlierLine(shot) ?? (shot.carriedFrom ? CARRIED : settled);
+  return approvedEarlierLine(shot) ?? (shot.carriedFrom ? carriedLine(shot) : settled);
 };
 
 /** "N px in B boxes", and how many blocks moved intact. */

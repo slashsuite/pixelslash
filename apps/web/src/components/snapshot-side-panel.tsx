@@ -21,7 +21,7 @@ import type { SnapshotView } from "#/db/review";
 import type { DiffOptions } from "#/db/schema";
 import { formatDateTime, formatNumber, formatPercent } from "#/lib/format";
 import { regionCounts } from "#/lib/region-counts";
-import { awaitsDecision } from "#/lib/snapshot-groups";
+import { awaitsDecision, differsFromMainOnly, mainDifference } from "#/lib/snapshot-groups";
 import type { TwinEntry } from "#/lib/twins";
 
 function sizeLine(result: NonNullable<SnapshotView["diffResult"]>, main: string, branch: string) {
@@ -162,6 +162,18 @@ function Environment({ snapshot }: { snapshot: SnapshotView }) {
 const approvedNow = (snapshot: SnapshotView) =>
   snapshot.approvedEarlier !== null && !awaitsDecision(snapshot);
 
+/** A carried difference only main shows: no earlier build holds a change to link to. */
+function MainDifference({ snapshot }: { snapshot: SnapshotView }) {
+  return (
+    <Stack as="section" gap="xs">
+      <Overline as="h2" tone="muted">
+        Difference from main
+      </Overline>
+      <Text>This shot {mainDifference(snapshot)}.</Text>
+    </Stack>
+  );
+}
+
 /**
  * An unchanged shot that carries the branch's open change (ob 1712): it was compared with the
  * branch's previous shot, which holds the change; a decision here is a decision there too.
@@ -170,6 +182,7 @@ function Carried({ projectId, snapshot }: { projectId: string; snapshot: Snapsho
   // A carried change that was accepted since reads as approved earlier instead (ob 1722).
   const { carriedFrom, carriedFromBuild, carriedFromCommit } = snapshot;
   if (!carriedFrom || approvedNow(snapshot)) return null;
+  if (differsFromMainOnly(snapshot)) return <MainDifference snapshot={snapshot} />;
   return (
     <Stack as="section" gap="xs" data-testid="carried">
       <Overline as="h2" tone="muted">
