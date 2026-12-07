@@ -204,3 +204,77 @@ describe("a GET retries what the edge or the network dropped", () => {
     expect(fetch.calls + reset.calls).toBe(2);
   });
 });
+
+const limited = (retryAfter?: string) => () =>
+  Response.json(
+    { error: { code: "rate_limited", message: "slow down" } },
+    { status: 429, ...(retryAfter !== undefined && { headers: { "retry-after": retryAfter } }) },
+  );
+
+/** One GET against `answers`: each wait it took, its calls and the error it ended in, if any. */
+async function waitsOf(...answers: (() => Response)[]) {
+  const fetch = inTurn(...answers);
+  const waits: number[] = [];
+  const error = await apiClient(SERVER, "t", fetch, {
+    sleep: async (ms) => void waits.push(ms),
+  })
+    .get("/api/v1/projects")
+    .then(
+      () => null,
+      (e: unknown) => (e instanceof RemoteError ? e.message : String(e)),
+    );
+  return { waits, calls: fetch.calls, error };
+}
+const refusedAfter = (tries: number) =>
+  `GET /api/v1/projects -> 429 rate_limited: slow down (after ${tries} tries)`;
+const busy = () => new Response("", { status: 503, headers: { "retry-after": "20" } });
+
+describe("a GET waits as long as a 429's retry-after asks", () => {
+  test("whole seconds replace that try's wait, and the next failure keeps its place in the schedule", async () => {
+    expect(await waitsOf(limited("20"), () => edgePage(502), ok)).toEqual({
+      waits: [20_000, 2000],
+      calls: 3,
+      error: null,
+    });
+  });
+
+  test("one wait is at most 60 s, and a second 429 is then thrown", async () => {
+    expect(await waitsOf(limited("3600"), ok)).toEqual({ waits: [60_000], calls: 2, error: null });
+    expect(await waitsOf(limited("3600"))).toEqual({
+      waits: [60_000],
+      calls: 2,
+      error: refusedAfter(2),
+    });
+  });
+
+  test("the waits of one GET add up to at most 60 s, then the 429 is thrown", async () => {
+    expect(await waitsOf(limited("25"))).toEqual({
+      waits: [25_000, 25_000, 10_000],
+      calls: 4,
+      error: refusedAfter(4),
+    });
+  });
+
+  test("short waits still end at six tries", async () => {
+    expect(await waitsOf(limited("1"))).toEqual({
+      waits: [1000, 1000, 1000, 1000, 1000],
+      calls: 6,
+      error: refusedAfter(6),
+    });
+  });
+
+  test.each([undefined, "", "soon", "1.5", "-5", "Wed, 21 Oct 2026 07:28:00 GMT"])(
+    "a retry-after of %j keeps the schedule",
+    async (header) => {
+      expect(await waitsOf(limited(header))).toEqual({
+        waits: [1000, 2000, 4000, 8000, 15_000],
+        calls: 6,
+        error: refusedAfter(6),
+      });
+    },
+  );
+
+  test("a 503's retry-after is not read", async () => {
+    expect((await waitsOf(busy, ok)).waits).toEqual([1000]);
+  });
+});
