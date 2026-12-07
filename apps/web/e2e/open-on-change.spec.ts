@@ -9,7 +9,8 @@ import { regionBoxes } from "./snapshot-viewer";
  * A tall shot whose first change sits below the first screen opens scrolled to it, at Fit, side by
  * side, with the box wholly below the sticky bar and pane label, on a wide screen and a phone. A
  * shot changed at its top, and an unchanged one, open where the page starts. Where the explanation
- * sits on a short shot is compare-view.spec.ts's.
+ * sits on a short shot is compare-view.spec.ts's. A page the reviewer has already moved, or touched
+ * before the pictures loaded, stays where they left it.
  */
 
 /**
@@ -146,4 +147,124 @@ test("a tall shot opens scrolled to its first change, below the bar; a shot chan
       return true;
     },
   );
+});
+
+/** Every picture in the viewer loaded: a scroll the page was going to make would follow that. */
+const picturesLoaded = (page: Page) =>
+  expect
+    .poll(() =>
+      page.evaluate(() => {
+        const images = [
+          ...document.querySelectorAll<HTMLImageElement>(
+            'section[aria-label="Snapshot viewer"] img',
+          ),
+        ];
+        return images.length > 0 && images.every((img) => img.complete && img.naturalWidth > 0);
+      }),
+    )
+    .toBe(true);
+
+/** Holds every request of one resource type until the returned function lets them through. */
+async function hold(page: Page, type: "image" | "script") {
+  const gate = Promise.withResolvers<void>();
+  await page.route("**/*", async (route) => {
+    await (route.request().resourceType() === type ? gate.promise : undefined);
+    await route.continue();
+  });
+  return async () => {
+    gate.resolve();
+    await page.unrouteAll({ behavior: "wait" });
+  };
+}
+
+test("a page the reviewer has moved or touched is never jumped to the change; a click or a j/k walk still opens on it", async ({
+  page,
+  provision,
+}) => {
+  const { token, projectId } = await provision({ org: "Stay Put Co", project: "stay" });
+  const plain = png(400, 1600);
+  const alpha = png(400, 1600, [{ x: 100, y: 850, w: 200, h: 60, rgb: [220, 30, 30] }]);
+  const omega = png(400, 1600, [{ x: 100, y: 1100, w: 200, h: 60, rgb: [30, 30, 220] }]);
+  await uploadBuild(
+    token,
+    { branch: "main", commitSha: SHA_MAIN },
+    ["alpha", "omega"].map((name) => ({ name, png: plain })),
+  );
+  const buildId = await uploadBuild(
+    token,
+    { branch: "work", commitSha: SHA_WORK, mergeBaseSha: SHA_MAIN, ancestorShas: [SHA_MAIN] },
+    [
+      { name: "alpha", png: alpha },
+      { name: "omega", png: omega },
+    ],
+  );
+  // Short enough that the build page scrolls too.
+  await page.setViewportSize({ width: 1280, height: 480 });
+  // The URL changes before the shot does, so each step waits for the shot it is about.
+  const shown = (name: string) =>
+    expect(page.getByRole("img", { name: `${name} on the branch`, exact: true })).toBeVisible();
+  const onTheChange = async (name: string) => {
+    await shown(name);
+    await expect(regionBoxes(page).first()).toBeVisible();
+    await picturesLoaded(page);
+    await expect
+      .poll(async () => {
+        const first = await firstChangeOf(page);
+        return first.top >= first.labelBottom && first.bottom <= first.innerHeight;
+      })
+      .toBe(true);
+  };
+  const stayedAt = async (y: number) => {
+    await expectHydrated(page);
+    await shown("alpha");
+    await expect(regionBoxes(page).first()).toBeVisible();
+    await picturesLoaded(page);
+    expect(await settled(page)).toBe(y);
+  };
+  const scrollTo = async (y: number) => {
+    await page.evaluate((top) => window.scrollTo(0, top), y);
+    expect(await settled(page)).toBe(y);
+  };
+
+  await test.step("a click from a scrolled build page opens on the change", async () => {
+    await open(page, `/projects/${projectId}/builds/${buildId}`);
+    await scrollTo(60);
+    await page.getByRole("link", { name: /alpha/i }).first().press("Enter");
+    await expect(page).toHaveURL(/\/snapshots\//);
+    await onTheChange("alpha");
+  });
+  const first = page.url();
+  await test.step("a j/k walk at Fit opens each shot on its change", async () => {
+    await page.keyboard.press("j");
+    await onTheChange("omega");
+    await page.keyboard.press("k");
+    await onTheChange("alpha");
+  });
+  await test.step("a reload of a scrolled page stays where it was", async () => {
+    await scrollTo(60);
+    await page.reload();
+    await stayedAt(60);
+  });
+  await test.step("a back navigation returns to where the reviewer was", async () => {
+    await page.getByRole("button", { name: "Next shot" }).press("Enter");
+    await onTheChange("omega");
+    await page.goBack();
+    await stayedAt(60);
+  });
+  await test.step("a key pressed before the pictures load leaves the page where it opened", async () => {
+    const release = await hold(page, "image");
+    await page.goto(first, { waitUntil: "commit" });
+    await expectHydrated(page);
+    await page.keyboard.press("Shift");
+    await release();
+    await stayedAt(0);
+  });
+  await test.step("a scroll made before the page hydrates is not jumped to the change", async () => {
+    const release = await hold(page, "script");
+    await page.goto(first, { waitUntil: "commit" });
+    await expect(page.getByRole("button", { name: "Next shot" })).toBeVisible();
+    await scrollTo(60);
+    await release();
+    await stayedAt(60);
+  });
 });

@@ -134,6 +134,11 @@ function cropOf(result: DiffResult | null): Crop | null {
   return result ? changeCrop(result.regions, result.width, result.height) : null;
 }
 
+/** Whether the pair has a measured `change` region, the kind a shot opens scrolled to. */
+function hasChange(result: DiffResult | null): boolean {
+  return result !== null && result.regions.some((r) => r.kind === "change");
+}
+
 /** How the shot is being looked at; the page holds it, because the side panel folds away at Fit. */
 export type ViewState = {
   mode: Mode;
@@ -250,7 +255,13 @@ export function SnapshotViewer({
   const viewer = useRef<HTMLElement>(null);
   return (
     <section ref={viewer} aria-label="Snapshot viewer">
-      <OpenOnChange key={snapshotId} root={viewer} mode={mode} scale={scale} />
+      <OpenOnChange
+        key={snapshotId}
+        root={viewer}
+        changed={hasChange(result)}
+        mode={mode}
+        scale={scale}
+      />
       {compareSwitch(bases, base, (id) => view.onBase({ snapshotId, id }))}
       <ViewerControls
         mode={mode}

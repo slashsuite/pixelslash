@@ -1,6 +1,8 @@
-import { type RefObject, useEffect, useRef } from "react";
+import { useRouter } from "@tanstack/react-router";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Mode } from "#/components/snapshot-controls";
 import type { Scale } from "#/components/snapshot-frame";
+import { useHydrated } from "#/lib/use-hydrated";
 
 /** How far under the sticky header, bar and pane label the change's top lands. */
 const MARGIN = 16;
@@ -27,11 +29,10 @@ function clearLine(box: Element): number {
 
 /**
  * How far to scroll the window to bring the topmost change box in `root` into view: 0 when it is
- * wholly on screen below the sticky things already, null while a pane holding a box has not loaded
- * (or the shot has no change box at all).
+ * wholly on screen below the sticky things already, null while no box is drawn yet or a pane holding
+ * one has not loaded.
  */
 function scrollToFirstChange(root: HTMLElement): number | null {
-  // A shot with no change never draws a box, and so is never scrolled.
   const boxes = [...root.querySelectorAll('rect[data-kind="change"]')];
   if (boxes.length === 0 || !boxes.every(laidOut)) return null;
   const first = boxes
@@ -43,6 +44,9 @@ function scrollToFirstChange(root: HTMLElement): number | null {
   return top - clear - MARGIN;
 }
 
+/** A page already scrolled, by the reviewer or by a restore; a hash's own scroll does not count. */
+const alreadyMoved = () => window.scrollY > 0 && window.location.hash === "";
+
 /**
  * Scrolls the window once so the shot's first change is in view, for a tall shot whose change sits
  * below the first screen. It waits for the image under each change box to load (the boxes are
@@ -50,46 +54,78 @@ function scrollToFirstChange(root: HTMLElement): number | null {
  * screen below the sticky header, bar and pane label, scrolls its top to just under them. A shot
  * with no change, or whose first change is already on screen, stays where it opened. Only at Fit,
  * side by side: a scale or mode change, or the reviewer's own wheel, touch, key or click, before it
- * runs means it never does. Rendered keyed by the shot, so it runs once per shot opened.
+ * runs means it never does. Nor does it on a page that opens scrolled: a reload, a back navigation, a
+ * scroll before hydration. Rendered keyed by the shot, so it runs once per shot opened.
  */
 export function OpenOnChange({
   root,
+  changed,
   mode,
   scale,
 }: {
   root: RefObject<HTMLElement | null>;
+  /** The pair on screen has a measured change: without one no box is drawn, so none is waited for. */
+  changed: boolean;
   mode: Mode;
   scale: Scale;
 }) {
   // Off Fit, side by side, the reviewer chose how to look: leave the page be, even if they come back.
   const active = mode === "side" && scale === "fit";
   const done = useRef(false);
+  const router = useRouter();
+  // Not hydrated on the first render: this is a document load, not an in-app navigation.
+  const hydrated = useHydrated();
+  const [documentLoad] = useState(!hydrated);
+  const [placed, setPlaced] = useState(false);
+  // A document load is where it opens by now. An in-app navigation still has the last page's scroll
+  // until the router resets or restores it, in an `onRendered` listener added before this one. A
+  // layout effect, because the event can fire before passive effects run.
+  useLayoutEffect(() => {
+    const place = () => {
+      if (alreadyMoved()) done.current = true;
+      setPlaced(true);
+    };
+    if (documentLoad) {
+      place();
+      return undefined;
+    }
+    const unsubscribe = router.subscribe("onRendered", () => {
+      unsubscribe();
+      place();
+    });
+    return unsubscribe;
+  }, [router, documentLoad]);
   useEffect(() => {
     const viewer = root.current;
     if (!active) done.current = true;
     if (!viewer || done.current) return undefined;
+    const drawn = new MutationObserver(() => tryScroll());
+    const listening = new AbortController();
+    const unwatch = () => {
+      listening.abort();
+      drawn.disconnect();
+    };
     const stop = () => {
       done.current = true;
+      unwatch();
     };
     const tryScroll = () => {
-      if (done.current) return;
       const by = scrollToFirstChange(viewer);
       if (by === null) return;
       stop();
       if (by !== 0) window.scrollTo({ top: window.scrollY + by, behavior: "instant" });
     };
-    for (const name of REVIEWER_INPUT) window.addEventListener(name, stop, { passive: true });
+    const { signal } = listening;
+    for (const name of REVIEWER_INPUT)
+      window.addEventListener(name, stop, { passive: true, signal });
+    // The reviewer's input counts from the start, also on a pair with no change: the next pair may have one.
+    if (!placed || !changed) return unwatch;
     // A box is laid out once its image loads, and may be drawn a render later: watch for both. An
     // image's load does not bubble; the capture phase sees it on the way down.
-    viewer.addEventListener("load", tryScroll, true);
-    const drawn = new MutationObserver(tryScroll);
+    viewer.addEventListener("load", tryScroll, { capture: true, signal });
     drawn.observe(viewer, { childList: true, subtree: true });
     tryScroll();
-    return () => {
-      for (const name of REVIEWER_INPUT) window.removeEventListener(name, stop);
-      viewer.removeEventListener("load", tryScroll, true);
-      drawn.disconnect();
-    };
-  }, [root, active]);
+    return unwatch;
+  }, [root, active, placed, changed]);
   return null;
 }

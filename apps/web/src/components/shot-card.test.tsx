@@ -304,8 +304,9 @@ describe("a very tall whole shot on the build card", () => {
     expect(screen.queryByTestId("shot-thumb-tall")).toBeNull();
   });
 
-  test("a card with no picture names no cut", async () => {
-    await tallCard(snapshotView({ imageSize: { width: 1280, height: 8000 } }), { src: undefined });
+  test.each([undefined, ""])("a card with no picture (src %j) names no cut", async (src) => {
+    await tallCard(snapshotView({ imageSize: { width: 1280, height: 8000 } }), { src });
+    expect(screen.getByTestId("shot-thumb-missing")).toBeDefined();
     expect(screen.queryByTestId("shot-thumb-tall")).toBeNull();
   });
 
