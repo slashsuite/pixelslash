@@ -30,7 +30,7 @@ npx pixelslash upload snapshots/main --branch main --wait --timeout 2m
 pixelslash: uploaded 12 snapshots
 build: a606f702-… (5f2ce7e on main)
 report: file:///…/my-site/snapshots/main/report.html
-timing: 12 shots, diff 0.0s, upload 1.2s, total 1.3s
+timing: 12 shots, diff 0.0s, upload 1.2s (requests 0.4s, finalize 0.2s, 4 workers), total 1.3s
 build a606f702-…  http://localhost:8787/projects/p/builds/a606f702-…
 passed: 0 waiting · 12 accepted · 0 rejected
 ```
@@ -44,7 +44,7 @@ BASE_URL=http://localhost:4102 npx pixelslash upload snapshots/branch --branch m
 ```text
 pixelslash: uploaded 12 snapshots
 build: 5845a320-… (07412f9 on my-change)
-timing: 12 shots, diff 0.3s, upload 16.5s, total 16.5s
+timing: 12 shots, diff 0.3s, re-capture 14.8s (4 workers), upload 16.5s (requests 13.9s, finalize 0.3s, 4 workers), total 16.5s
 waiting on build 5845a320-…: changes: 12 waiting · 0 accepted · 0 rejected
 build 5845a320-…  http://localhost:8787/projects/p/builds/5845a320-…
 changes: 12 waiting · 0 accepted · 0 rejected

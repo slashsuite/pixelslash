@@ -54,6 +54,12 @@ export type UploadProgress = {
   opened: boolean;
   /** The id the server gave the build, set when it answers "open build" (PS-343). */
   buildId?: string;
+  /** Shots through the local step before their upload, with or without a baseline to diff against. */
+  measured: number;
+  /** Shots that differ from their baseline; absent when this upload does not diff them itself. */
+  changed?: number;
+  /** Re-captures that gave a shot: the flake retries and the fresh-page re-shots. */
+  recaptured: number;
   /** Shots the server has answered for. */
   sent: number;
   total: number;
@@ -63,6 +69,8 @@ export type UploadProgress = {
 
 export const newUploadProgress = (): UploadProgress => ({
   opened: false,
+  measured: 0,
+  recaptured: 0,
   sent: 0,
   total: 0,
   finalised: false,
@@ -115,7 +123,8 @@ export type UploadResult = {
   git: GitContext;
   /**
    * The run's timings (ob 1791): the CLI's own plus this upload's, finalize included. The server
-   * was sent the same figures up to the finalize, which cannot include its own duration.
+   * was sent the same figures up to the finalize, which cannot include its own duration, and
+   * without `recapture`.
    */
   timings: Timings;
 } & FlakeOutcome;
@@ -199,6 +208,23 @@ export function uploadIntoBuild(
   return sendShots(opts, deps, () => Promise.resolve(opts.build));
 }
 
+/** The client an upload's requests go through, each one recorded in `log`. */
+function uploadClient(
+  opts: Pick<UploadOptions, "server" | "token">,
+  deps: UploadDeps,
+  log: ReturnType<typeof requestLog>,
+): Client {
+  return {
+    fetch: deps.fetch ?? globalThis.fetch.bind(globalThis),
+    base: opts.server.replace(/\/+$/, ""),
+    token: opts.token,
+    warn: deps.warn ?? (() => {}),
+    sleep: deps.sleep ?? ((ms) => Bun.sleep(ms)),
+    ...(deps.now ? { now: deps.now } : {}),
+    onRequest: (step, ms, server) => log.record(step, ms, server),
+  };
+}
+
 async function sendShots(
   opts: Omit<UploadOptions, "git">,
   deps: UploadDeps,
@@ -206,8 +232,6 @@ async function sendShots(
 ): Promise<Omit<UploadResult, "git">> {
   if (!isHttpUrl(opts.server))
     throw new UsageError(`server must be an http(s) URL: ${opts.server}`);
-  const base = opts.server.replace(/\/+$/, "");
-  const fetcher = deps.fetch ?? globalThis.fetch.bind(globalThis);
   const started = performance.now();
   const loadStart = loadNow();
   const manifest = await readManifest(opts.dir);
@@ -215,15 +239,7 @@ async function sendShots(
   progress.total = manifest.snapshots.length;
   const warn = deps.warn ?? (() => {});
   const log = requestLog();
-  const client: Client = {
-    fetch: fetcher,
-    base,
-    token: opts.token,
-    warn,
-    sleep: deps.sleep ?? ((ms) => Bun.sleep(ms)),
-    ...(deps.now ? { now: deps.now } : {}),
-    onRequest: (step, ms, server) => log.record(step, ms, server),
-  };
+  const client = uploadClient(opts, deps, log);
   const { id, diffLocation } = await open(client);
   progress.opened = true;
   progress.buildId = id;
@@ -237,6 +253,7 @@ async function sendShots(
     retries: opts.flakeRetries ?? DEFAULT_FLAKE_RETRIES,
     recapture: deps.recapture,
     concurrency: deps.recaptureConcurrency,
+    onRecaptured: () => progress.recaptured++,
     warn,
   });
   await clearFlakeOutput(opts.dir);
@@ -246,13 +263,15 @@ async function sendShots(
   const queue = manifest.snapshots.map((e, i) => ({ e, pick: picked.picks[i], pooled: pooled(e) }));
   const stop = { on: false };
   const measuring = needsMeasure(ci, flakes.retries, deps.describe);
+  if (measuring && diffLocation) progress.changed = 0;
   const sender = shotSender(client, id, { dir: opts.dir, known, sent: () => progress.sent++ });
-  const run = { flakes, describe: deps.describe, warn };
+  const run = { flakes, describe: deps.describe, warn, progress };
   // Takes the next shot off the shared queue until it is empty or the run stops.
   const worker = async (): Promise<void> => {
     const next = queue.shift();
     if (!next || stop.on) return;
     const shot = await measureOne(client, { ...next, dir: opts.dir, ci, measuring }, run);
+    progress.measured++;
     timed.push(shot.timing);
     await sender.send(shot);
     return worker();
@@ -273,11 +292,12 @@ async function sendShots(
   checkOutcome(id, done);
   const outcome = await flakes.finish(manifest.snapshots);
   const timings = timingsToSend(opts.timings, started, log.finish(), runTimings);
+  const recapture = flakes.recaptureTiming();
   return {
     buildId: id,
     snapshots: manifest.snapshots.length,
     reshot: flakes.reshot(),
-    timings,
+    timings: { ...timings, ...(recapture && { recapture }) },
     ...outcome,
   };
 }
@@ -304,10 +324,11 @@ async function measureOne(
     flakes: ReturnType<typeof flakePass>;
     describe: ChangeNoter | undefined;
     warn: (m: string) => void;
+    progress: UploadProgress;
   },
 ) {
   const { e, pick, ci, pooled } = shot;
-  const { flakes } = run;
+  const { flakes, progress } = run;
   const read = await readShot(shot.dir, e);
   const { file, metrics } = read;
   const mains = new Map<string, Buffer>();
@@ -323,6 +344,7 @@ async function measureOne(
   const m = await measurePng(client, { e, png, pick, ci, measuring, mains }, timing);
   if (m.counted) flakes.measured();
   const { changed, results, hash } = m;
+  if (changed) progress.changed = (progress.changed ?? 0) + 1;
   const flake = changed ? await flakes.check(e, png) : undefined;
   const note = await changeNote(run.describe, { e, file, changed, mains }, run.warn, timing);
   return { e, png, hash, timing, extras: { results: ci ? results : [], flake, note, metrics } };

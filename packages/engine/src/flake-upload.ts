@@ -6,6 +6,7 @@ import { renderFlakeReport } from "./flake-report.ts";
 import { identity } from "./manifest.ts";
 import type { Shoot, SnapshotEntry } from "./snapshot.ts";
 import { inOrder } from "./in-order.ts";
+import { elapsed, type RecaptureTiming } from "./timings.ts";
 
 /**
  * Where a flaky shot's later runs are saved in the shot dir. `@` is outside the route and
@@ -86,10 +87,40 @@ function limiter(limit: number) {
         pump();
       }
     };
-  return { slot: run(1), alone: run(max) };
+  return { max, slot: run(1), alone: run(max) };
 }
 
 type Recapture = (e: SnapshotEntry) => Promise<Shoot | undefined>;
+
+/**
+ * `shoot`, telling `onShot` of each call that gave a shot. `busyMs` is the time during which at least
+ * one call was running, a failed capture included; undefined when every call was refused before it
+ * shot anything (another machine's shot, a route the config no longer names) or there was none.
+ */
+function timedRecapture(shoot: Recapture | undefined, onShot: (() => void) | undefined) {
+  let running = 0;
+  let since = 0;
+  let total = 0;
+  let ran = false;
+  const recapture: Recapture = async (e) => {
+    if (!shoot) return undefined;
+    if (running++ === 0) since = performance.now();
+    try {
+      const shot = await shoot(e);
+      if (shot) {
+        ran = true;
+        onShot?.();
+      }
+      return shot;
+    } catch (err) {
+      ran ||= err instanceof CaptureError;
+      throw err;
+    } finally {
+      if (--running === 0) total += elapsed(since);
+    }
+  };
+  return { recapture, busyMs: () => (ran ? total : undefined) };
+}
 
 /** The note when a fresh shot that timed out timed out again, shot alone. */
 export const FRESH_ALONE = "; shot again alone on a fresh page and timed out again";
@@ -105,17 +136,20 @@ export function flakePass(opts: {
   recapture: Recapture | undefined;
   /** How many re-captures may run at once; default 1. */
   concurrency?: number | undefined;
+  /** Told of each re-capture that gave a shot, a retry or a fresh page's. */
+  onRecaptured?: () => void;
   warn: (m: string) => void;
 }) {
-  const { dir, recapture, warn } = opts;
-  const retries = recapture ? opts.retries : 0;
+  const { dir, warn } = opts;
+  const retries = opts.recapture ? opts.retries : 0;
+  const { recapture, busyMs } = timedRecapture(opts.recapture, opts.onRecaptured);
   const rechecked: Rechecked[] = [];
   const skipped: SkippedShot[] = [];
   let measured = 0;
   let reshot = 0;
   // A session shoots up to `concurrency` shots at once, each in its own context, so the upload's
   // workers and one shot's retries share that many re-captures; without a limit, one at a time.
-  const { slot, alone } = limiter(opts.concurrency ?? 1);
+  const { max, slot, alone } = limiter(opts.concurrency ?? 1);
   const again = (e: SnapshotEntry, png: Buffer) => {
     // Once one of a shot's captures fails the shot is skipped, so its other captures do not start.
     let failure: { err: unknown } | undefined;
@@ -123,7 +157,7 @@ export function flakePass(opts: {
       slot(async () => {
         if (failure) throw failure.err;
         try {
-          const shot = await recapture?.(e);
+          const shot = await recapture(e);
           if (!shot) throw new UsageError("the config has no such route or variant");
           return shot;
         } catch (err) {
@@ -137,6 +171,11 @@ export function flakePass(opts: {
     retries,
     /** How many shots `fresh` shot again. */
     reshot: () => reshot,
+    /** How long re-captures ran, and how many could at once; undefined when none ran. */
+    recaptureTiming: (): RecaptureTiming | undefined => {
+      const ms = busyMs();
+      return ms === undefined ? undefined : { ms, workers: max };
+    },
     /**
      * The shot again on a fresh page (PS-445), for a shot first taken on a pooled preview page that
      * differs from its baseline or has none. It shares the re-captures' slots. A shot that cannot be
@@ -145,7 +184,7 @@ export function flakePass(opts: {
      * is shot once more alone, as `captureInto` does, and only a second timeout fails the upload.
      */
     async fresh(e: SnapshotEntry): Promise<Shoot> {
-      const shoot = () => (recapture ? recapture(e) : Promise.resolve(undefined));
+      const shoot = () => recapture(e);
       const shot = await slot(shoot).catch((err: unknown) => {
         if (!(err instanceof CaptureTimeout)) throw err;
         warn(`retry: ${identity(e)} timed out under load on a fresh page; shot again alone`);
