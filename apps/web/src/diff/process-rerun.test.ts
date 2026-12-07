@@ -102,7 +102,7 @@ describe("partial re-runs (ob 1738)", () => {
     expect((await rows(ctx, errored)).filter((r) => r.diffError !== null)).toHaveLength(1);
   });
 
-  test("a picked shot whose re-diff fails loses its review and errors the build", async () => {
+  test("a picked shot whose re-diff fails keeps its rejection and errors the build", async () => {
     const ctx = await context();
     const build = await tenShots(ctx);
     const first = must((await rows(ctx, build))[0], "shot");
@@ -117,8 +117,8 @@ describe("partial re-runs (ob 1738)", () => {
     expect(result.status).toBe("errored");
     expect((await rows(ctx, build)).find((r) => r.id === first.id)).toMatchObject({
       diffStatus: null,
-      reviewState: "pending",
-      reviewedBy: null,
+      reviewState: "rejected",
+      reviewedBy: ctx.userId,
     });
   });
 
