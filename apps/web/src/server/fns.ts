@@ -1,10 +1,8 @@
-import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { createServerFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { listFlags } from "#/db/flags";
 import { listOrgModelViews, projectModelSource } from "#/db/models";
 import { settingsOverrides } from "#/db/override-export";
-import { overrideChanges } from "#/db/overrides";
 import {
   createOrg,
   createProject,
@@ -15,30 +13,22 @@ import {
 } from "#/db/orgs";
 import { inviteMember, withdrawInvite } from "#/db/invites";
 import { deleteOrg } from "#/db/org-delete";
-import { orgRetentionDays } from "#/db/org-plans";
 import { listBuilds } from "#/db/build-list";
-import { NotReviewableError, buildView, decideAll, decideShot } from "#/db/review";
+import { NotReviewableError, decideAll, decideShot } from "#/db/review";
 import { type NextStep, nextAfterDecision } from "#/db/change-set";
-import { flakeRecaptures } from "#/db/run-metrics";
-import { isFirstBuild } from "#/db/first-build";
 import { DIFF_LOCATIONS } from "#/db/schema";
 import { issueCiToken, listCiTokens, listOrgTokens, revokeCiToken } from "#/db/tokens";
 import { projectStale } from "#/db/stale";
-import { twinsOfBuild } from "#/db/twins";
 import { warn } from "#/lib/log";
-import { buildExpiry } from "#/lib/retention";
-import { reviewGroupOf } from "#/lib/snapshot-groups";
 import { THEME_COOKIE, parseTheme } from "#/lib/theme";
 import {
   database,
   defaultDiffLocation,
   githubChecksConfigured,
-  plans,
-  retentionDays,
   sentryConfig,
   syncChecks,
 } from "./env";
-import { imageUrls } from "./image-urls";
+import { buildPageFor } from "./build-page";
 import { serverUrl } from "./server-url";
 import { snapshotPageFor } from "./snapshot-page";
 import { field, or404 } from "./input";
@@ -197,48 +187,7 @@ export const getProjectPage = createServerFn()
 
 export const getBuildPage = createServerFn()
   .validator((d: unknown) => ({ projectId: field(d, "projectId"), buildId: field(d, "buildId") }))
-  .handler(async ({ data }) => {
-    const user = await requireViewer();
-    const db = database();
-    const { project, org } = await or404(getProjectWithOrg(db, user.id, data.projectId));
-    const view = await or404(buildView(db, project.id, data.buildId));
-    // A card shows the branch shot (cropped to the change in the browser): a changed or new shot has
-    // one, a removed one only has the baseline's. No blob is made for it.
-    const thumbs: Record<string, string> = {};
-    await inOrder(view.snapshots, async (shot) => {
-      const group = reviewGroupOf(shot);
-      if (group !== "changed" && group !== "new") return true;
-      const { branch } = await imageUrls(project.orgId, {
-        main: null,
-        branch: shot.imageKey,
-        diff: null,
-      });
-      if (branch) thumbs[shot.id] = branch;
-      return true;
-    });
-    const firstBuild = await isFirstBuild(db, view.build);
-    /** Review-UI threshold changes to this build's tests (ob 1495), newest first. */
-    const names = [...new Set(view.snapshots.map((shot) => shot.name))];
-    const thresholdChanges = await overrideChanges(db, user.id, project.id, names);
-    const modelConfigured = (await projectModelSource(db, user.id, project.id)).source !== "none";
-    const recaptures = await flakeRecaptures(db, view.build.id, view.snapshots);
-    // The org's plan window, read here and never sent: an owner does not see a plan name.
-    const days = await orgRetentionDays(db, plans(), project.orgId, retentionDays());
-    const expiry = buildExpiry(view.build, project.defaultBranch, days, new Date());
-    const twins = await twinsOfBuild(db, view.build.id);
-    return {
-      org,
-      project,
-      ...view,
-      twins,
-      expiry,
-      thumbs,
-      firstBuild,
-      thresholdChanges,
-      modelConfigured,
-      recaptures,
-    };
-  });
+  .handler(async ({ data }) => buildPageFor(database(), await requireViewer(), data));
 
 export const getSnapshotPage = createServerFn()
   .validator((d: unknown) => ({

@@ -2,11 +2,11 @@ import { eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 import { type Ctx, context, sha, uploadLegacy as upload } from "#/diff/test-builds";
 import { shot } from "#/diff/test-shots";
-import { DAY_MS, buildExpiry } from "#/lib/retention";
+import { DAY_MS } from "#/lib/retention";
 import { type PlanLimits, plansOf } from "#/lib/plans";
 import { orgBlobs, orgSweepBlobs } from "#/storage/blobs";
 import type { Build } from "./builds";
-import { orgRetentionDays, planRetentionWindows } from "./org-plans";
+import { planRetentionWindows } from "./org-plans";
 import { sweepRetention } from "./retention";
 import { builds, orgs } from "./schema";
 
@@ -111,24 +111,17 @@ describe("the sweep follows each org's plan window", () => {
     expect(await sweep(ctx, { mainDays: 9 })).toEqual([]);
   });
 
-  test("a deleted org's plan opens no window: the purge takes it", async () => {
+  test("a deleted org's old build is left by other orgs' plan windows and taken by the global one", async () => {
     const ctx = await context();
+    const other = otherOf(ctx);
     await setPlan(ctx, ctx.orgId, "short");
+    await setPlan(ctx, other.orgId, "short");
+    const deleted = await branchBuild(ctx);
+    const live = await branchBuild(other);
+    await age(ctx, deleted, 400);
+    await age(ctx, live, 400);
     await ctx.db.update(orgs).set({ deletedAt: NOW }).where(eq(orgs.id, ctx.orgId));
-    expect(await planRetentionWindows(ctx.db, PLANS)).toEqual(new Map());
-  });
-});
-
-describe("the build page's expiry follows the org's window", () => {
-  test("the plan's window, else the global one, and never on the default branch", async () => {
-    const ctx = await context();
-    const build = { createdAt: new Date(NOW.getTime() - 2 * DAY_MS), branch: "feature" };
-    await setPlan(ctx, ctx.orgId, "short");
-    const days = await orgRetentionDays(ctx.db, PLANS, ctx.orgId, 30);
-    expect(buildExpiry(build, "main", days, NOW)).toBe("expires in 5 days");
-    expect(buildExpiry({ ...build, branch: "main" }, "main", days, NOW)).toBeNull();
-    await setPlan(ctx, ctx.orgId, "zero");
-    expect(await orgRetentionDays(ctx.db, PLANS, ctx.orgId, 30)).toBe(30);
-    expect(await orgRetentionDays(ctx.db, PLANS, ctx.orgId, undefined)).toBeUndefined();
+    expect(await sweep(ctx, {})).toEqual([live.id]);
+    expect(await sweep(ctx, { days: 14 })).toEqual([deleted.id, live.id].toSorted());
   });
 });

@@ -5,6 +5,7 @@ import { must } from "#/test/must";
 import { deleteOrg } from "#/db/org-delete";
 import { createOrg } from "#/db/orgs";
 import { builds, orgs } from "#/db/schema";
+import { DAY_MS } from "#/lib/retention";
 import { memoryD1, seededStore } from "#/test/store";
 
 // The Worker reads its bindings from `cloudflare:workers`, which Node does not have: the test hands it
@@ -13,6 +14,11 @@ import { memoryD1, seededStore } from "#/test/store";
 const bindings = vi.hoisted(() => ({ env: {} as Record<string, unknown> }));
 vi.mock("cloudflare:workers", () => bindings);
 vi.mock("@tanstack/react-start/server-entry", () => ({ default: { fetch: () => new Response() } }));
+const reported = vi.hoisted(() => vi.fn());
+vi.mock("#/server/sentry", async (original) => ({
+  ...(await original<typeof import("#/server/sentry")>()),
+  reportError: reported,
+}));
 
 type Listed = { key: string; size: number; uploaded: Date };
 
@@ -33,6 +39,18 @@ function r2Bucket(objects: Map<string, Listed>, { deletes = false } = {}) {
       truncated: false,
     }),
   };
+}
+
+/** `d1`, except that the read of the orgs' plans fails. */
+function withoutPlans(d1: ReturnType<typeof memoryD1>["d1"]) {
+  const prepare = (query: string) => {
+    if (query.includes('"orgs"."plan" is not null')) throw new Error("D1 is down");
+    return d1.prepare(query);
+  };
+  return new Proxy(d1, {
+    get: (target, prop, receiver): unknown =>
+      prop === "prepare" ? prepare : Reflect.get(target, prop, receiver),
+  });
 }
 
 const env = (d1: ReturnType<typeof memoryD1>, blobs: ReturnType<typeof r2Bucket>) => ({
@@ -105,5 +123,41 @@ describe("the Worker's scheduled sweep", () => {
     expect(await db.select().from(builds).where(eq(builds.projectId, project.id))).toEqual([]);
     expect([...objects.keys()]).toEqual([kept]);
     expect((await db.select().from(orgs)).map((o) => o.id)).toEqual([other.id]);
+  });
+
+  test("when the orgs' plans cannot be read it skips the retention sweep, reports it and runs the sweeps after it", async () => {
+    const d1 = memoryD1();
+    const { db, user, org, project } = await seededStore({ db: d1.db });
+    const gone = await createOrg(db, user.id, "Gone");
+    await deleteOrg(db, user.id, gone.id, "Gone");
+    // Past the global window: a sweep that ran without the plans would delete it.
+    await db.insert(builds).values({
+      id: "old",
+      projectId: project.id,
+      commitSha: "abc",
+      branch: "feat/x",
+      status: "passed",
+      createdAt: new Date(Date.now() - 400 * DAY_MS),
+    });
+    const orphan = `orgs/${org.id}/images/ab.png`;
+    const objects = new Map([[orphan, { key: orphan, size: 4, uploaded: new Date(0) }]]);
+    bindings.env = {
+      ...env(d1, r2Bucket(objects, { deletes: true })),
+      DB: withoutPlans(d1.d1),
+      PIXELSLASH_RETENTION_DAYS: "14",
+      PIXELSLASH_RETENTION_DELETE: "true",
+    };
+    reported.mockClear();
+    const logged = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    await scheduled();
+
+    expect((await db.select().from(builds)).map((b) => b.id)).toEqual(["old"]);
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringMatching(/^retention sweep skipped: cannot read the orgs' plans: /),
+    );
+    expect(reported.mock.calls).toEqual([[expect.any(Error), { sweep: "retention" }]]);
+    expect([...objects.keys()]).toEqual([]);
+    expect((await db.select().from(orgs)).map((o) => o.id)).toEqual([org.id]);
   });
 });
