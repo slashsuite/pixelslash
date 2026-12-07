@@ -1,6 +1,6 @@
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
-import { and, eq, inArray, isNull } from "drizzle-orm";
-import { selectBaselines, snapshotKeyOf } from "#/db/baselines";
+import { and, eq, inArray, isNull, ne } from "drizzle-orm";
+import { type Baselines, selectBaselines, snapshotKeyOf } from "#/db/baselines";
 import { chunk, inChunks } from "#/db/chunks";
 import type { Db } from "#/db/db";
 import type { Build } from "#/db/builds";
@@ -88,37 +88,86 @@ async function clearResults(db: Db, targets: SnapshotRow[]): Promise<void> {
   );
 }
 
-/** Send a shot's review back to pending: three fields bound beside the ids. */
-async function reopenReviews(db: Db, ids: string[]): Promise<void> {
-  await inOrder(chunk(ids, 3), async (part) => {
+/**
+ * Send a shot's review back to pending: three fields bound beside the ids, and one more with
+ * `keepRejected`, which leaves a rejected shot as it is.
+ */
+async function reopenReviews(db: Db, ids: string[], keepRejected = false): Promise<void> {
+  const open = keepRejected ? ne(snapshots.reviewState, "rejected") : undefined;
+  await inOrder(chunk(ids, 4), async (part) => {
     await db
       .update(snapshots)
       .set({ reviewState: "pending", reviewedBy: null, reviewedAt: null })
-      .where(inArray(snapshots.id, part));
+      .where(and(inArray(snapshots.id, part), open));
     return true;
   });
 }
 
+/** Measured the same as main's shot. A comparison with main that was not made is never a match. */
+const matchesMain = (row: SnapshotRow, { main }: Baselines) =>
+  row.mainDiffStatus === "unchanged" ||
+  (row.baselineSnapshotId !== null && row.baselineSnapshotId === main.get(snapshotKeyOf(row))?.id);
+
+/** `keep`: its rejection or its carry stands. `lift`: its rejection goes. `result`: `resultOf` decides. */
+type Standing = "keep" | "lift" | "result";
+
+/** `unchanged` with nothing carried: pending, such a shot passes. */
+const passes = (row: SnapshotRow) => row.diffStatus === "unchanged" && row.carriedFrom === null;
+
+const waitedOnCarry = (was: SnapshotRow) =>
+  was.reviewState === "pending" && was.carriedFrom !== null;
+
+/**
+ * What a re-diff does to a branch shot that was rejected, or that waited on a carried change. An
+ * `unchanged` result is against the branch's own earlier shot, so it passes such a shot only when
+ * the shot is also shown to match main.
+ */
+function standingOf(was: SnapshotRow, row: SnapshotRow, baselines: Baselines): Standing {
+  const rejected = was.reviewState === "rejected";
+  if (row.diffStatus === null) return rejected ? "keep" : "result";
+  if (!passes(row)) return "result";
+  if (matchesMain(row, baselines))
+    return rejected && was.mainDiffStatus !== "unchanged" ? "lift" : "result";
+  return rejected || (waitedOnCarry(was) && row.mainDiffStatus === null) ? "keep" : "result";
+}
+
 /**
  * The review rule for a re-diffed shot: one measured the same as before keeps its review; one whose
- * result moved goes back to pending, since the decision was on another result. On the default branch
- * a moved one is accepted again, as a fresh build's would be (ob 1559), unless it is flaky (ob 1724)
- * and its image is not settled.
+ * result moved goes back to pending, since the decision was on another result. On a branch
+ * `standingOf` comes first. On the default branch a moved one is accepted again, as a fresh build's
+ * would be (ob 1559), unless it is flaky (ob 1724) and its image is not settled.
  */
 async function settleReviews(
   db: Db,
-  { build, project }: { build: Build; project: ProjectOfBuild },
+  { build, project, baselines }: { build: Build; project: ProjectOfBuild; baselines: Baselines },
   before: SnapshotRow[],
 ): Promise<void> {
-  const after = await inChunks(
+  const onDefault = build.branch === project.defaultBranch;
+  const measured = await inChunks(
     before.map((t) => t.id),
     0,
     (part) => db.select().from(snapshots).where(inArray(snapshots.id, part)),
   );
   const prior = new Map(before.map((row) => [row.id, row]));
+  const standing = new Map<string, Standing>();
+  const after: SnapshotRow[] = [];
+  await inOrder(measured, async (row) => {
+    const was = prior.get(row.id);
+    const stands = was && !onDefault ? standingOf(was, row, baselines) : "result";
+    standing.set(row.id, stands);
+    const carriedFrom = stands === "keep" && was ? was.carriedFrom : row.carriedFrom;
+    if (carriedFrom !== row.carriedFrom)
+      await db.update(snapshots).set({ carriedFrom }).where(eq(snapshots.id, row.id));
+    after.push({ ...row, carriedFrom });
+    return true;
+  });
   const unmoved = (row: SnapshotRow) => {
     const was = prior.get(row.id);
     return was !== undefined && resultOf(was) === resultOf(row);
+  };
+  const reopens = (row: SnapshotRow) => {
+    const stands = standing.get(row.id);
+    return stands === "lift" || (stands !== "keep" && !unmoved(row));
   };
   // Measured the same: the model's explanation of that result stands with the review (ob 1473).
   await inOrder(after.filter(unmoved), async (row) => {
@@ -126,10 +175,10 @@ async function settleReviews(
     if (aiReview) await db.update(snapshots).set({ aiReview }).where(eq(snapshots.id, row.id));
     return true;
   });
-  const moved = after.filter((row) => !unmoved(row)).map((row) => row.id);
+  const moved = after.filter(reopens).map((row) => row.id);
   if (moved.length === 0) return;
   await reopenReviews(db, moved);
-  if (build.branch !== project.defaultBranch) return;
+  if (!onDefault) return;
   const reviewedAt = new Date();
   await inOrder(chunk(moved, 2), async (part) => {
     await db
@@ -208,12 +257,13 @@ export async function rediffShots(
       measureAll(deps, { build, project, only: new Set(ids) }, cleared, baselines),
     );
     await markStale(deps.db, build.id);
-    await settleReviews(deps.db, { build, project }, targets);
+    await settleReviews(deps.db, { build, project, baselines }, targets);
     await assertMeasured(deps.db, build, project);
     return await endRun(deps, build, timer, ids);
   } catch (e) {
-    // The review was on a result the shot no longer has: it is decided again once it is measured.
-    await reopenReviews(deps.db, ids);
+    // The reviews were on results the shots no longer have, so they are decided again. A branch
+    // shot's rejection stands, or re-running the errored build could pass it.
+    await reopenReviews(deps.db, ids, build.branch !== project.defaultBranch);
     return endErrored(deps.db, build, e, timer);
   }
 }
