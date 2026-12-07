@@ -3,7 +3,7 @@ import { PNG } from "pngjs";
 import { afterAll, describe, expect, test } from "vitest";
 import { ENGINE_VERSION } from "../src/ci-diff.ts";
 import type { Shoot, SnapshotEntry } from "../src/snapshot.ts";
-import { uploadSnapshots } from "../src/upload.ts";
+import { newUploadProgress, uploadSnapshots } from "../src/upload.ts";
 import { type Call, fakeServer, metaOf } from "./fake-server.ts";
 import { FP, cleanup, entry, gitOpts, repo, snapshotDir } from "./upload-fixtures.ts";
 import { inOrder } from "../src/in-order.ts";
@@ -98,6 +98,7 @@ async function upload(
     return { png: bytes, ignore: [], media: [] };
   };
   const fake = server(opts.where ?? "server");
+  const progress = newUploadProgress();
   const result = await uploadSnapshots(
     {
       dir,
@@ -109,6 +110,7 @@ async function upload(
     {
       fetch: fake.fetch,
       recapture,
+      progress,
       ...(opts.concurrency !== undefined && { recaptureConcurrency: opts.concurrency }),
     },
   );
@@ -117,7 +119,8 @@ async function upload(
       .filter((c) => c.method === "PUT")
       .map((c) => [metaOf(c.body).name, c.body instanceof FormData ? c.body : new FormData()]),
   );
-  return { dir, result, asked, puts, peak: () => peak };
+  const finalize = fake.calls.at(-1)?.body;
+  return { dir, result, asked, puts, progress, finalize, peak: () => peak };
 }
 
 const metaFor = (puts: Map<string, FormData>, name: string) => metaOf(puts.get(name));
@@ -140,6 +143,22 @@ describe("a changed shot is captured again, and a flaky one says so (ob 1737)", 
     expect(peak()).toBe(3);
     expect(result.flaky.map((f) => f.entry.name)).toEqual(["flicker"]);
     expect(result.changed).toHaveLength(7);
+  });
+
+  test("the progress counts every shot measured, the changed ones and each re-capture", async () => {
+    const { progress } = await upload({ more: 6, concurrency: 3 });
+    expect(progress).toMatchObject({ measured: 9, changed: 8, recaptured: 16, sent: 9, total: 9 });
+  });
+
+  test("the result says how long re-captures ran and their limit; the server is not sent it", async () => {
+    const { result, finalize } = await upload({ more: 6, concurrency: 3 });
+    expect(result.timings.recapture?.workers).toBe(3);
+    // 16 re-captures of 5 ms, 3 at a time: at least 6 rounds, and no longer than the upload.
+    expect(result.timings.recapture?.ms).toBeGreaterThanOrEqual(25);
+    expect(result.timings.recapture?.ms).toBeLessThanOrEqual(result.timings.totalMs);
+    expect(finalize).toHaveProperty("timings.upload");
+    expect(finalize).not.toHaveProperty("timings.recapture");
+    expect((await upload({ retries: 0 })).result.timings).not.toHaveProperty("recapture");
   });
 
   test("every shot sends its resolved policy, flaky or not", async () => {

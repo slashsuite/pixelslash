@@ -5,7 +5,7 @@ import { CaptureError, CaptureTimeout } from "../src/errors.ts";
 import { FRESH_ALONE } from "../src/flake-upload.ts";
 import { identity, readManifest } from "../src/manifest.ts";
 import type { Shoot, SnapshotEntry } from "../src/snapshot.ts";
-import { uploadSnapshots } from "../src/upload.ts";
+import { newUploadProgress, uploadSnapshots } from "../src/upload.ts";
 import { sha256Of } from "../src/upload-form.ts";
 import { type Call, fakeServer, metaOf } from "./fake-server.ts";
 import { FP, cleanup, entry, gitOpts, repo, snapshotDir } from "./upload-fixtures.ts";
@@ -99,6 +99,7 @@ async function upload(
   const keep = opts.reused ?? names;
   const pooled = (await readManifest(dir)).snapshots.filter((e) => keep.includes(e.name));
   const fake = server();
+  const progress = newUploadProgress();
   const result = await uploadSnapshots(
     {
       dir,
@@ -110,6 +111,7 @@ async function upload(
     {
       fetch: fake.fetch,
       recapture,
+      progress,
       ...(opts.concurrency !== undefined && { recaptureConcurrency: opts.concurrency }),
       reused: new Set(pooled.map(identity)),
     },
@@ -126,7 +128,7 @@ async function upload(
   );
   const onDisk = async (n: string) =>
     Buffer.from(await Bun.file(join(dir, `${n}/desktop.png`)).bytes());
-  return { result, asked, sent, onDisk };
+  return { result, asked, sent, progress, onDisk };
 }
 
 describe("a shot from a reused preview page is kept only where it is its baseline (PS-445)", () => {
@@ -164,8 +166,11 @@ describe("a shot from a reused preview page is kept only where it is its baselin
   });
 
   test("with no retries a reused shot that differs is still shot fresh, once", async () => {
-    const { asked, sent } = await upload({ retries: 0 });
+    const { asked, sent, progress, result } = await upload({ retries: 0 });
     expect(asked.toSorted()).toEqual(["artifact", "fresh-story", "real"]);
+    // Fresh shots are re-captures too: counted as progress and timed.
+    expect(progress.recaptured).toBe(3);
+    expect(result.timings.recapture).toMatchObject({ workers: 1 });
     expect(sent.get("artifact")).toEqual(png());
     expect(sent.get("real")).toEqual(png(4));
   });

@@ -76,6 +76,12 @@ type HostTiming = { cores: number; loadStart: number; loadEnd: number };
 /** How many things ran at once: capture's shots and the upload's PUTs. */
 type WorkerCounts = { capture?: number; upload?: number };
 
+/**
+ * An upload's re-captures (flake retries and fresh-page re-shots): the time during which at least
+ * one was running, and how many could run at once.
+ */
+export type RecaptureTiming = { ms: number; workers: number };
+
 export type Timings = Partial<CaptureSteps> & {
   totalMs: number;
   /** Launching the browser, once per run (PS-195); absent when the run launched none. */
@@ -88,6 +94,8 @@ export type Timings = Partial<CaptureSteps> & {
   captureMs?: number;
   diffMs?: number;
   judgeMs?: number;
+  /** Only in an upload's result, never in the body sent to the server. */
+  recapture?: RecaptureTiming;
   upload?: UploadTiming;
   /** Slowest first. */
   shots: ShotTiming[];
@@ -304,16 +312,48 @@ function seconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
+/** ` (a, b)` of the notes that are present, or nothing. */
+function bracket(...notes: (string | undefined)[]): string {
+  const present = notes.filter((n) => n !== undefined);
+  return present.length > 0 ? ` (${present.join(", ")})` : "";
+}
+
+function workersNote(n: number | undefined): string | undefined {
+  return n === undefined ? undefined : `${n} ${n === 1 ? "worker" : "workers"}`;
+}
+
 /**
- * The one stderr line: `timing: 12 shots, capture 8.4s, diff 1.2s, upload 2.0s, total 11.9s`.
- * A step the run did not do is left out.
+ * `re-capture 3.0s (2 workers)`, when there was one, then
+ * `upload 16.5s (requests 2.0s, finalize 1.1s, 4 workers)`: the two request kinds by wall clock.
+ */
+function uploadParts({ recapture, workers }: Timings, upload: UploadTiming): string[] {
+  const wall = (label: string, step: string) => {
+    const batch = upload.batches.find((b) => b.step === step);
+    return batch && `${label} ${seconds(batch.wallMs)}`;
+  };
+  const notes = [
+    wall("requests", "upload"),
+    wall("finalize", "finalize"),
+    workersNote(workers?.upload),
+  ];
+  const again = recapture
+    ? [`re-capture ${seconds(recapture.ms)}${bracket(workersNote(recapture.workers))}`]
+    : [];
+  return [...again, `upload ${seconds(upload.totalMs)}${bracket(...notes)}`];
+}
+
+/**
+ * The one stderr line: `timing: 12 shots, capture 8.4s, diff 1.2s, total 9.9s`. A step the run did
+ * not do is left out. An upload's line also has its re-captures, its requests and the worker counts.
  */
 export function timingLine(t: Timings, count = t.shots.length): string {
   const parts = [`${count} ${count === 1 ? "shot" : "shots"}`];
-  if (t.captureMs !== undefined) parts.push(`capture ${seconds(t.captureMs)}`);
+  const captureWorkers = t.upload && workersNote(t.workers?.capture);
+  if (t.captureMs !== undefined)
+    parts.push(`capture ${seconds(t.captureMs)}${bracket(captureWorkers)}`);
   if (t.diffMs !== undefined) parts.push(`diff ${seconds(t.diffMs)}`);
   if (t.judgeMs !== undefined) parts.push(`judge ${seconds(t.judgeMs)}`);
-  if (t.upload) parts.push(`upload ${seconds(t.upload.totalMs)}`);
+  if (t.upload) parts.push(...uploadParts(t, t.upload));
   parts.push(`total ${seconds(t.totalMs)}`);
   return `timing: ${parts.join(", ")}`;
 }

@@ -31,6 +31,8 @@ describe("upload DIR re-captures through the config (ob 1737)", () => {
     );
     // Opening a capture session outside the pinned image warns about it; it never got that far.
     expect(cap.stderr).not.toMatch(/capturing outside the pinned PixelSlash image/);
+    expect(cap.stderr).toMatch(/^timing: /m);
+    expect(cap.stderr).not.toContain(", re-capture ");
     expect(api.puts).toHaveLength(1);
     const sent = api.puts[0]?.get("meta");
     const meta: unknown = JSON.parse(typeof sent === "string" ? sent : "{}");
