@@ -6,6 +6,7 @@ import { createBuild, getBuild } from "#/db/builds";
 import { setDiffLocation } from "#/db/orgs";
 import { reviewSnapshot } from "#/db/review";
 import { snapshots } from "#/db/schema";
+import { changedShotsIn, monthStartOf } from "#/db/usage";
 import { NoRecoveryError, claimForRerun } from "./claim";
 import { RerunError, rerunShots } from "./rerun";
 import { must } from "#/test/must";
@@ -119,6 +120,21 @@ describe("partial re-runs (ob 1738)", () => {
       reviewState: "pending",
       reviewedBy: null,
     });
+  });
+
+  test("usage counts the shots of a build whose re-diff threw, not the count stored before it", async () => {
+    const ctx = await context();
+    const build = await tenShots(ctx);
+    const first = must((await rows(ctx, build))[0], "shot");
+    const used = async () =>
+      (await changedShotsIn(ctx.db, monthStartOf(build.createdAt), ctx.orgId)).get(ctx.orgId);
+    expect((await getBuild(ctx.db, ctx.projectId, build.id)).changedShots).toBe(10);
+    expect(await used()).toBe(10);
+
+    const result = await rerunShots(deps(ctx, counted(1).diff), build, first.id);
+    expect(result.status).toBe("errored");
+    expect((await getBuild(ctx.db, ctx.projectId, build.id)).changedShots).toBeNull();
+    expect(await used()).toBe(9);
   });
 
   test("a picked shot measured the same keeps its review; the others are not measured", async () => {

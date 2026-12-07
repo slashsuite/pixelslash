@@ -102,13 +102,21 @@ export const dead = (build: Build) =>
   build.processingStartedAt.getTime() < Date.now() - STALE_PROCESSING_MS;
 
 /**
- * Take a build with a verdict (`changes`, `passed`, `failed`) to re-diff a shot a reviewer picked
- * (ob 1738). One conditional UPDATE, like `claim`, so a re-run never races another run.
+ * Take a build with a verdict (`changes`, `passed`, `failed`) to re-diff a shot a reviewer picked.
+ * One conditional UPDATE, like `claim`, so a re-run never races another run. It clears the
+ * stored changed count, which the re-diff makes stale: usage counts the build's shots until a verdict
+ * stores a new one, so also when the re-diff ends in an error.
  */
 export async function claimForRerun(db: Db, build: Build, startedAt: Date): Promise<boolean> {
   const claimed = await db
     .update(builds)
-    .set({ status: "processing", error: null, processingStartedAt: startedAt, ...unfinished })
+    .set({
+      status: "processing",
+      error: null,
+      processingStartedAt: startedAt,
+      changedShots: null,
+      ...unfinished,
+    })
     .where(and(eq(builds.id, build.id), inArray(builds.status, ["changes", "passed", "failed"])))
     .returning({ id: builds.id });
   return claimed.length > 0;
