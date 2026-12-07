@@ -368,7 +368,8 @@ message says which limit, the org's count and when it is taken again:
 `retentionDays`, when above 0, is the org's window for PR builds (off the default branch) in the hourly
 retention sweep and the build page's "expires in N days", in place of `PIXELSLASH_RETENTION_DAYS`, longer or
 shorter; an org without one keeps the global window, and default-branch builds always keep
-`PIXELSLASH_RETENTION_MAIN_DAYS`. The self-host CLI (`deploy/retention.ts`) does not read plans. Storage is not capped. The section shows each org's usage in the
+`PIXELSLASH_RETENTION_MAIN_DAYS`. An hourly run that cannot read the orgs' plans skips the retention sweep, logs it and
+reports it to Sentry; its other sweeps still run. The self-host CLI (`deploy/retention.ts`) does not read plans. Storage is not capped. The section shows each org's usage in the
 current UTC calendar month: its delivered builds (not `uploading`), their shots (removed markers aside)
 and the shots whose own diff found a change (a shot carried from main is not counted again). Smoke orgs are
 left out. A diff run stores its build's changed count on the build (`builds.changed_shots`) in the same

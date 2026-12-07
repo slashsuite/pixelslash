@@ -77,7 +77,7 @@ export type Window = "branch" | "main";
 export type WindowPlan = { days: number; cutoff: Date };
 
 export type RetentionPlan = {
-  /** Null when that window is off. */
+  /** The global branch window; null when it is off, also when org windows (`orgDays`) alone are on. */
   branch: WindowPlan | null;
   main: WindowPlan | null;
   /** Builds past their window that nothing needs, oldest first. */

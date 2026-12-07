@@ -17,6 +17,7 @@ import {
 } from "#/server/env";
 import { movedTo } from "#/server/moved";
 import { reportError, withOptionalSentry } from "#/server/sentry";
+import type { Db } from "#/db/db";
 import { sweepAbandoned } from "#/db/abandoned";
 import { sweepOrphans } from "#/db/orphans";
 import { purgeDeletedOrgs, purgeSummary } from "#/db/org-delete";
@@ -26,7 +27,7 @@ import { SWEEP_BATCH, orphanSummary, sweepSummary } from "#/lib/retention";
 import { checkDatabaseSize, webhookPost } from "#/lib/size-alert";
 import { syncEnded } from "#/api/abandoned";
 import { warn } from "#/lib/log";
-import { orgBlobs, orgSweepBlobs, sizeAlertMarks } from "#/storage/blobs";
+import { type SweepBlobStore, orgBlobs, orgSweepBlobs, sizeAlertMarks } from "#/storage/blobs";
 
 // A production build pointed at the GitHub stand-in does not start (PS-250): the throw fails the
 // Worker's load, so `wrangler deploy` and the self-host's start stop with this message.
@@ -35,6 +36,29 @@ if (refused) throw new Error(refused);
 
 /** Orphaned images one scheduled sweep takes. */
 const ORPHAN_BATCH = 1000;
+
+/** The retention sweep, when a window is on. */
+async function retentionSweep(db: Db, storeFor: (orgId: string) => SweepBlobStore): Promise<void> {
+  const days = retentionDays();
+  const mainDays = retentionMainDays();
+  // Unread, this run skips the sweep: it deletes, and an org's own window may be the longer one.
+  const orgDays = await planRetentionWindows(db, plans()).catch((error: unknown) => {
+    const reason = error instanceof Error ? error.message : String(error);
+    warn(`retention sweep skipped: cannot read the orgs' plans: ${reason}`);
+    reportError(error, { sweep: "retention" });
+    return null;
+  });
+  if (!orgDays || (days === undefined && mainDays === undefined && orgDays.size === 0)) return;
+  const { plan, result } = await sweepRetention(db, storeFor, {
+    days,
+    orgDays,
+    mainDays,
+    now: new Date(),
+    limit: SWEEP_BATCH,
+    dryRun: !retentionDelete(),
+  });
+  warn(sweepSummary(plan, result));
+}
 
 /**
  * The Worker's entry: TanStack Start's `fetch`, after the 301s of addresses that moved (`movedTo`:
@@ -53,7 +77,6 @@ export default withOptionalSentry({
     return handler.fetch(request);
   },
   async scheduled(): Promise<void> {
-    // Before the retention early return: ending abandoned builds needs no retention window.
     const db = database();
     const ended = await sweepAbandoned(db, { now: new Date(), limit: SWEEP_BATCH });
     if (ended.length > 0) {
@@ -73,20 +96,7 @@ export default withOptionalSentry({
       markSent: marks.mark,
     });
     const storeFor = (orgId: string) => orgSweepBlobs(store, orgId);
-    const days = retentionDays();
-    const mainDays = retentionMainDays();
-    const orgDays = await planRetentionWindows(db, plans());
-    if (days !== undefined || mainDays !== undefined || orgDays.size > 0) {
-      const { plan, result } = await sweepRetention(db, storeFor, {
-        days,
-        orgDays,
-        mainDays,
-        now: new Date(),
-        limit: SWEEP_BATCH,
-        dryRun: !retentionDelete(),
-      });
-      warn(sweepSummary(plan, result));
-    }
+    await retentionSweep(db, storeFor);
     const orphans = await sweepOrphans(db, storeFor, {
       now: new Date(),
       limit: ORPHAN_BATCH,

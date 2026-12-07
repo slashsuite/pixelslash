@@ -38,9 +38,15 @@ export async function fetchBlob(
   return res.arrayBuffer();
 }
 
-/** An attempt that may succeed if tried again; `error` is what to show if none does. */
+/**
+ * An attempt that may succeed if tried again; `error` is what to show if none does, and `afterMs` the
+ * wait a 429 asked for.
+ */
 class Retry {
-  constructor(readonly error: RemoteError) {}
+  constructor(
+    readonly error: RemoteError,
+    readonly afterMs?: number,
+  ) {}
 }
 
 export function isObj(v: unknown): v is Record<string, unknown> {
@@ -104,6 +110,24 @@ function unreachable(server: string, call: string, e: unknown): RemoteError {
 const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 15000];
 
 /**
+ * The most one `GET` waits in all because a 429's `retry-after` asked it to. Those waits replace the
+ * ones above, try for try; a 429 that asks again once this is spent is the answer.
+ */
+const RETRY_AFTER_MAX_MS = 60_000;
+
+/** The wait a 429 asks for in `retry-after`, in whole seconds; undefined for any other answer or form. */
+function retryAfterMs(res: Response): number | undefined {
+  const seconds = res.status === 429 ? res.headers.get("retry-after") : null;
+  return seconds !== null && /^\d+$/.test(seconds) ? Number(seconds) * 1000 : undefined;
+}
+
+/** The wait after failed try `n` (from 0) of a `GET`; undefined when that failure is its answer. */
+function nextWait({ afterMs }: Retry, n: number, asked: number): number | undefined {
+  if (n >= RETRY_DELAYS_MS.length || afterMs === undefined) return RETRY_DELAYS_MS[n];
+  return asked < RETRY_AFTER_MAX_MS ? Math.min(afterMs, RETRY_AFTER_MAX_MS - asked) : undefined;
+}
+
+/**
  * An answer worth another try: the edge's gateway and overload codes, and a 5xx that is not the API's
  * own JSON error (Cloudflare's 52x pages). The API's own 500 and every other 4xx are its answer.
  */
@@ -132,17 +156,18 @@ export function apiClient(
 ): ApiClient {
   const sleep = options.sleep ?? ((ms: number) => Bun.sleep(ms));
   type Call = { method: string; path: string; qs: string; body: unknown };
-  // Each failed attempt of a GET waits its turn in RETRY_DELAYS_MS and goes again; the last throws.
-  const request = async (call: Call, n = 0): Promise<Reply> => {
-    const retries = call.method === "GET" ? RETRY_DELAYS_MS : [];
+  // Each failed attempt of a GET waits (`nextWait`) and goes again; the last throws. `asked` is how
+  // long this GET has waited so far because a 429 asked it to.
+  const request = async (call: Call, n = 0, asked = 0): Promise<Reply> => {
     try {
       return await once(call);
     } catch (e) {
       if (!(e instanceof Retry)) throw e;
-      if (n >= retries.length)
+      const wait = call.method === "GET" ? nextWait(e, n, asked) : undefined;
+      if (wait === undefined)
         throw n > 0 ? new RemoteError(`${e.error.message} (after ${n + 1} tries)`) : e.error;
-      await sleep(retries[n] ?? 0);
-      return request(call, n + 1);
+      await sleep(wait);
+      return request(call, n + 1, e.afterMs === undefined ? asked : asked + wait);
     }
   };
   const once = async ({ method, path, qs, body }: Call): Promise<Reply> => {
@@ -168,7 +193,7 @@ export function apiClient(
     const read = typeof text === "string" ? text : "";
     if (!res.ok) {
       const error = refusal(server, call, res, read);
-      throw transient(res.status, read) ? new Retry(error) : error;
+      throw transient(res.status, read) ? new Retry(error, retryAfterMs(res)) : error;
     }
     return { text: read, body: parseReply(call, read) };
   };

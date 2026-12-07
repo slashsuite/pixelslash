@@ -3,7 +3,9 @@ import { getBuild } from "#/db/builds";
 import { recordExplained } from "#/db/server-timings";
 import { totalMs } from "#/lib/timings";
 import type { BlobStore } from "#/storage/blobs";
+import { must } from "#/test/must";
 import { claim, claimForRerun } from "./claim";
+import { processBuild } from "./process";
 import { type Ctx, context, sha, upload } from "./test-builds";
 import { RED, shot } from "./test-shots";
 
@@ -54,6 +56,25 @@ async function erroredByBudget(ctx: Ctx) {
   const errored = await getBuild(ctx.db, ctx.projectId, first.id);
   expect(errored.finishedAt).not.toBeNull();
   return errored;
+}
+
+/**
+ * The run holding a build: once `ending` is set, that SQL runs between the next claim, which is lost,
+ * and the read of the build that follows it.
+ */
+function endsAfterLostClaim() {
+  const holder = {
+    ending: null as string | null,
+    claims: 0,
+    beforeQuery: (query: string, exec: (sql: string) => void) => {
+      if (holder.ending === null) return;
+      if (query.startsWith('update "builds"')) holder.claims++;
+      if (holder.claims === 0 || !/^select.* from "builds"/.test(query)) return;
+      exec(holder.ending);
+      holder.ending = null;
+    },
+  };
+  return holder;
 }
 
 describe("a claim takes the end of the earlier run off the build", () => {
@@ -108,5 +129,23 @@ describe("a claim takes the end of the earlier run off the build", () => {
 
     const held = await getBuild(ctx.db, ctx.projectId, done.id);
     expect(held).toMatchObject({ status: "processing", finishedAt: null });
+  });
+});
+
+describe("a finalise that loses the claim", () => {
+  test("answers with the shots left by the run that held the build and stopped at the ceiling", async () => {
+    const holder = endsAfterLostClaim();
+    const ctx = await context(holder.beforeQuery);
+    const errored = await erroredByBudget(ctx);
+    expect(await claim(ctx.db, errored, { ci: false, startedAt: new Date() })).toBe(true);
+    const held = await getBuild(ctx.db, ctx.projectId, errored.id);
+    expect(held).toMatchObject({ status: "processing", error: null });
+
+    const reason = must(errored.error, "the ceiling's reason");
+    holder.ending = `update builds set status = 'errored', error = '${reason.replaceAll("'", "''")}' where id = '${held.id}'`;
+    const result = await processBuild({ db: ctx.db, blobs: ctx.scoped }, held);
+
+    expect(holder).toMatchObject({ ending: null, claims: 1 });
+    expect(result).toEqual({ status: "errored", error: reason, unmeasured: 3 });
   });
 });

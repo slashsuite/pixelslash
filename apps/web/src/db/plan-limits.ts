@@ -43,7 +43,9 @@ export async function buildsSince(db: Db, orgId: string, since: Date): Promise<n
 /**
  * Refuse a new build when the org has reached its builds a day (UTC) or its changed shots a month
  * (UTC). A limit the plan leaves out is not counted. The month's changed shots are those of its
- * finished builds, so a build still being diffed adds to the count once it is done.
+ * finished builds, so a build still being diffed adds to the count once it is done. The count and the
+ * new build are not one write, so builds started at the same moment can pass the daily limit by a few:
+ * accepted.
  */
 export async function refuseOverPlan(
   db: Db,
