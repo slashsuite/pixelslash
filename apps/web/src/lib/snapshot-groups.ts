@@ -68,7 +68,7 @@ export function awaitsDecision(row: Review): boolean {
 
 /**
  * Why a shot waits for a reviewer when the diff found nothing in it: `carried`, a shot that carries
- * an earlier build's open change (ob 1712), stale or not; `stale`, a native shot whose twin key a
+ * an earlier build's open change, stale or not; `stale`, a native shot whose twin key a
  * web change left unreviewed (PS-297). Null for every other shot: a changed or new one says why itself.
  */
 export function awaitsReason(row: Review): "carried" | "stale" | null {

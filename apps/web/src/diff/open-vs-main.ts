@@ -1,10 +1,11 @@
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
-import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import { type Waiting, wait, walkChain } from "#/db/approved-earlier";
 import type { Build } from "#/db/builds";
 import { chunk, inChunks } from "#/db/chunks";
 import type { Db } from "#/db/db";
-import { snapshots } from "#/db/schema";
+import { builds, snapshots } from "#/db/schema";
 
 type Open = { id: string; baselineSnapshotId: string };
 
@@ -30,15 +31,32 @@ async function decidedOf(db: Db, build: Build, open: Open[]): Promise<Set<string
   return decided;
 }
 
-/** The root each baseline shot's group is decided on: what it carries, or itself (`carry` in the baseline pick). */
-async function rootsOf(db: Db, ids: string[]): Promise<Map<string, string>> {
+const rootShots = alias(snapshots, "root_shot");
+
+/**
+ * The root each baseline shot's group is decided on: what it carries, or itself (`carry` in the
+ * baseline pick). Null when that root is on another branch: its group is not this branch's to join,
+ * or one decision would settle main's build and every other branch that shares the shot.
+ */
+async function rootsOf(db: Db, build: Build, ids: string[]): Promise<Map<string, string | null>> {
   const found = await inChunks(ids, 0, (part) =>
     db
-      .select({ id: snapshots.id, carriedFrom: snapshots.carriedFrom })
+      .select({ id: snapshots.id, carriedFrom: snapshots.carriedFrom, branch: builds.branch })
       .from(snapshots)
+      .leftJoin(
+        rootShots,
+        eq(rootShots.id, sql`coalesce(${snapshots.carriedFrom}, ${snapshots.id})`),
+      )
+      .leftJoin(builds, eq(builds.id, rootShots.buildId))
       .where(inArray(snapshots.id, part)),
   );
-  return new Map(found.map((row) => [row.id, row.carriedFrom ?? row.id]));
+  // No branch: retention deleted the root, and its carriers still share its id.
+  return new Map(
+    found.map((row) => [
+      row.id,
+      row.branch === null || row.branch === build.branch ? (row.carriedFrom ?? row.id) : null,
+    ]),
+  );
 }
 
 /**
@@ -47,8 +65,9 @@ async function rootsOf(db: Db, ids: string[]): Promise<Map<string, string>> {
  * the previous shot only, so an open change the previous build did not carry (a build measured
  * before PS-282 against an unmeasured baseline, one that ended `passed` on it) would vanish from
  * the verdict. It is carried exactly as an identical shot carries a pending one (ob 1712): from
- * the root of its baseline shot's group, so a reviewer decides once for the whole chain. The pixel diff and the
- * baseline picks are untouched; this reads the result against main (ob 1723) after it is stored.
+ * the root of its baseline shot's group, so a reviewer decides once for the whole chain. With no
+ * root on this branch the shot is its own (`carriedFrom` is its id), and later builds carry from it.
+ * The pixel diff and the baseline picks are untouched; this reads the result against main (ob 1723) after it is stored.
  */
 export async function carryOpenFromMain(db: Db, build: Build): Promise<void> {
   const rows = await db
@@ -72,12 +91,15 @@ export async function carryOpenFromMain(db: Db, build: Build): Promise<void> {
   const undecided = open.filter((shot) => !decided.has(shot.id));
   const roots = await rootsOf(
     db,
+    build,
     undecided.map((shot) => shot.baselineSnapshotId),
   );
   const byRoot = new Map<string, string[]>();
   for (const shot of undecided) {
-    const root = roots.get(shot.baselineSnapshotId);
-    if (root !== undefined) byRoot.set(root, [...(byRoot.get(root) ?? []), shot.id]);
+    const found = roots.get(shot.baselineSnapshotId);
+    if (found === undefined) continue;
+    const root = found ?? shot.id;
+    byRoot.set(root, [...(byRoot.get(root) ?? []), shot.id]);
   }
   await inOrder([...byRoot], ([root, ids]) =>
     inOrder(chunk(ids, 1), async (part) => {

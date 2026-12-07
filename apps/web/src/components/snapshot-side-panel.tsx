@@ -170,6 +170,8 @@ function Carried({ projectId, snapshot }: { projectId: string; snapshot: Snapsho
   // A carried change that was accepted since reads as approved earlier instead (ob 1722).
   const { carriedFrom, carriedFromBuild, carriedFromCommit } = snapshot;
   if (!carriedFrom || approvedNow(snapshot)) return null;
+  // No earlier shot of the branch holds the change, so there is no other build to name.
+  const ownRoot = carriedFrom === snapshot.id;
   return (
     <Stack as="section" gap="xs" data-testid="carried">
       <Overline as="h2" tone="muted">
@@ -177,9 +179,9 @@ function Carried({ projectId, snapshot }: { projectId: string; snapshot: Snapsho
       </Overline>
       <Text>
         No change since the branch's last build, whose change against the accepted baseline is still
-        open. Accepting or rejecting here decides it on both builds.
+        open.{!ownRoot && " Accepting or rejecting here decides it on both builds."}
       </Text>
-      {carriedFromBuild && (
+      {carriedFromBuild && !ownRoot && (
         <Text>
           <TextLink
             href={hrefTo("/projects/$projectId/builds/$buildId/snapshots/$snapshotId", {

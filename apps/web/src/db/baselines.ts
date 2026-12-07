@@ -4,8 +4,9 @@ import type { Build } from "./builds";
 import { pixelsOf } from "./approved-earlier";
 import { type Candidate, acceptedRow, imageBehind, openRow } from "./baseline-candidates";
 import { inChunks } from "./chunks";
+import { effectiveDefaultBranch, parentJoin, parentProjects } from "./effective";
 import { heldShot, notSkippedFlaky } from "./markers";
-import { builds, type IgnoreRect } from "./schema";
+import { builds, type IgnoreRect, projects } from "./schema";
 import { buildShots } from "./schema-unchanged-shots";
 import { amongBuilds } from "./unchanged-shots";
 
@@ -27,10 +28,11 @@ import { amongBuilds } from "./unchanged-shots";
  * only for an unchanged shot, which then carries the open change (`carried_from`). A shot that
  * differs from it, or that is unchanged against rule 2's accepted shot too, is measured against
  * that accepted shot instead (`diff/diff-one.ts`), so accepting a shot never approves a change
- * nobody was shown and a shot back at the accepted image waits on nothing. A branch's
- * unchanged shot with nothing open is never the baseline itself: the image it was measured against
- * is (`imageBehind`), so a change that comes back is shown again. A build that was rejected never feeds a baseline. On the
- * project's default branch every shot is accepted, so rule 1 there is the rule it always had.
+ * nobody was shown and a shot back at the accepted image waits on nothing. A branch's unchanged
+ * shot with nothing open is not the baseline while the image it was measured against is in reach:
+ * that image is, or main's shot when it was main's (`imageBehind`), so a change that comes back is
+ * shown again. The project's default branch keeps rule 1 as written: its previous shot is the
+ * baseline, an open flake or not. A build that was rejected never feeds a baseline.
  *
  * Rule 1 compares with the previous shot only, so it cannot see a difference from main that the
  * previous build did not carry; `diff/open-vs-main.ts` carries that after the fact (PS-284). The
@@ -161,6 +163,7 @@ async function queryCandidates(db: Db, build: PickFor, options: PickOptions): Pr
         imageSha256: buildShots.imageSha256,
         imageSize: buildShots.imageSize,
         branch: builds.branch,
+        defaultBranch: effectiveDefaultBranch(),
         commitSha: builds.commitSha,
         createdAt: builds.createdAt,
         buildStatus: builds.status,
@@ -168,12 +171,13 @@ async function queryCandidates(db: Db, build: PickFor, options: PickOptions): Pr
         reviewState: buildShots.reviewState,
         carriedFrom: buildShots.carriedFrom,
         baselineSnapshotId: buildShots.baselineSnapshotId,
-        reviewedBy: buildShots.reviewedBy,
         mainBaselineKey: buildShots.mainBaselineKey,
         mainDiffStatus: buildShots.mainDiffStatus,
       })
       .from(buildShots)
       .innerJoin(builds, eq(builds.id, buildShots.buildId))
+      .innerJoin(projects, eq(projects.id, builds.projectId))
+      .leftJoin(parentProjects, parentJoin)
       .where(
         and(
           amongBuilds(
@@ -246,9 +250,11 @@ function pickMain(candidates: Candidate[], build: PickFor): Map<string, Baseline
   return picked;
 }
 
-/** One key's pick while main has not moved under the branch: rule 1, else rule 2. */
-function pickOne(prior: Candidate | undefined, held: Candidate | undefined): Baseline | null {
-  const fallback = held && baselineOf(held);
+/** One key's pick from the branch's own previous shot, else the accepted one. */
+function pickOne(
+  prior: Candidate | undefined,
+  fallback: BaselineSnapshot | undefined,
+): Baseline | null {
   if (prior) {
     const carry = openRow(prior) ? (prior.carriedFrom ?? prior.id) : null;
     return { shot: baselineOf(prior), carry, accepted: fallback };
@@ -268,14 +274,16 @@ function pick(
     const key = snapshotKeyOf(row);
     if (row.branch === build.branch && !previous.has(key)) previous.set(key, row);
   }
-  const behind = imageBehind(candidates);
+  const behind = imageBehind(candidates, build.branch);
   const one = (key: string): Baseline | null => {
     const prior = previous.get(key);
     const onMain = main.get(key);
-    // Main's shot once main has moved under the branch.
-    if (prior && onMain && moved(prior, onMain))
+    const own = behind(prior);
+    // Main's shot once main has moved under the branch, or when the branch only repeated main's.
+    if (prior && onMain && (own?.branch !== build.branch || moved(prior, onMain)))
       return { shot: onMain, carry: null, accepted: onMain };
-    return pickOne(behind(prior), behind(accepted.get(key)));
+    const held = behind(accepted.get(key));
+    return pickOne(own, held?.branch === build.branch ? baselineOf(held) : onMain);
   };
   const picked = new Map<string, Baseline>();
   for (const key of new Set([...accepted.keys(), ...previous.keys()])) {
