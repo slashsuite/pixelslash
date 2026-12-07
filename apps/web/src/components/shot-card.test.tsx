@@ -93,6 +93,25 @@ const approvedLine = (mainChangedSince: boolean) =>
     false,
   );
 
+describe("the card's line for a carried shot", () => {
+  test.each([
+    ["changed", "pending", "no change since the branch's last build; its change is still open"],
+    ["unchanged", "pending", "differs from main: not decided yet"],
+    ["unchanged", "accepted", "differs from main: accepted"],
+    ["unchanged", "rejected", "differs from main: rejected"],
+  ] as const)("root %s, %s: %s", (carriedFromStatus, reviewState, line) => {
+    const carried = snapshotView({
+      diffStatus: "unchanged",
+      diffResult: unchangedResult,
+      carriedFrom: "s0",
+      carriedFromStatus,
+      mainDiffStatus: "changed",
+      reviewState,
+    });
+    expect(measured(carried, false)).toBe(line);
+  });
+});
+
 describe("the card's size line", () => {
   test("keeps each size pair whole: a no-break space on both sides of the arrow", () => {
     const line = measured(

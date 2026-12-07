@@ -1,7 +1,9 @@
+import type { DiffStatus } from "#/db/schema";
 import { tabCounts } from "./build-tabs";
-import { reviewGroupOf } from "./snapshot-groups";
+import { differsFromMainOnly, reviewGroupOf } from "./snapshot-groups";
 
 type Shot = Parameters<typeof reviewGroupOf>[0] & {
+  carriedFromStatus?: DiffStatus | null;
   aiReview?: { regions: { label: string }[] } | null;
 };
 
@@ -19,11 +21,16 @@ export const isDescribable = (shots: readonly { diffStatus: string | null }[]): 
  */
 function measuredCounts(shots: Shot[]): string[] {
   const counts = tabCounts(shots);
-  const carried = carriedFromMain(shots);
+  const carried = carriedFromMain(shots.filter((shot) => !differsFromMainOnly(shot)));
+  const mainOnly = carriedFromMain(shots.filter(differsFromMainOnly));
   const noise = shots
     .flatMap((shot) => shot.aiReview?.regions ?? [])
     .filter((note) => note.label === "noise").length;
   const parts = [`${counts.unchanged} unchanged`];
+  if (mainOnly.changed + mainOnly.new > 0)
+    parts.unshift(
+      `${mainOnly.changed} changed and ${mainOnly.new} new against main only: no change against what each was first compared with`,
+    );
   if (carried.changed + carried.new > 0)
     parts.unshift(
       `${carried.changed} changed and ${carried.new} new carried from main: no change since the previous build, but they still differ from main`,

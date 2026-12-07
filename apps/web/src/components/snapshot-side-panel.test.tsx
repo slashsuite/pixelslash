@@ -68,6 +68,61 @@ describe("Carried change", () => {
     expect(link.getAttribute("href")).toBe("/projects/p1/builds/b1/snapshots/s0");
     expect(link.parentElement?.textContent).toBe("See the change on 50d549b");
   });
+
+  test.each([
+    ["s1", "pending", "changed", "differs from main: not decided yet"],
+    ["s0", "pending", "changed", "differs from main: not decided yet"],
+    ["s1", "pending", "new", "is new against main: not decided yet"],
+    ["s1", "rejected", "changed", "differs from main: rejected"],
+  ] as const)(
+    "a root that measured no change is not linked: root %s, %s, %s",
+    async (carriedFrom, reviewState, mainDiffStatus, says) => {
+      await render(
+        <SidePanel
+          projectId="p1"
+          buildId="b2"
+          snapshot={snapshotView({
+            diffStatus: "unchanged",
+            carriedFrom,
+            carriedFromBuild: "b1",
+            carriedFromCommit: "50d549b1234567890",
+            carriedFromStatus: "unchanged",
+            mainDiffStatus,
+            reviewState,
+          })}
+          options={{}}
+          reviewable
+          status="changes"
+        />,
+      );
+      expect(screen.getByRole("heading", { name: "Difference from main" })).toBeTruthy();
+      expect(screen.getByText(`This shot ${says}.`)).toBeTruthy();
+      expect(screen.queryByRole("heading", { name: "Carried change" })).toBeNull();
+      expect(screen.queryByRole("link", { name: "See the change" })).toBeNull();
+    },
+  );
+});
+
+test("a shot that carries its own difference is not linked to itself when its re-diff errored", async () => {
+  await render(
+    <SidePanel
+      projectId="p1"
+      buildId="b1"
+      snapshot={snapshotView({
+        id: "s1",
+        diffStatus: null,
+        carriedFrom: "s1",
+        carriedFromBuild: "b1",
+      })}
+      options={{}}
+      reviewable={false}
+      status="errored"
+    />,
+  );
+  expect(
+    screen.getByText("This shot carries an earlier difference from main: not decided yet."),
+  ).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "See the change" })).toBeNull();
 });
 
 describe("Captured in", () => {

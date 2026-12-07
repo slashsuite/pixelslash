@@ -46,6 +46,7 @@ export type BasesInput = {
   baselineBuild: BaselineBuild | null;
   snapshot: {
     carriedFrom: string | null;
+    diffStatus: DiffStatus | null;
     diffResult: DiffResult | null;
     mainDiffStatus: DiffStatus | null;
     mainDiffResult: DiffResult | null;
@@ -97,6 +98,14 @@ function earlierNames(
   };
 }
 
+/**
+ * Whether only the comparison with main shows a difference: unchanged against an older shot of main,
+ * so what is decided is the difference from main's shot now (`diff/open-vs-main.ts`). Read from the
+ * results, since a rejected shot measured again after an error no longer carries anything.
+ */
+const mainMovedOn = ({ diffStatus, mainDiffStatus }: BasesInput["snapshot"]) =>
+  diffStatus === "unchanged" && (mainDiffStatus === "changed" || mainDiffStatus === "new");
+
 export function basesOf(input: BasesInput, format: Format, link?: BuildLink): Bases {
   const { snapshot, images, baselineBuild: build } = input;
   const first: Base = {
@@ -108,8 +117,18 @@ export function basesOf(input: BasesInput, format: Format, link?: BuildLink): Ba
     result: snapshot.diffResult,
     summary: null,
   };
+  const status = snapshot.mainDiffStatus;
+  const main: Base = {
+    ...first,
+    mainUrl: images.mainBaseline,
+    // No diff image is stored against main; the boxes are drawn from the stored result.
+    diffUrl: null,
+    result: snapshot.mainDiffResult,
+    summary: summaryOf(snapshot.mainDiffResult, status, format),
+  };
   // Main's own baseline (or no baseline at all): the pane says what it always said.
-  if (!build || build.isDefaultBranch) return { options: [first], initial: "main", note: null };
+  if (!build || (build.isDefaultBranch && !mainMovedOn(snapshot)))
+    return { options: [first], initial: "main", note: null };
 
   const earlier: Base = {
     ...first,
@@ -118,7 +137,6 @@ export function basesOf(input: BasesInput, format: Format, link?: BuildLink): Ba
     names: earlierNames(build, input.branch, link),
     summary: summaryOf(snapshot.diffResult, null, format),
   };
-  const status = snapshot.mainDiffStatus;
   if (status === null)
     return {
       options: [earlier],
@@ -131,16 +149,8 @@ export function basesOf(input: BasesInput, format: Format, link?: BuildLink): Ba
       initial: "build",
       note: "Identical to main's baseline.",
     };
-  const carried = snapshot.carriedFrom !== null;
-  const main: Base = {
-    ...first,
-    mainUrl: images.mainBaseline,
-    // No diff image is stored against main; the boxes are drawn from the stored result.
-    diffUrl: null,
-    result: snapshot.mainDiffResult,
-    summary: summaryOf(snapshot.mainDiffResult, status, format),
-  };
-  return { options: [main, earlier], initial: carried ? "main" : "build", note: null };
+  const onMain = build.isDefaultBranch || snapshot.carriedFrom !== null;
+  return { options: [main, earlier], initial: onMain ? "main" : "build", note: null };
 }
 
 /** The option chosen, else the one the viewer opens on; a choice made on another shot is ignored. */
