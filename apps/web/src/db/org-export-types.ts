@@ -40,10 +40,11 @@ export type ExportBuild = {
   shots: ExportShot[];
 };
 
-/** A flake's evidence without its blob keys: which runs differed and where, never the images. */
-export type ExportFlakeEvidence = Omit<FlakeEvidence, "imageKey" | "captures"> & {
-  captures: { run: number }[];
-};
+/** The part of a flake's evidence an export holds: which runs differed and where, never a blob key. */
+export type ExportFlakeEvidence = Pick<
+  FlakeEvidence,
+  "buildId" | "snapshotId" | "runs" | "differed" | "regions" | "engineVersion" | "policy" | "at"
+> & { captures: { run: number }[] };
 
 export type ExportFlake = ShotIdentity & {
   id: string;

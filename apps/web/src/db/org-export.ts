@@ -1,24 +1,31 @@
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
-import { inChunks } from "./chunks";
+import { asc, eq } from "drizzle-orm";
 import { type Db, NotFoundError } from "./db";
 import type { FlakeEvidence } from "./diff-json";
 import type { IgnoreBox } from "./ignore-boxes";
 import { requireOwner } from "./members";
 import { type ConfigExport, exportOverrides } from "./override-export";
 import {
+  type People,
+  type PlannedBuild,
+  type Settings,
+  groupBuilds,
+  peopleReader,
+  planBuilds,
+  readBuilds,
+  readSettings,
+  readShots,
+} from "./org-export-read";
+import {
   ORG_EXPORT_VERSION,
   type ExportBuild,
   type ExportFlake,
   type ExportFlakeEvidence,
-  type ExportPerson,
   type ExportShot,
   type OrgExport,
   type ShotIdentity,
 } from "./org-export-types";
 import { type Override, variantOf } from "./overrides";
-import { builds, flakes, orgs, projects, snapshots, users } from "./schema";
-import { diffOverrides, ignoreBoxes } from "./schema-overrides";
-import { unchangedShots } from "./schema-unchanged-shots";
+import { orgs, projects } from "./schema";
 
 /**
  * An owner's export of their org as JSON: its projects with their review-UI config (overrides and
@@ -26,9 +33,8 @@ import { unchangedShots } from "./schema-unchanged-shots";
  * decision. Records only: no image bytes, no blob keys, no signed URLs, no tokens and no model key,
  * so the file says what was decided and by whom, not what the pages looked like.
  *
- * Every table is read in bulk across the org's projects, builds and people (`inChunks`), so the
- * statement count grows with the org's size in chunks of ids, never once per project or build.
- * Shots are read from `snapshots` and `unchanged_shots` apart, not through the `build_shots` view.
+ * It is written as it is read: a group of builds and their shots at a time (`groupBuilds`), so an
+ * org of any size exports without its shots ever being held together.
  */
 
 const iso = (d: Date | null): string | null => d && d.toISOString();
@@ -52,113 +58,21 @@ function groupBy<T>(rows: readonly T[], key: (row: T) => string): Map<string, T[
   return out;
 }
 
-const evidenceOf = ({ imageKey: _key, captures, ...rest }: FlakeEvidence): ExportFlakeEvidence => ({
-  ...rest,
-  captures: captures.map(({ run }) => ({ run })),
+/** The evidence fields an export holds, each by name: a field added to the evidence stays out. */
+const evidenceOf = (e: FlakeEvidence): ExportFlakeEvidence => ({
+  buildId: e.buildId,
+  snapshotId: e.snapshotId,
+  captures: e.captures.map(({ run }) => ({ run })),
+  runs: e.runs,
+  differed: e.differed,
+  regions: e.regions,
+  engineVersion: e.engineVersion,
+  policy: e.policy,
+  at: e.at,
 });
 
-/** The projects' config, flakes and builds, each table in one read per chunk of projects. */
-async function readProjects(db: Db, projectIds: string[]) {
-  const inProjects = <R>(read: (part: string[]) => Promise<R[]>) => inChunks(projectIds, 0, read);
-  const overrideRows = await inProjects((part) =>
-    db.select().from(diffOverrides).where(inArray(diffOverrides.projectId, part)),
-  );
-  const boxRows = await inProjects((part) =>
-    db
-      .select()
-      .from(ignoreBoxes)
-      .where(and(inArray(ignoreBoxes.projectId, part), isNull(ignoreBoxes.clearedAt))),
-  );
-  const flakeRows = await inProjects((part) =>
-    db.select().from(flakes).where(inArray(flakes.projectId, part)),
-  );
-  const buildRows = await inProjects((part) =>
-    db
-      .select({
-        id: builds.id,
-        projectId: builds.projectId,
-        branch: builds.branch,
-        commitSha: builds.commitSha,
-        status: builds.status,
-        createdAt: builds.createdAt,
-        finishedAt: builds.finishedAt,
-        decidedAt: builds.decidedAt,
-      })
-      .from(builds)
-      .where(inArray(builds.projectId, part))
-      .orderBy(asc(builds.createdAt), asc(builds.id)),
-  );
-  return { overrideRows, boxRows, flakeRows, buildRows };
-}
-
-const SHOT_KEY = {
-  name: snapshots.name,
-  platform: snapshots.platform,
-  browser: snapshots.browser,
-  viewport: snapshots.viewport,
-  theme: snapshots.theme,
-};
-
-/** The builds' shots: their rows and their unchanged entries, each in one read per chunk of builds. */
-async function readShots(db: Db, buildIds: string[]) {
-  const shotRows = await inChunks(buildIds, 0, (part) =>
-    db
-      .select({
-        id: snapshots.id,
-        buildId: snapshots.buildId,
-        ...SHOT_KEY,
-        diffStatus: snapshots.diffStatus,
-        baselineSnapshotId: snapshots.baselineSnapshotId,
-        reviewState: snapshots.reviewState,
-        reviewedBy: snapshots.reviewedBy,
-        reviewedAt: snapshots.reviewedAt,
-      })
-      .from(snapshots)
-      .where(inArray(snapshots.buildId, part)),
-  );
-  const unchangedRows = await inChunks(buildIds, 0, (part) =>
-    db
-      .select({
-        buildId: unchangedShots.buildId,
-        name: unchangedShots.name,
-        platform: unchangedShots.platform,
-        browser: unchangedShots.browser,
-        viewport: unchangedShots.viewport,
-        theme: unchangedShots.theme,
-        baselineSnapshotId: unchangedShots.baselineSnapshotId,
-        reviewState: unchangedShots.reviewState,
-        reviewedBy: unchangedShots.reviewedBy,
-        reviewedAt: unchangedShots.reviewedAt,
-      })
-      .from(unchangedShots)
-      .where(inArray(unchangedShots.buildId, part)),
-  );
-  return { shotRows, unchangedRows };
-}
-
-/** Each user the export names, read once, by id; one who no longer exists keeps only the id. */
-async function readPeople(db: Db, ids: (string | null)[]) {
-  const known = ids.filter((id): id is string => id !== null);
-  const rows = await inChunks(known, 0, (part) =>
-    db
-      .select({ id: users.id, login: users.login, name: users.name })
-      .from(users)
-      .where(inArray(users.id, part)),
-  );
-  const people = new Map(rows.map((u) => [u.id, u]));
-  const person = (id: string | null): ExportPerson | null => {
-    if (id === null) return null;
-    const u = people.get(id);
-    return { id, login: u?.login ?? null, name: u?.name ?? null };
-  };
-  return { person, login: (id: string) => people.get(id)?.login ?? id };
-}
-
-type People = Awaited<ReturnType<typeof readPeople>>;
-type Read = Awaited<ReturnType<typeof readProjects>>;
-
 /** The project's review-UI config, as `pixelslash.config.json` routes: overrides and live boxes. */
-function configOf(read: Read, { login }: People) {
+function configOf(read: Settings, { login }: People) {
   const overridesOf = groupBy(read.overrideRows, (o) => o.projectId);
   const boxesOf = groupBy(read.boxRows, (b) => b.projectId);
   return (projectId: string): ConfigExport => {
@@ -185,7 +99,7 @@ function configOf(read: Read, { login }: People) {
 }
 
 function flakeOf({ person }: People) {
-  return (f: Read["flakeRows"][number]): ExportFlake => ({
+  return (f: Settings["flakeRows"][number]): ExportFlake => ({
     id: f.id,
     name: f.name,
     platform: f.platform,
@@ -202,6 +116,8 @@ function flakeOf({ person }: People) {
     evidence: f.evidence.map(evidenceOf),
   });
 }
+
+type BuildRow = NonNullable<ReturnType<Awaited<ReturnType<typeof readBuilds>>["get"]>>;
 
 /** A build with its shots: the rows, and each unchanged entry named as `build_shots` names it. */
 function buildOf(shots: Awaited<ReturnType<typeof readShots>>, { person }: People) {
@@ -222,7 +138,7 @@ function buildOf(shots: Awaited<ReturnType<typeof readShots>>, { person }: Peopl
     ],
     (s) => s.buildId,
   );
-  return ({ projectId: _project, ...b }: Read["buildRows"][number]): ExportBuild => ({
+  return (b: BuildRow): ExportBuild => ({
     ...b,
     createdAt: b.createdAt.toISOString(),
     finishedAt: iso(b.finishedAt),
@@ -231,23 +147,15 @@ function buildOf(shots: Awaited<ReturnType<typeof readShots>>, { person }: Peopl
   });
 }
 
-/**
- * The org as an owner exports it. A member who is not an owner is refused (`ForbiddenError`); a
- * non-member, or a deleted org, reads as not found.
- */
-export async function exportOrg(
-  db: Db,
-  userId: string,
-  orgId: string,
-  now: Date = new Date(),
-): Promise<OrgExport> {
-  await requireOwner(db, userId, orgId);
-  const [org] = await db
-    .select({ id: orgs.id, name: orgs.name })
-    .from(orgs)
-    .where(eq(orgs.id, orgId));
-  if (!org) throw new NotFoundError("org");
-  const projectRows = await db
+/** `object` as JSON left open at the end, inside a last property `list` that is an array. */
+const openList = (object: object, list: string) =>
+  `${JSON.stringify(object).slice(0, -1)},"${list}":[`;
+
+type ProjectHead = Omit<OrgExport["projects"][number], "builds">;
+
+/** The org's projects and their settings: all of the export but its builds. */
+async function readHeads(db: Db, orgId: string, people: People): Promise<ProjectHead[]> {
+  const rows = await db
     .select({
       id: projects.id,
       name: projects.name,
@@ -258,37 +166,107 @@ export async function exportOrg(
     .from(projects)
     .where(eq(projects.orgId, orgId))
     .orderBy(asc(projects.name), asc(projects.id));
-  const read = await readProjects(
+  const settings = await readSettings(
     db,
-    projectRows.map((p) => p.id),
+    rows.map((p) => p.id),
   );
-  const shots = await readShots(
-    db,
-    read.buildRows.map((b) => b.id),
-  );
-  const people = await readPeople(db, [
-    ...read.overrideRows.map((r) => r.updatedBy),
-    ...read.boxRows.map((r) => r.createdBy),
-    ...read.flakeRows.flatMap((r) => [r.createdBy, r.resolvedBy]),
-    ...shots.shotRows.map((r) => r.reviewedBy),
-    ...shots.unchangedRows.map((r) => r.reviewedBy),
+  await people.load([
+    ...settings.overrideRows.map((r) => r.updatedBy),
+    ...settings.boxRows.map((r) => r.createdBy),
+    ...settings.flakeRows.flatMap((r) => [r.createdBy, r.resolvedBy]),
   ]);
-  const config = configOf(read, people);
-  const buildsOf = groupBy(read.buildRows, (b) => b.projectId);
-  const flakesOf = groupBy(read.flakeRows, (f) => f.projectId);
-  return {
-    version: ORG_EXPORT_VERSION,
-    exportedAt: now.toISOString(),
-    org,
-    projects: projectRows.map((p) => ({
-      id: p.id,
-      name: p.name,
-      githubRepo: p.githubRepo,
-      defaultBranch: p.defaultBranch,
-      createdAt: p.createdAt.toISOString(),
-      config: config(p.id),
-      flakes: (flakesOf.get(p.id) ?? []).toSorted(byKey).map(flakeOf(people)),
-      builds: (buildsOf.get(p.id) ?? []).map(buildOf(shots, people)),
-    })),
+  const config = configOf(settings, people);
+  const flakesOf = groupBy(settings.flakeRows, (f) => f.projectId);
+  return rows.map((p) => ({
+    id: p.id,
+    name: p.name,
+    githubRepo: p.githubRepo,
+    defaultBranch: p.defaultBranch,
+    createdAt: p.createdAt.toISOString(),
+    config: config(p.id),
+    flakes: (flakesOf.get(p.id) ?? []).toSorted(byKey).map(flakeOf(people)),
+  }));
+}
+
+/** A build to write, and the text that goes before it: the end of the last project and its own start. */
+type Step = PlannedBuild & { opens: string };
+
+/** The builds in the file's order, each with the project text before it, and what ends the file. */
+function layOut(start: string, heads: ProjectHead[], planned: PlannedBuild[]) {
+  const buildsOf = groupBy(planned, (b) => b.projectId);
+  const steps: Step[] = [];
+  let text = start;
+  heads.forEach((head, i) => {
+    text += `${i > 0 ? "," : ""}${openList(head, "builds")}`;
+    for (const build of buildsOf.get(head.id) ?? []) {
+      steps.push({ ...build, opens: text });
+      text = "";
+    }
+    text += "]}";
+  });
+  return { steps, end: `${text}]}` };
+}
+
+/** Reads one group of builds and returns its text. A build deleted since the plan is left out. */
+function groupWriter(db: Db, people: People) {
+  let separator = "";
+  return async (group: Step[]): Promise<string> => {
+    const ids = group.map((b) => b.id);
+    const rows = await readBuilds(db, ids);
+    const shots = await readShots(db, ids);
+    await people.load([...shots.shotRows, ...shots.unchangedRows].map((r) => r.reviewedBy));
+    const toBuild = buildOf(shots, people);
+    let text = "";
+    for (const { id, opens } of group) {
+      if (opens) separator = "";
+      text += opens;
+      const row = rows.get(id);
+      if (!row) continue;
+      text += separator + JSON.stringify(toBuild(row));
+      separator = ",";
+    }
+    return text;
   };
+}
+
+async function* writeParts(db: Db, people: People, { steps, end }: ReturnType<typeof layOut>) {
+  const write = groupWriter(db, people);
+  for (const group of groupBuilds(steps)) yield write(group);
+  yield end;
+}
+
+/** An export that may start: its org, and the JSON text of an `OrgExport`, read as it is taken. */
+export type OrgExportText = {
+  org: OrgExport["org"];
+  parts: AsyncGenerator<string, void, undefined>;
+};
+
+/**
+ * The org as an owner exports it. A member who is not an owner is refused (`ForbiddenError`); a
+ * non-member, or a deleted org, reads as not found. Both are settled before this resolves; only the
+ * builds and their shots are read later, as `parts` is.
+ */
+export async function exportOrg(
+  db: Db,
+  userId: string,
+  orgId: string,
+  now: Date = new Date(),
+): Promise<OrgExportText> {
+  await requireOwner(db, userId, orgId);
+  const [org] = await db
+    .select({ id: orgs.id, name: orgs.name })
+    .from(orgs)
+    .where(eq(orgs.id, orgId));
+  if (!org) throw new NotFoundError("org");
+  const people = peopleReader(db);
+  const heads = await readHeads(db, orgId, people);
+  const planned = await planBuilds(
+    db,
+    heads.map((p) => p.id),
+  );
+  const start = openList(
+    { version: ORG_EXPORT_VERSION, exportedAt: now.toISOString(), org },
+    "projects",
+  );
+  return { org, parts: writeParts(db, people, layOut(start, heads, planned)) };
 }

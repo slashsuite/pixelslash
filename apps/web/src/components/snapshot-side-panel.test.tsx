@@ -47,6 +47,29 @@ async function capturedIn(shotSpec: Shot, platform: string) {
   return keyValues();
 }
 
+describe("Carried change", () => {
+  test("names the commit that measured the change beside its link", async () => {
+    await render(
+      <SidePanel
+        projectId="p1"
+        buildId="b2"
+        snapshot={snapshotView({
+          diffStatus: "unchanged",
+          carriedFrom: "s0",
+          carriedFromBuild: "b1",
+          carriedFromCommit: "50d549b1234567890",
+        })}
+        options={{}}
+        reviewable
+        status="changes"
+      />,
+    );
+    const link = screen.getByRole("link", { name: "See the change" });
+    expect(link.getAttribute("href")).toBe("/projects/p1/builds/b1/snapshots/s0");
+    expect(link.parentElement?.textContent).toBe("See the change on 50d549b");
+  });
+});
+
 describe("Captured in", () => {
   test("a native shot names its platform, its device and the scale, and no browser", async () => {
     const facts = await capturedIn(android, "android");

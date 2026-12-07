@@ -192,7 +192,8 @@ function snapshot(ctx: ReadCtx, projectId: string, buildId: string, s: SnapshotV
     reviewed_by: s.reviewedBy,
     reviewed_at: iso(s.reviewedAt),
     awaits_decision: awaitsDecision(s),
-    // Why an unchanged shot waits (PS-297): "stale", a native shot whose web twin changed; else null.
+    // Why an unchanged shot waits: "carried", an earlier build's open change; "stale", a native shot
+    // whose web twin changed (PS-297); else null.
     awaits_reason: awaitsReason(s),
     flake_id: s.flakeId,
     flaky_policy: s.flakyPolicy,
@@ -200,6 +201,7 @@ function snapshot(ctx: ReadCtx, projectId: string, buildId: string, s: SnapshotV
     carried_from: s.carriedFrom && {
       snapshot_id: s.carriedFrom,
       build_id: s.carriedFromBuild,
+      commit_sha: s.carriedFromCommit,
     },
     approved_earlier: s.approvedEarlier && {
       snapshot_id: s.approvedEarlier.snapshotId,
