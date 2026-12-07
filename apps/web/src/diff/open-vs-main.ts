@@ -32,6 +32,7 @@ async function decidedOf(db: Db, build: Build, open: Open[]): Promise<Set<string
 }
 
 const rootShots = alias(snapshots, "root_shot");
+const rootBuilds = alias(builds, "root_build");
 
 /**
  * The root each baseline shot's group is decided on: what it carries, or itself (`carry` in the
@@ -41,21 +42,23 @@ const rootShots = alias(snapshots, "root_shot");
 async function rootsOf(db: Db, build: Build, ids: string[]): Promise<Map<string, string | null>> {
   const found = await inChunks(ids, 0, (part) =>
     db
-      .select({ id: snapshots.id, carriedFrom: snapshots.carriedFrom, branch: builds.branch })
+      .select({
+        id: snapshots.id,
+        carriedFrom: snapshots.carriedFrom,
+        // The baseline shot's own branch once retention has deleted the root.
+        branch: sql<string>`coalesce(${rootBuilds.branch}, ${builds.branch})`,
+      })
       .from(snapshots)
+      .innerJoin(builds, eq(builds.id, snapshots.buildId))
       .leftJoin(
         rootShots,
         eq(rootShots.id, sql`coalesce(${snapshots.carriedFrom}, ${snapshots.id})`),
       )
-      .leftJoin(builds, eq(builds.id, rootShots.buildId))
+      .leftJoin(rootBuilds, eq(rootBuilds.id, rootShots.buildId))
       .where(inArray(snapshots.id, part)),
   );
-  // No branch: retention deleted the root, and its carriers still share its id.
   return new Map(
-    found.map((row) => [
-      row.id,
-      row.branch === null || row.branch === build.branch ? (row.carriedFrom ?? row.id) : null,
-    ]),
+    found.map((row) => [row.id, row.branch === build.branch ? (row.carriedFrom ?? row.id) : null]),
   );
 }
 

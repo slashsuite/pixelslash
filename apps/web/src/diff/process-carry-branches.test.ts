@@ -1,7 +1,9 @@
+import { eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 import { getBuild } from "#/db/builds";
 import type { SentFlake } from "#/db/flakes";
 import { reviewSnapshot } from "#/db/review";
+import { snapshots } from "#/db/schema";
 import { type Ctx, type Shot, context, onlyShot, sha, upload } from "./test-builds";
 import { RED, shot } from "./test-shots";
 
@@ -145,4 +147,19 @@ test("the default branch is compared with its previous shot while a flaky shot i
     diffStatus: "unchanged",
     baselineSnapshotId: held.id,
   });
+});
+
+test("a main shot whose own root is deleted is not the root of two branches", async () => {
+  const ctx = await context();
+  const older = await upload(ctx, onMain(1, ignored.main[0]));
+  await upload(ctx, onMain(2, ignored.main[1]));
+  // A flaky shot settled on main keeps the id of the one it repeated after retention deletes that.
+  await ctx.db
+    .update(snapshots)
+    .set({ carriedFrom: "gone" })
+    .where(eq(snapshots.buildId, older.id));
+  const how = { name: "", ancestors: [], ...ignored };
+  const x = await onlyShot(ctx, await branch(ctx, how, 10, how.x));
+  const y = await onlyShot(ctx, await branch(ctx, how, 20, how.y));
+  expect([x.carriedFrom, y.carriedFrom]).toEqual([x.id, y.id]);
 });
