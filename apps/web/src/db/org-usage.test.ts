@@ -3,8 +3,9 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, test } from "vitest";
-import { testDb } from "#/test/store";
+import { memoryD1, testDb } from "#/test/store";
 import type { Db } from "./db";
 import { orgPlanRows } from "./org-plans";
 import { createOrg, createProject } from "./orgs";
@@ -228,6 +229,39 @@ describe("an org's usage in a UTC month", () => {
 
     expect(await statementsOf(() => orgPlanRows(db, DECEMBER))).toBe(one);
     expect(one).toBe(3);
+  });
+});
+
+describe("the month usage read", () => {
+  test("finds the month's builds through an index: every org's by date, one org's by its projects", async () => {
+    const { d1 } = memoryD1();
+    const sent: string[] = [];
+    const db = drizzle(d1, {
+      logger: {
+        logQuery: (query) => {
+          sent.push(query);
+        },
+      },
+    });
+    /** How SQLite looks up `builds` by date in each statement `usageByOrg` sends. */
+    const lookups = async (orgId?: string) => {
+      sent.length = 0;
+      await usageByOrg(db, DECEMBER, orgId);
+      return Promise.all(
+        sent.map(async (query) => {
+          const { results } = await d1
+            .prepare(`EXPLAIN QUERY PLAN ${query}`)
+            .all<{ detail: string }>();
+          return results.map((r) => r.detail).filter((d) => /^\w+ builds .*created_at/.test(d));
+        }),
+      );
+    };
+
+    const byDate = "SEARCH builds USING INDEX builds_created_idx (created_at>? AND created_at<?)";
+    expect(await lookups()).toEqual([[byDate], [byDate]]);
+    const byProject =
+      "SEARCH builds USING INDEX builds_project_idx (project_id=? AND created_at>? AND created_at<?)";
+    expect(await lookups("o1")).toEqual([[byProject], [byProject]]);
   });
 });
 

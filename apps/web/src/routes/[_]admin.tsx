@@ -8,7 +8,7 @@ import { getOperatorPlans } from "#/server/plan-fns";
 import { titled } from "#/lib/page-title";
 
 /**
- * The operator's health page (PS-330): a 404 for anyone not on `PIXELSLASH_ADMIN_LOGINS`. A report of
+ * The operator's health page: a 404 for anyone not on `PIXELSLASH_ADMIN_LOGINS`. A report of
  * several sections, not an index of records, so it is a `PageHeader` over a `Stack` rather than
  * `ListLayout`. The health sections are read-only; the plans section below them sets an org's plan.
  */

@@ -314,7 +314,7 @@ export function ShotCard({
   const line = measured(shot, baseline);
   const chips = shownChips(shot, label).filter((chip) => !shared.includes(chip));
   // The cue follows the picture: no picture, no cut to name.
-  const tall = src !== undefined && tallTopOf(shot) !== null;
+  const tall = Boolean(src) && tallTopOf(shot) !== null;
   return (
     // The card is the grid cell's only child, so the grid stretches it to its row's height; the
     // cell's own min-w-0 keeps a long name from widening the column.

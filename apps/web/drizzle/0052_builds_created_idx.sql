@@ -1,0 +1,1 @@
+CREATE INDEX `builds_created_idx` ON `builds` (`created_at`);

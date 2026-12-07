@@ -258,7 +258,11 @@ export const builds = sqliteTable(
     changedShots: integer("changed_shots"),
     createdAt: createdAt(),
   },
-  (t) => [index("builds_project_idx").on(t.projectId, t.createdAt)],
+  (t) => [
+    index("builds_project_idx").on(t.projectId, t.createdAt),
+    // The month usage read over every org (`usageByOrg`).
+    index("builds_created_idx").on(t.createdAt),
+  ],
 );
 
 export type * from "./diff-json";

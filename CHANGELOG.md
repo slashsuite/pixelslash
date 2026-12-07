@@ -186,7 +186,8 @@ first, and versions follow [Semantic Versioning](https://semver.org/). The versi
 
 A release pull request is made with `bun run release:prepare` (`nx release --skip-publish`, set in
 `nx.json`): it reads the Conventional Commits that touch `packages/cli` since the last `v*` tag, picks the
-bump from them (`feat` a minor, `fix` and `perf` a patch, while the major is 0), writes the new
-`packages/cli/package.json` version and `bun.lock`, and adds the entry at the top of this file. It commits,
-tags and publishes nothing. Add `--dry-run` to see the entry first. The entries up to 0.10.0 were written
+bump from them (while the major is 0, a breaking change is a minor, and `feat`, `fix` and `perf` are a
+patch, unless the version is passed by hand), writes the new `packages/cli/package.json` version and
+`bun.lock`, and adds the entry at the top of this file. It commits, tags and publishes nothing. Add
+`--dry-run` to see the entry first. The entries up to 0.10.0 were written
 by hand in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format and stay as they are.

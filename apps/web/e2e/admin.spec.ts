@@ -121,4 +121,22 @@ test("only a listed operator gets the health page, and it reads every group", as
     await page.reload();
     await expect(row.getByRole("cell").nth(1)).toHaveText("No plan");
   });
+
+  await test.step("a save whose body names no plan is a 400, not a server error", async () => {
+    const row = page.getByTestId("admin-plan-row").filter({ hasText: "Window Figures Co" });
+    await page.route(
+      (url) => url.pathname.includes("_serverFn"),
+      (route) =>
+        route.continue({
+          postData: (route.request().postData() ?? "").replace('"plan"', '"nalp"'),
+        }),
+    );
+    await row.getByRole("combobox").selectOption("fixture-small");
+    const refused = page.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url().includes("_serverFn"),
+    );
+    await row.getByRole("button", { name: "Save" }).click();
+    expect((await refused).status()).toBe(400);
+    await expect(row.getByRole("alert")).toContainText("plan is a name or null");
+  });
 });

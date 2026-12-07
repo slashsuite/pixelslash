@@ -163,12 +163,12 @@ mix, which is also measured against main. In (b) and (c) the 50 unchanged shots 
 the server already holds. A second test sends the same 100 shots by hash again, as (d). The test prints the numbers and
 fails when a build writes more than the last measured count.
 
-| Build | Before | Each write sets only what moves | And no `build_id` index | And an unchanged shot writes no row | Saved |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| (a) first main build | 1,008 | 808 | 708 | 708 | 30% |
-| (b) second main build | 1,078 | 878 | 768 | 568 | 47% |
-| (c) branch build | 1,068 | 868 | 758 | 558 | 48% |
-| (d) the same 100 shots again | | | | 308 | |
+| Build | Before | Each write sets only what moves | And no `build_id` index | And an unchanged shot writes no row | With the `created_at` index | Saved |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| (a) first main build | 1,008 | 808 | 708 | 708 | 709 | 30% |
+| (b) second main build | 1,078 | 878 | 768 | 568 | 569 | 47% |
+| (c) branch build | 1,068 | 868 | 758 | 558 | 559 | 48% |
+| (d) the same 100 shots again | | | | 308 | 309 | |
 
 - **Each write sets only what moves.** A diff run's write to a shot sets only the fields whose value differs from the row
   (`SnapshotWrites`), so a column left as it was, and the index on it, is not written, and a shot whose result is what it
@@ -183,7 +183,9 @@ fails when a build writes more than the last measured count.
   reads each entry against the picks again: the same pick writes nothing, a pick moved to the same pixels moves the entry
   in one statement, and anything else turns the entry into a row and measures it. A write to one shot by id (a review, a
   re-diff) turns its entry into a row first; accepting a main build and deciding a whole build each set the entries in one
-  statement. (d) writes 300 rows for its 100 shots and 8 for the build itself, and stores no image.
+  statement. (d) writes 300 rows for its 100 shots and 9 for the build itself, and stores no image.
+- **The `created_at` index on builds** costs one row per build, whatever its number of shots. The month usage read of
+  every org finds its builds through it instead of scanning the table (migration 0052).
 - **A re-run of a build** writes no shot that was already accepted or whose result stands.
 - **Images are stored once per org.** A PNG is keyed by its sha256 under the org (`images/<sha256>.png`), and is written
   only when the org does not hold it yet, from any of its projects. The fixture has two distinct images, so (a) and (b)
