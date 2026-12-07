@@ -93,6 +93,22 @@ describe("a crashed run fails loudly (PS-223)", () => {
     expect(index).not.toContain('href="b/');
   });
 
+  test("--json still prints the counts, the report and the shot not compared, at exit 7", async () => {
+    const main = await snapshotDir({ a: 100, b: 100, c: 100 });
+    const branch = await snapshotDir({ a: 220, b: 220, c: 100 });
+    const out = await tmp();
+    boom.on = (n) => n === 2; // the second shot, `b`
+    const cap = capture();
+    const code = await run(["compare", main, branch, "--out", out, "--json"], cap.io, {});
+    expect(code).toBe(7);
+    expect(JSON.parse(cap.stdout)).toMatchObject({
+      counts: { changed: 1, unchanged: 1, new: 0, removed: 0, notCompared: 1 },
+      report: join(out, "index.html"),
+      notCompared: [{ name: "b" }],
+    });
+    expect(cap.stderr).toMatch(/^pixelslash: FAILED compare: compare: 1 shot not compared: b /m);
+  });
+
   test("a PNG with a valid header the decoder cannot read is `not compared` with the real diff", async () => {
     const main = await snapshotDir({ a: 100 });
     const branch = await snapshotDir({ a: 100 });

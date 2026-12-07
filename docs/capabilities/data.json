@@ -688,7 +688,7 @@
       "ps": {
         "v": "y",
         "note": "all the code is in the public repo under the Elastic License 2.0, which lets anyone read it, run it, self-host it and change it; offering it to others as a hosted service is not allowed, and the name is not licensed",
-        "commit": "cad8b76"
+        "commit": "207b13b"
       },
       "t": {
         "argos": "y",

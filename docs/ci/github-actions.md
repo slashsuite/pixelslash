@@ -2,7 +2,7 @@
 
 Capture the base branch and the pull request in the pinned image, compare them, keep the report as an artifact, and fail the job when anything differs.
 
-**Tested on** GitHub Actions, on an `ubuntu-24.04` runner, on 2026-11-04, on a private repository, with an older image and gate script. The logs below are not from GitHub: on 2026-12-03 the same steps, as plain shell ([Any other CI](any-ci.md)'s `ci/visual-check.sh`), ran with the 0.11.0 image in a Linux container on a local network, once on an unchanged page and once on a changed one (see "What it prints").
+**Tested on** GitHub Actions, on an `ubuntu-24.04` runner, on 2026-11-04, on a private repository, with an older image and gate script. The logs below are not from GitHub: on 2026-12-03 the same steps, as plain shell ([Any other CI](any-ci.md)'s `ci/visual-check.sh`), ran with the 0.11.0 image in a Linux container on a local network, once on an unchanged page and once on a changed one (see "What it prints"). The gate's `not compared` count is newer: the gate script ran with it on 2026-12-07 on a desktop machine, with the CLI in place of the image, for exits 0, 1, 2 and 7.
 
 ## The gate, first
 
@@ -47,8 +47,9 @@ export default {
 # Needs jq.
 json=$("$@" --json)
 code=$?
+# No JSON means compare stopped before its report: its own error is on stderr.
+[ -z "$json" ] || printf '%s\n' "$json" | jq -r '"visual gate: \(.counts.changed) changed, \(.counts.unchanged) unchanged, \(.counts.new) new, \(.counts.removed) removed, \(.counts.notCompared) not compared", "report: \(.report)"'
 [ "$code" -eq 0 ] || exit "$code"
-printf '%s\n' "$json" | jq -r '"visual gate: \(.counts.changed) changed, \(.counts.unchanged) unchanged, \(.counts.new) new, \(.counts.removed) removed", "report: \(.report)"'
 printf '%s\n' "$json" | jq -e '.counts.changed + .counts.new + .counts.removed == 0' >/dev/null && exit 0
 echo "visual gate: differences found, read the report" >&2
 exit 1
@@ -135,7 +136,7 @@ The compare step, with nothing different, passes: the gate prints the counts and
 
 ```text
 timing: 1 shot, diff 0.0s, total 0.0s
-visual gate: 0 changed, 1 unchanged, 0 new, 0 removed
+visual gate: 0 changed, 1 unchanged, 0 new, 0 removed, 0 not compared
 report: /work/pixelslash-report/index.html
 ```
 
@@ -143,12 +144,12 @@ On a pull request that turned a button green, the same step fails, and the gate 
 
 ```text
 timing: 1 shot, diff 0.2s, total 0.2s
-visual gate: 1 changed, 0 unchanged, 0 new, 0 removed
+visual gate: 1 changed, 0 unchanged, 0 new, 0 removed, 0 not compared
 report: /work/pixelslash-report/index.html
 visual gate: differences found, read the report
 ```
 
-The job exits 1. These logs are what a passing run and a failing run print, from the 2026-12-03 run with the 0.11.0 image in a Linux container, not from a GitHub Actions run: the same capture and compare steps, as plain shell, on a static page whose button was blue on both sides and then green on the branch. The report path is the one inside the container; the report is in the artifact.
+The job exits 1. These logs are what a passing run and a failing run print, with `0 not compared` added to the gate's line, from the 2026-12-03 run with the 0.11.0 image in a Linux container, not from a GitHub Actions run: the same capture and compare steps, as plain shell, on a static page whose button was blue on both sides and then green on the branch. The report path is the one inside the container; the report is in the artifact.
 
 ## Read the report
 

@@ -2,7 +2,7 @@
 
 Everything the other pages do is plain shell: two scripts, git, docker and a place to keep a folder. If your CI can run those, this is the setup.
 
-**Tested as** one `run:` step of a GitHub Actions job, on an `ubuntu-24.04` runner, on 2026-11-05. Not on any other CI. The gate script then read `compare`'s summary line. On 2026-12-03 both scripts as this page gives them ran with the 0.11.0 image in a Linux container on a local network, not on a CI service: an unchanged page exited 0, a changed button exited 1, and a missing directory exited 2.
+**Tested as** one `run:` step of a GitHub Actions job, on an `ubuntu-24.04` runner, on 2026-11-05. Not on any other CI. The gate script then read `compare`'s summary line. On 2026-12-03 both scripts ran with the 0.11.0 image in a Linux container on a local network, not on a CI service: an unchanged page exited 0, a changed button exited 1, and a missing directory exited 2. The gate's `not compared` count is newer: the gate script ran with it on 2026-12-07 on a desktop machine, with the CLI in place of the image, for exits 0, 1, 2 and 7.
 
 ## The gate, first
 
@@ -54,8 +54,9 @@ export default {
 # Needs jq.
 json=$("$@" --json)
 code=$?
+# No JSON means compare stopped before its report: its own error is on stderr.
+[ -z "$json" ] || printf '%s\n' "$json" | jq -r '"visual gate: \(.counts.changed) changed, \(.counts.unchanged) unchanged, \(.counts.new) new, \(.counts.removed) removed, \(.counts.notCompared) not compared", "report: \(.report)"'
 [ "$code" -eq 0 ] || exit "$code"
-printf '%s\n' "$json" | jq -r '"visual gate: \(.counts.changed) changed, \(.counts.unchanged) unchanged, \(.counts.new) new, \(.counts.removed) removed", "report: \(.report)"'
 printf '%s\n' "$json" | jq -e '.counts.changed + .counts.new + .counts.removed == 0' >/dev/null && exit 0
 echo "visual gate: differences found, read the report" >&2
 exit 1
@@ -111,16 +112,16 @@ BASE_REF=origin/main sh ci/visual-check.sh
 
 ## What a failing run prints
 
-A pull request that turned a button green ends like this. The gate's lines are from a run of `ci/visual-check.sh`, as this page gives it, with the 0.11.0 image on 2026-12-03, with the report path as it is inside the image:
+A pull request that turned a button green ends like this. The gate's lines are from a run of `ci/visual-check.sh` with the 0.11.0 image on 2026-12-03, with `0 not compared` added and the report path as it is inside the image:
 
 ```text
 timing: 1 shot, diff 0.2s, total 0.2s
-visual gate: 1 changed, 0 unchanged, 0 new, 0 removed
+visual gate: 1 changed, 0 unchanged, 0 new, 0 removed, 0 not compared
 report: /work/pixelslash-report/index.html
 visual gate: differences found, read the report
 ```
 
-The job exits 1. With nothing different, the gate prints `visual gate: 0 changed, 1 unchanged, 0 new, 0 removed` and the report's path, and the job exits 0. If `compare` itself fails, its own code comes through: 2 for a bad directory, 7 when a shot could not be diffed.
+The job exits 1. With nothing different, the gate prints `visual gate: 0 changed, 1 unchanged, 0 new, 0 removed, 0 not compared` and the report's path, and the job exits 0. If `compare` itself fails, its own code comes through: 2 for a bad directory, with `compare`'s own error and no counts, and 7 when a shot could not be diffed, with the counts and the report's path.
 
 ## Without docker
 
