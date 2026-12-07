@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { readExport } from "#/test/org-export";
 import { testDb } from "#/test/store";
 import { ForbiddenError, NotFoundError, type Db } from "./db";
 import { exportOrg } from "./org-export";
@@ -8,15 +9,15 @@ import { diffOverrides, ignoreBoxes } from "./schema-overrides";
 import { unchangedShots } from "./schema-unchanged-shots";
 import { signInGithubUser } from "./users";
 
-const profile = (githubId: number, login: string, name: string | null = null) => ({
-  githubId,
-  login,
-  name,
-  avatarUrl: null,
-});
+const profile = (githubId: number, login: string, name: string | null = null) => {
+  return { githubId, login, name, avatarUrl: null };
+};
 
 const VARIANT = { platform: "web", browser: "chromium", viewport: "1280x720", theme: "light" };
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 1, 12, minute));
+
+/** An evidence field the export does not name, as one added later would be: it stays out. */
+const UNNAMED = { maskKey: "orgs/x/mask.png" };
 
 async function build(db: Db, projectId: string, minute: number, branch = "main") {
   const id = crypto.randomUUID();
@@ -135,6 +136,7 @@ async function acme() {
         engineVersion: "1",
         policy: "review",
         at: 7,
+        ...UNNAMED,
       },
     ],
     note: "spinner",
@@ -151,7 +153,7 @@ async function acme() {
 describe("exportOrg", () => {
   test("writes the org's projects, config, flakes, builds and every shot's decision", async () => {
     const fx = await acme();
-    const out = await exportOrg(fx.db, fx.ada.id, fx.org.id, at(59));
+    const out = await readExport(fx.db, fx.ada.id, fx.org.id, at(59));
     const ada = { id: fx.ada.id, login: "ada", name: "Ada L" };
     const bob = { id: fx.bob.id, login: "bob", name: null };
     expect(out).toEqual({
@@ -255,7 +257,7 @@ describe("exportOrg", () => {
 
   test("the config holds the override and the live ignore box, not the cleared one", async () => {
     const fx = await acme();
-    const [project] = (await exportOrg(fx.db, fx.ada.id, fx.org.id)).projects;
+    const [project] = (await readExport(fx.db, fx.ada.id, fx.org.id)).projects;
     const config = JSON.stringify(project?.config);
     expect(config).toContain('"threshold":0.2');
     expect(config).toContain('"width":30');
@@ -264,9 +266,9 @@ describe("exportOrg", () => {
 
   test("holds no blob key and no email", async () => {
     const fx = await acme();
-    const text = JSON.stringify(await exportOrg(fx.db, fx.ada.id, fx.org.id));
+    const text = JSON.stringify(await readExport(fx.db, fx.ada.id, fx.org.id));
     expect(text).not.toContain("orgs/");
-    expect(text).not.toMatch(/imageKey|baselineKey|diffKey|"key"|email/);
+    expect(text).not.toMatch(/imageKey|maskKey|baselineKey|diffKey|"key"|email/);
   });
 
   test("a member who is not an owner is refused; a stranger and an unknown org are not found", async () => {
@@ -301,7 +303,7 @@ describe("exportOrg", () => {
     );
     const statements = async (orgId: string) => {
       count = 0;
-      await exportOrg(db, ada.id, orgId);
+      await readExport(db, ada.id, orgId);
       return count;
     };
     const forSmall = await statements(small.id);

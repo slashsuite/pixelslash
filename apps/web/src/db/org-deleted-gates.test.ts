@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 import { sha256Hex } from "#/lib/crypto";
+import { readExport } from "#/test/org-export";
 import { testDb } from "#/test/store";
 import { actorOrgs } from "./actor";
 import { NotFoundError } from "./db";
@@ -96,7 +97,7 @@ describe("a deleted org with its members rows and tokens put back", () => {
     const fx = await deletedAcme();
     await expect(exportOrg(fx.db, fx.alice.id, fx.acme.id)).rejects.toThrow(notFound("org"));
     await expect(exportOrg(fx.db, fx.bob.id, fx.acme.id)).rejects.toThrow(notFound("org"));
-    const live = await exportOrg(fx.db, fx.alice.id, fx.other.id);
+    const live = await readExport(fx.db, fx.alice.id, fx.other.id);
     expect(live.org).toEqual({ id: fx.other.id, name: "Other" });
     expect(live.projects.map((p) => p.id)).toEqual([fx.otherProject.id]);
   });
