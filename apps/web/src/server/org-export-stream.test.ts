@@ -1,4 +1,5 @@
-import { assert, beforeEach, describe, expect, test, vi } from "vitest";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { assert, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { exportOrg } from "#/db/org-export";
 import { groupBuilds } from "#/db/org-export-read";
 import { createOrg, createProject } from "#/db/orgs";
@@ -128,6 +129,31 @@ describe("an org larger than one read group", () => {
     await expect(res.text()).rejects.toThrow(/Failed query|went away/);
     expect(reportError).toHaveBeenCalledExactlyOnceWith(expect.any(Error), { area: "org-export" });
   });
+});
+
+async function* failsSecond() {
+  yield "{";
+  await Promise.resolve();
+  throw new Error("the database went away");
+}
+
+test("a failure midway is reported in the request's own context, whoever reads the stream", async () => {
+  const context = new AsyncLocalStorage<string>();
+  const seen: (string | undefined)[] = [];
+  vi.mocked(reportError).mockImplementationOnce(() => void seen.push(context.getStore()));
+  // Bun calls `pull` in the context that made the stream; Node calls it in the reader's, as here.
+  class ReaderContextStream extends ReadableStream<Uint8Array> {
+    constructor({ pull, ...source }: UnderlyingDefaultSource<Uint8Array>) {
+      super({ ...source, pull: (controller) => context.run("reader", () => pull?.(controller)) });
+    }
+  }
+  vi.stubGlobal("ReadableStream", ReaderContextStream);
+  onTestFinished(() => void vi.unstubAllGlobals());
+  const res = context.run("request", () =>
+    exportResponse({ org: { id: "o", name: "Big" }, parts: failsSecond() }),
+  );
+  await expect(res.text()).rejects.toThrow("went away");
+  expect(seen).toEqual(["request"]);
 });
 
 test("a download cancelled during a read is not reported as a failure", async () => {
