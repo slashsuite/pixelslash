@@ -102,41 +102,9 @@ function fingerprintOf(v: unknown, at: string): Fingerprint {
 }
 
 /**
- * Whether a shot unchanged against an undecided one is unchanged against the accepted one too, and
- * so carries nothing (`backAtAccepted` in the web app). The undecided shot's own bytes always carry.
- */
-async function backAtAccepted(
-  e: SnapshotEntry,
-  png: Buffer,
-  { open, accepted }: { open: PickedShot; accepted: PickedShot | null },
-  fetchPng: (p: PickedShot) => Promise<Buffer>,
-): Promise<boolean> {
-  if (!accepted || accepted.id === open.id || !sameEnvironment(e, accepted)) return false;
-  if ((await fetchPng(open)).equals(png)) return false;
-  return unchangedFrom(e, png, accepted, fetchPng);
-}
-
-const sameEnvironment = (e: SnapshotEntry, picked: PickedShot) => {
-  const theirs = fingerprintOf(picked.fingerprint, identity(e));
-  return FINGERPRINT_KEYS.every((k) => theirs[k] === e.fingerprint[k]);
-};
-
-async function unchangedFrom(
-  e: SnapshotEntry,
-  png: Buffer,
-  baseline: PickedShot,
-  fetchPng: (p: PickedShot) => Promise<Buffer>,
-): Promise<boolean> {
-  const pick = { baseline, carry: null, accepted: null };
-  const [measured] = await measurePooled(e, png, pick, fetchPng);
-  return measured?.status === "unchanged";
-}
-
-/**
  * The baseline a shot is measured against, as finalise settles it (`diffOne` in the web app): a
- * carried change is kept when the shot is unchanged against it under the same environment and not
- * back at the accepted image, and any other shot is measured against the accepted one. The pick
- * itself is the server's.
+ * carried change is kept when the shot is identical to it under the same environment, and any
+ * other shot is measured against the accepted one. The pick itself is the server's.
  */
 async function settle(
   e: SnapshotEntry,
@@ -144,13 +112,14 @@ async function settle(
   pick: BaselinePick,
   fetchPng: (p: PickedShot) => Promise<Buffer>,
 ): Promise<PickedShot | null> {
-  const { baseline, accepted } = pick;
+  const { baseline } = pick;
   if (!baseline || !pick.carry) return baseline;
-  const carries =
-    sameEnvironment(e, baseline) &&
-    (await unchangedFrom(e, png, baseline, fetchPng)) &&
-    !(await backAtAccepted(e, png, { open: baseline, accepted }, fetchPng));
-  return carries ? baseline : accepted;
+  const same = fingerprintOf(baseline.fingerprint, identity(e));
+  if (FINGERPRINT_KEYS.every((k) => same[k] === e.fingerprint[k])) {
+    const [measured] = await measurePooled(e, png, { ...pick, accepted: null }, fetchPng);
+    if (measured?.status === "unchanged") return baseline;
+  }
+  return pick.accepted;
 }
 
 /** `main/`: each shot's settled baseline under the shot's own file name, and its manifest. */

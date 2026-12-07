@@ -68,27 +68,6 @@ describe("Carried change", () => {
     expect(link.getAttribute("href")).toBe("/projects/p1/builds/b1/snapshots/s0");
     expect(link.parentElement?.textContent).toBe("See the change on 50d549b");
   });
-
-  test("a shot that holds the change itself names no other build", async () => {
-    await render(
-      <SidePanel
-        projectId="p1"
-        buildId="b1"
-        snapshot={snapshotView({
-          id: "s1",
-          diffStatus: "unchanged",
-          carriedFrom: "s1",
-          carriedFromBuild: "b1",
-          carriedFromCommit: "50d549b1234567890",
-        })}
-        options={{}}
-        reviewable
-        status="changes"
-      />,
-    );
-    expect(screen.getByTestId("carried").textContent).toMatch(/is still open\.$/);
-    expect(screen.queryByRole("link", { name: "See the change" })).toBeNull();
-  });
 });
 
 describe("Captured in", () => {

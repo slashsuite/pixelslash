@@ -18,12 +18,12 @@ A server you run stores every build, so it has to choose the baseline. It choose
 
 The server tries two things, in this order:
 
-1. **This branch's previous shot.** It takes the newest earlier build of this branch that holds the shot and was not rejected, whether or not anyone has reviewed it yet. A second run of one commit therefore reports nothing new, and the history carries across a rebase or an amend. If that shot was itself unchanged and has nothing open, the image it was measured against is used in its place (step 2's shot, when that image came from the base), so small differences cannot add up over several builds. The default branch always uses its previous shot. If the base has a different shot since that build was measured, because the branch was rebased onto a newer base, step 2 is taken instead, so the branch is compared with what its merge-base holds now, not with an image the base has since replaced.
+1. **This branch's previous shot.** It takes the newest earlier build of this branch that holds the shot and was not rejected, whether or not anyone has reviewed it yet. A second run of one commit therefore reports nothing new, and the history carries across a rebase or an amend. If the base has a different shot since that build was measured, because the branch was rebased onto a newer base, step 2 is taken instead, so the branch is compared with what its merge-base holds now, not with an image the base has since replaced.
 2. **The accepted shot at the merge-base or its ancestors.** The CLI sends the merge-base with your base branch and up to 200 of its ancestors. The server takes the nearest of those commits with an accepted shot, and the newest build if a commit has several. A commit newer than your merge-base is not considered, so work that landed after you branched does not appear in your diff.
 
 An accepted shot is one in a build that passed, or a shot someone accepted by hand. On the default branch, every shot is accepted as it arrives.
 
-A previous shot with an undecided change is not accepted, so it only counts as a baseline for a shot that matches it. That shot stays open and carries the undecided change with it, unless it also matches the accepted shot from step 2 without being the same file as the undecided one: then it carries nothing and waits for no one. If the change comes back, it is shown again. A shot that differs is measured against the accepted shot from step 2, so accepting a shot never approves a change nobody was shown.
+A previous shot with an undecided change is not accepted, so it only counts as a baseline for a shot that matches it. That shot stays open and carries the undecided change with it. A shot that differs is measured against the accepted shot from step 2, so accepting a shot never approves a change nobody was shown.
 
 ## The first build
 
