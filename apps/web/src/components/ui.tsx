@@ -3,7 +3,6 @@ import {
   Button,
   Caption,
   Cluster,
-  Icon,
   type IconName,
   Input,
   Pill,
@@ -13,6 +12,7 @@ import {
 } from "@slashsuite/ui-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { useHydrated } from "#/lib/use-hydrated";
+import { IconText } from "./icon-text";
 import { AppBrand, AppControls } from "./shell";
 
 export { useHydrated };
@@ -40,14 +40,7 @@ export function StatusBadge({ status }: { status: string }) {
   const name = icon[status];
   return (
     <Pill dot={!name} tone={tone[status] ?? "neutral"} data-testid="build-status">
-      {name ? (
-        <span className="inline-flex items-center gap-1">
-          <Icon name={name} size="sm" />
-          {status}
-        </span>
-      ) : (
-        status
-      )}
+      {name ? <IconText name={name}>{status}</IconText> : status}
     </Pill>
   );
 }

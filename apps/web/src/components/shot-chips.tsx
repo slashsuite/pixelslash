@@ -1,6 +1,7 @@
-import { Icon, MetaList, Pill, Stack } from "@slashsuite/ui-react";
+import { MetaList, Pill, Stack } from "@slashsuite/ui-react";
 import type { SnapshotView } from "#/db/review";
 import { wholePageChange } from "#/lib/thumb-crop";
+import { IconText } from "./icon-text";
 
 /**
  * "Most of the page changed", for a shot whose thumbnail is the whole shot because the change spans
@@ -11,10 +12,7 @@ export function WholePageBadge({ shot }: { shot: Parameters<typeof wholePageChan
   if (!wholePageChange(shot)) return null;
   return (
     <Pill tone="info" data-testid="shot-thumb-badge">
-      <span className="inline-flex items-center gap-1">
-        <Icon name="page" size="sm" />
-        Most of the page changed
-      </span>
+      <IconText name="page">Most of the page changed</IconText>
     </Pill>
   );
 }
