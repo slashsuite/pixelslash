@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { Build } from "#/db/builds";
 import { must } from "#/test/must";
-import type { ProcessDeps } from "./process";
+import { type ProcessDeps, processBuild } from "./process";
 import { rediffShots } from "./rerun";
 import { type Ctx, type Shot, context, onlyShot, sha, upload } from "./test-builds";
 import { blocks, decide, everywhere, now, onBranch, onMain, white } from "./test-masked";
@@ -144,6 +144,16 @@ describe("re-running the child's shot", () => {
       carriedFrom: must(before.carriedFrom, "carry"),
       mainDiffStatus: null,
     });
+  });
+
+  test("it still waits when that run errored and the next left main out", async () => {
+    const { ctx } = await acceptedParent();
+    const build = await child(ctx, 20);
+    const diff = () => Promise.reject(new Error("no diff"));
+    expect((await rediff(ctx, build, { diff })).status).toBe("errored");
+    const resumed = await processBuild(deps(ctx, { now: spentBudget() }), await now(ctx, build));
+    expect(resumed.status).toBe("changes");
+    expect((await onlyShot(ctx, build)).mainDiffStatus).toBe(null);
   });
 
   test.each([
