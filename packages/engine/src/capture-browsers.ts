@@ -2,6 +2,7 @@ import type { Browser } from "playwright";
 import { launchBrowser } from "./capture.ts";
 import type { BrowserName, CaptureConfig } from "./config.ts";
 import { CaptureError } from "./errors.ts";
+import { inOrder } from "./in-order.ts";
 import { signIn, type Session } from "./setup.ts";
 import { elapsed } from "./timings.ts";
 
@@ -27,8 +28,10 @@ export async function launchSessionBrowsers(
   args: string[],
 ): Promise<SessionBrowsers> {
   const started = performance.now();
-  for (const { browser } of config.variants)
+  await inOrder(config.variants, async ({ browser }) => {
     if (!launched.has(browser)) launched.set(browser, await launchBrowser(browser, args));
+    return true;
+  });
   const launchMs = elapsed(started);
   const first = config.variants[0] && launched.get(config.variants[0].browser);
   const session = first && (await signIn(first, config));
