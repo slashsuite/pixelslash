@@ -16,7 +16,8 @@ import {
   type BaseNames,
   type Bases,
   MAIN_NAMES,
-  chosenBase,
+  type PickedBase,
+  shownBase,
 } from "#/lib/viewer-bases";
 
 /** One side's measured size, and its caption; all null when nothing measured it. */
@@ -146,8 +147,8 @@ export type ViewState = {
   scale: Scale;
   onScale: (scale: Scale) => void;
   /** The comparison chosen, and for which shot: a choice made on another shot does not carry over. */
-  base: { snapshotId: string; id: BaseId } | null;
-  onBase: (base: { snapshotId: string; id: BaseId }) => void;
+  base: PickedBase | null;
+  onBase: (base: PickedBase) => void;
 };
 
 export function useViewState(): ViewState {
@@ -164,9 +165,7 @@ function pairOf(
   picked: ViewState["base"],
   snapshotId: string,
 ): { base: Base | null; shots: Shots & { names: BaseNames } } {
-  const base = bases
-    ? chosenBase(bases, picked?.snapshotId === snapshotId ? picked.id : null)
-    : null;
+  const base = bases ? shownBase(bases, picked, snapshotId) : null;
   if (!base) return { base, shots: { ...given, names: given.names ?? MAIN_NAMES } };
   const { names, mainUrl, diffUrl, result } = base;
   return { base, shots: { ...given, names, mainUrl, diffUrl, result } };
