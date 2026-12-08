@@ -33,7 +33,7 @@ export function nearestFirst<T extends Placed>(rows: T[], build: PickFor): T[] {
 }
 
 /** Statement parameters besides the commit list in `parentShots`' WHERE (see `inChunks`). */
-const OTHER_PARAMS = 14;
+const OTHER_PARAMS = 15;
 
 /**
  * The measured shots in reach on the branches this one may be stacked on (any but its own and the
@@ -90,7 +90,7 @@ export async function parentShots(
               ),
           isNotNull(buildShots.diffStatus),
           heldShot(buildShots),
-          notSkippedFlaky(buildShots),
+          notSkippedFlaky(buildShots, decidedBy),
         ),
       ),
   );

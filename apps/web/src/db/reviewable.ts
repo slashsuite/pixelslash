@@ -1,6 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { type Db, NotFoundError } from "./db";
-import { type BuildStatus, builds, type ReviewState } from "./schema";
+import { type BuildStatus, builds, type DiffStatus, type ReviewState } from "./schema";
 import { buildShots } from "./schema-unchanged-shots";
 import { shotById } from "./unchanged-shots";
 
@@ -42,16 +42,26 @@ export async function reviewableBuildId(
   return row.id;
 }
 
+type ReviewableShot = {
+  buildId: string;
+  carriedFrom: string | null;
+  diffStatus: DiffStatus | null;
+  reviewState: ReviewState;
+  reviewedBy: string | null;
+};
+
 export async function reviewableSnapshot(
   db: Db,
   projectId: string,
   snapshotId: string,
-): Promise<{ buildId: string; carriedFrom: string | null; reviewState: ReviewState }> {
+): Promise<ReviewableShot> {
   const [row] = await db
     .select({
       buildId: buildShots.buildId,
       carriedFrom: buildShots.carriedFrom,
+      diffStatus: buildShots.diffStatus,
       reviewState: buildShots.reviewState,
+      reviewedBy: buildShots.reviewedBy,
       status: builds.status,
     })
     .from(buildShots)

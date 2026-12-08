@@ -29,7 +29,7 @@ export const META = {
   fingerprint: { image: "version:1", browser: "chromium 148", fonts: "sha256:f" },
 };
 
-type Meta = Omit<typeof META, "ignore"> & { ignore: IgnoreRect[] };
+type Meta = Omit<typeof META, "ignore"> & { ignore: IgnoreRect[]; flaky?: "skip" };
 
 export type Held = Awaited<ReturnType<typeof setup>>;
 
@@ -48,6 +48,8 @@ export type Run = {
   png: Uint8Array<ArrayBuffer>;
   /** The ignore areas the shot declares. */
   ignore?: IgnoreRect[];
+  /** The policy the shot's config gives it once its key is marked flaky. */
+  flaky?: "skip";
   /** The name of a second shot sent beside it, one no baseline holds: it is `new`, so it waits. */
   beside?: string;
   /** What captured the shot, when not `META`'s environment. */
@@ -124,6 +126,7 @@ export async function begin(held: Held, token: string, spec: Run, deps: ApiDeps 
     ...META,
     ignore: spec.ignore ?? [],
     fingerprint: spec.fingerprint ?? META.fingerprint,
+    ...(spec.flaky && { flaky: spec.flaky }),
   };
   const pick: BaselinePick = await pickOf(deps, token, id, meta);
   const measured = await measureShot(meta, Buffer.from(spec.png), pick, fetcher(held));

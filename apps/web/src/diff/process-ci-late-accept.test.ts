@@ -1,11 +1,12 @@
 import { setTimeout } from "node:timers/promises";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
+import { markFlaky } from "#/db/flakes";
 import { reviewSnapshot } from "#/db/review";
 import { snapshots } from "#/db/schema";
 import { sha } from "./test-builds";
 import { type Held, begin, ciProject, noDiff, run, send } from "./test-ci";
-import { blocks, white } from "./test-masked";
+import { blocks, everywhere, white } from "./test-masked";
 
 /**
  * A shot accepted and another of its build rejected, both during a `ci` upload: the rejected build is
@@ -93,4 +94,52 @@ test("the branch's older shot, accepted during the upload, is not what a new cha
   const sent = await send(begun);
   expect(sent.build).toMatchObject({ status: "passed", error: null });
   expect(sent.row.baselineSnapshotId).toBe(main.row.id);
+});
+
+/** Main's white shot, its key marked flaky. */
+async function flakyOnMain() {
+  const held = await ciProject();
+  const deps = { ...held.deps, diff: noDiff };
+  const { token, project, user } = held.acme;
+  const start = (spec: Parameters<typeof begin>[2]) =>
+    begin(held, token, { ...spec, flaky: "skip" }, deps);
+  const main = await send(await start({ branch: "main", commit: sha(1), png: white }));
+  const marked = { userId: user.id, projectId: project.id, snapshotId: main.row.id, note: null };
+  await markFlaky(held.db, marked);
+  return { held, start, main };
+}
+
+const first = { branch: "feat/x", commit: sha(10), mergeBase: sha(1) };
+
+test("the branch's skipped flaky shot, accepted during the upload, leaves the pick on main's", async () => {
+  const { held, start, main } = await flakyOnMain();
+  const open = await send(await start({ ...first, png: blocks(10), beside: "other" }));
+  expect(open.row).toMatchObject({ diffStatus: "changed", flakyPolicy: "skip" });
+  const begun = await start({ ...again, png: white });
+  expect(begun.pick.baseline?.id).toBe(main.row.id);
+  await review(held, open.row.id, "accepted");
+  await review(held, await besideOf(held, open.id), "rejected");
+  const sent = await send(begun);
+  expect(sent.build).toMatchObject({ status: "passed", error: null });
+  expect(sent.row.baselineSnapshotId).toBe(main.row.id);
+});
+
+test("a parent's skipped flaky match, accepted during the upload, does not hide its older shot", async () => {
+  const { held, start } = await flakyOnMain();
+  const older = await send(await start({ ...first, png: blocks(10), ignore: everywhere }));
+  await review(held, older.row.id, "accepted");
+  await setTimeout(2);
+  const open = await send(await start({ ...again, png: blocks(20), beside: "other" }));
+  expect(open.row).toMatchObject({ diffStatus: "unchanged", baselineSnapshotId: older.row.id });
+  // As the server's diff leaves it: the project moved to `ci` later, and a ci run measures no main.
+  const { id } = open.row;
+  await held.db.update(snapshots).set({ carriedFrom: id }).where(eq(snapshots.id, id));
+  const stacked = { ...child, mergeBase: sha(11), ancestors: [sha(10), sha(1)] };
+  const begun = await start({ ...stacked, png: blocks(10) });
+  expect(begun.pick.baseline?.id).toBe(older.row.id);
+  await review(held, open.row.id, "accepted");
+  await review(held, await besideOf(held, open.id), "rejected");
+  const sent = await send(begun);
+  expect(sent.build).toMatchObject({ status: "passed", error: null });
+  expect(sent.row.baselineSnapshotId).toBe(older.row.id);
 });

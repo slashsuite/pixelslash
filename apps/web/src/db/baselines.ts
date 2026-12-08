@@ -3,11 +3,11 @@ import type { Db } from "./db";
 import type { Build } from "./builds";
 import { pixelsOf } from "./approved-earlier";
 import { inChunks } from "./chunks";
-import { heldShot, notSkippedFlaky } from "./markers";
+import { heldShot, notSkippedFlaky, skipsFlaky } from "./markers";
 import { asItStood, pickable, verdictColumns } from "./late-rejections";
 import { commitsInReach, nearestFirst, openParent, parentShots } from "./parent-shots";
 import { pastRejectedMatches } from "./rejected-matches";
-import { builds, type IgnoreRect } from "./schema";
+import { builds, type FlakyPolicy, type IgnoreRect } from "./schema";
 import { buildShots } from "./schema-unchanged-shots";
 import { amongBuilds } from "./unchanged-shots";
 
@@ -106,6 +106,8 @@ type Candidate = BaselineSnapshot & {
   reviewState: string;
   /** Accepted since a `ci` pick's cutoff, in a build rejected since then too (`asItStood`). */
   acceptedLate: boolean;
+  flakeId: string | null;
+  flakyPolicy: FlakyPolicy | null;
   carriedFrom: string | null;
   /** The main shot this one was measured against (ob 1723), and that result; both null when it was not. */
   mainBaselineKey: string | null;
@@ -126,8 +128,10 @@ const openRow = (row: Candidate) =>
  * nobody accepted (a branch shot from another environment, or a run that lost its write) was
  * compared with nothing, so it would hand the next build a baseline that hides what was open.
  * The default branch accepts its re-baseline shots, so a new environment still becomes the baseline.
+ * Nor is a skipped flaky shot that only an accept which does not count yet let in (`notSkippedFlaky`).
  */
-const measuredRow = (row: Candidate) => row.diffStatus !== null || acceptedShot(row);
+const measuredRow = (row: Candidate) =>
+  (row.diffStatus !== null || acceptedShot(row)) && !(row.acceptedLate && skipsFlaky(row));
 
 const baselineOf = ({
   id,
@@ -398,9 +402,9 @@ export function baselineFor(
  * its build's `createdAt`, so the pick `POST /baselines` gave the CLI is the one finalise makes,
  * even when a build it could pick reaches its verdict, a parent branch's unchanged shot is decided,
  * or an undecided shot it could pick is rejected (`asItStood`), during the upload. Two things can
- * still move the pick, which errors the build as a stale baseline: an accept of a parent's changed
- * or new shot (unless its build is then rejected), and a rejection of a shot accepted before, whose
- * row no longer holds that accept.
+ * still move the pick, which errors the build as a stale baseline: an accept of a shot (unless
+ * its build is then rejected), and a rejection of a shot accepted before, whose row no longer holds
+ * that accept.
  */
 export type PickOptions = { decidedBy?: Date };
 

@@ -1,5 +1,5 @@
-import { type SQL, eq, isNull, ne, or } from "drizzle-orm";
-import { type DiffStatus, snapshots } from "./schema";
+import { type SQL, and, eq, isNull, lt, ne, or } from "drizzle-orm";
+import { type DiffStatus, type FlakyPolicy, snapshots } from "./schema";
 import type { ShotSource } from "./schema-unchanged-shots";
 
 /**
@@ -19,13 +19,19 @@ export function heldShot(t: ShotSource = snapshots): SQL | undefined {
 
 /**
  * Every row that is not a skipped flaky shot left undecided (ob 1724): a `skip` shot never becomes
- * a baseline while its build passes around it. One a reviewer accepted anyway is a baseline.
+ * a baseline while its build passes around it. One a reviewer accepted anyway is a baseline. With
+ * `decidedBy` (a `ci` pick's cutoff) an accept since then does not count yet.
  */
-export function notSkippedFlaky(t: ShotSource = snapshots): SQL | undefined {
+export function notSkippedFlaky(t: ShotSource = snapshots, decidedBy?: Date): SQL | undefined {
+  const inTime = decidedBy && or(isNull(t.reviewedAt), lt(t.reviewedAt, decidedBy));
   return or(
     isNull(t.flakeId),
     isNull(t.flakyPolicy),
     ne(t.flakyPolicy, "skip"),
-    eq(t.reviewState, "accepted"),
+    and(eq(t.reviewState, "accepted"), inTime),
   );
 }
+
+/** A flaky shot its config skips, decided or not. */
+export const skipsFlaky = (row: { flakeId: string | null; flakyPolicy: FlakyPolicy | null }) =>
+  row.flakeId !== null && row.flakyPolicy === "skip";

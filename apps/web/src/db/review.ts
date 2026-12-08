@@ -282,7 +282,9 @@ export async function decideShot(
     reviewedAt: new Date(),
   };
   // The same decision again keeps the first one's time, which a `ci` pick reads (`openParent`, `asItStood`), and its reviewer if it has one.
-  const again = shot.reviewState === input.state;
+  // Not a person's first accept of a `changed` shot the server accepted: that is when a native twin goes stale (`changeCauses`).
+  const again =
+    shot.reviewState === input.state && (shot.reviewedBy !== null || shot.diffStatus !== "changed");
   const root = shot.carriedFrom ?? snapshotId;
   const at = { projectId: input.projectId, buildId: shot.buildId, root };
   const behind = input.state === "rejected" ? await rejectBehind(db, at, decision) : [];
