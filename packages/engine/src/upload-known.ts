@@ -50,9 +50,13 @@ export async function knownImages(
   const asked = await hashesOf(dir, entries);
   const known = new Set<string>();
   try {
+    const parts: string[][] = [];
     for (let at = 0; at < asked.length; at += MAX_KNOWN)
-      for (const h of await askKnown(client, buildId, asked.slice(at, at + MAX_KNOWN)))
-        known.add(h);
+      parts.push(asked.slice(at, at + MAX_KNOWN));
+    await inOrder(parts, async (part) => {
+      for (const h of await askKnown(client, buildId, part)) known.add(h);
+      return true;
+    });
   } catch (e) {
     if (!(e instanceof UploadError)) throw e;
     // An older server has no such endpoint: it takes every PNG, and that is no news.
