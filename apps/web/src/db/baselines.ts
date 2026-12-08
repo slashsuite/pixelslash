@@ -390,8 +390,9 @@ export function baselineFor(
 /**
  * `decidedBy`: only builds decided by then (`decided_at`) are candidates. A `ci` project passes
  * its build's `createdAt`, so the pick `POST /baselines` gave the CLI is the one finalise makes,
- * even when a build it could pick reaches its verdict, a parent branch's open shot is accepted, or
- * a masked match on this branch is rejected, during the upload.
+ * even when a build it could pick reaches its verdict, a parent branch's unchanged shot is decided,
+ * or a masked match on this branch is rejected, during the upload. An accept of a parent's changed or
+ * new shot then can still move the pick, which errors the build as a stale baseline.
  */
 export type PickOptions = { decidedBy?: Date };
 

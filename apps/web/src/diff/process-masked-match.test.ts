@@ -1,13 +1,10 @@
-import { setTimeout } from "node:timers/promises";
 import { eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 import { approvedEarlier } from "#/db/approved-earlier";
 import type { Build } from "#/db/builds";
-import { reviewSnapshot } from "#/db/review";
 import { builds } from "#/db/schema";
 import { OpenCarries } from "./open-carries";
 import { stands } from "./stands";
-import { begin, ciProject, noDiff, run, send } from "./test-ci";
 import { type Ctx, context, onlyShot, sha, upload } from "./test-builds";
 import { blocks, decide, everywhere, now, onBranch, onMain, rightHalf, white } from "./test-masked";
 
@@ -143,7 +140,7 @@ const stacked = (ctx: Ctx, branch: string, commit: number, mergeBase: number) =>
     branch,
     commit: sha(commit),
     mergeBase: sha(mergeBase),
-    ancestors: [sha(11), sha(10), sha(2), sha(1)],
+    ancestors: [11, 10, 2, 1].filter((n) => n < mergeBase).map(sha),
     shots: [{ png: blocks(10) }],
   });
 
@@ -176,7 +173,7 @@ describe("a branch stacked on another", () => {
     "a child waits beside one at the parent's own commit while the parent's shot is $state (first shot without a row: $held)",
     async ({ state, held }) => {
       const { ctx } = await parent(state, held);
-      const sameCommit = await stacked(ctx, "feat/same-commit", 11, 10);
+      const sameCommit = await stacked(ctx, "feat/same-commit", 11, 11);
       const child = await childOf(ctx);
       expect([sameCommit.status, child.status]).toEqual(["changes", "changes"]);
     },
@@ -225,36 +222,4 @@ describe("a branch stacked on another", () => {
     expect(child.status).toBe("passed");
     expect((await onlyShot(ctx, child)).baselineSnapshotId).toBe(id);
   });
-});
-
-test("a ci build keeps its pick when the parent's shot is accepted during the upload", async () => {
-  const held = await ciProject();
-  const deps = { ...held.deps, diff: noDiff };
-  const { token } = held.acme;
-  const main = await run(held, token, { branch: "main", commit: sha(1), png: white }, deps);
-  const onParent = { branch: "feat/x", mergeBase: sha(1), png: blocks(10) };
-  await run(held, token, { ...onParent, commit: sha(10) }, deps);
-  const carrier = await run(held, token, { ...onParent, commit: sha(11) }, deps);
-  expect(carrier.row).toMatchObject({ diffStatus: "unchanged", reviewState: "pending" });
-  const child = { branch: "feat/child", commit: sha(20), mergeBase: sha(11), png: blocks(10) };
-  const spec = { ...child, ancestors: [sha(10), sha(1)] };
-  const begun = await begin(held, token, spec, deps);
-  expect(begun.pick.baseline?.id).toBe(main.row.id);
-  const accept = () =>
-    reviewSnapshot(held.db, {
-      projectId: held.acme.project.id,
-      userId: held.acme.user.id,
-      snapshotId: carrier.row.id,
-      state: "accepted",
-    });
-  await accept();
-  const sent = await send(begun);
-  expect(sent.build).toMatchObject({ status: "changes", error: null });
-  expect(sent.row.baselineSnapshotId).toBe(main.row.id);
-  // A build opened after the accept picks the parent's shot, and the same accept again moves nothing.
-  await setTimeout(2);
-  const next = await begin(held, token, { ...spec, branch: "feat/next", commit: sha(21) }, deps);
-  expect(next.pick.baseline?.id).toBe(carrier.row.id);
-  await accept();
-  expect((await send(next)).row.baselineSnapshotId).toBe(carrier.row.id);
 });

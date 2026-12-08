@@ -5,7 +5,7 @@ import {
   measureShot,
 } from "@slashsuite/pixelslash-engine/ci-diff";
 import type { DiffSummary } from "@slashsuite/pixelslash-engine/diff";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { expect } from "vitest";
 import { call, idOf, setup } from "#/api/test-support";
 import type { ApiDeps } from "#/api/handler";
@@ -44,6 +44,8 @@ export type Run = {
   mergeBase?: string;
   ancestors?: string[];
   png: Uint8Array<ArrayBuffer>;
+  /** The name of a second shot sent beside it, one no baseline holds: it is `new`, so it waits. */
+  beside?: string;
   /** What captured the shot, when not `META`'s environment. */
   fingerprint?: typeof META.fingerprint;
   /** Replace what the CLI measured before it is sent; `undefined` sends no `ci` at all. */
@@ -126,13 +128,20 @@ export async function send(begun: Awaited<ReturnType<typeof begin>>) {
   const form = formOf(spec, meta, measured);
   const put = await call(deps, `PUT /api/v1/builds/${id}/snapshots`, token, form);
   expect(put.status).toBe(200);
+  if (spec.beside !== undefined) {
+    const other = formOf(spec, { ...meta, name: spec.beside }, []);
+    expect((await call(deps, `PUT /api/v1/builds/${id}/snapshots`, token, other)).status).toBe(200);
+  }
   const done = await call(
     deps,
     `POST /api/v1/builds/${id}/finalize`,
     token,
-    JSON.stringify({ snapshots: 1 }),
+    JSON.stringify({ snapshots: spec.beside === undefined ? 1 : 2 }),
   );
-  const [row] = await held.db.select().from(snapshots).where(eq(snapshots.buildId, id));
+  const [row] = await held.db
+    .select()
+    .from(snapshots)
+    .where(and(eq(snapshots.buildId, id), eq(snapshots.name, KEY.name)));
   if (!row) throw new Error("no shot");
   const [build] = await held.db.select().from(builds).where(eq(builds.id, id));
   return { id, done, row, build, pick, measured };

@@ -103,12 +103,13 @@ type ParentShot = Awaited<ReturnType<typeof parentShots>>[number];
  * What a parent branch's shot says of its older ones. True: they are passed over, since it matches
  * its own baseline and still holds a difference nobody accepted (it waits on a carried change, or
  * was rejected). Null: nothing, since it is a measured change nobody accepted, so the branch's next
- * shot says. With `decidedBy` (a `ci` project) an accept since then does not count yet, so the pick
+ * shot says. With `decidedBy` (a `ci` project) a decision since then does not count yet, so the pick
  * is the one `POST /baselines` gave.
  */
 export function openParent(shot: ParentShot, { decidedBy }: PickOptions): boolean | null {
   const late = decidedBy !== undefined && shot.reviewedAt !== null && shot.reviewedAt >= decidedBy;
   const accepted = shot.reviewState === "accepted" && !late;
   if (shot.diffStatus !== "unchanged") return accepted ? false : null;
-  return shot.reviewState === "rejected" || (shot.carriedFrom !== null && !accepted);
+  const carries = shot.carriedFrom !== null;
+  return late ? carries : shot.reviewState === "rejected" || (carries && !accepted);
 }
