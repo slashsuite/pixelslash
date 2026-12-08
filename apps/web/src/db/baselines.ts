@@ -22,7 +22,7 @@ import { amongBuilds } from "./unchanged-shots";
  *    CLI sends up to 200, so a project that CI skipped for a long stretch of main still finds its
  *    last build; ob 1788). Within one commit, the newest build. Nothing newer than the merge-base
  *    is ever in the list, so nothing newer is picked. A branch stacked on another passes over that
- *    branch's shots of a key while its nearest one is open (`pastOpenParents`), here and in `main`.
+ *    branch's shots of a key while it holds an open one (`pastOpenParents`), here and in `main`.
  *
  * A previous shot whose change is still undecided is not an accepted image, so it is a baseline
  * only for an unchanged shot, which then carries the open change (`carried_from`). A shot that
@@ -221,10 +221,14 @@ async function queryCandidates(db: Db, build: PickFor, options: PickOptions): Pr
   return nearestFirst([...own, ...others].filter(measuredRow), build);
 }
 
+const keyOnBranch = (row: SnapshotKey & { branch: string }) =>
+  JSON.stringify([row.branch, snapshotKeyOf(row)]);
+
 /**
- * The candidates less the branches passed over: when the nearest shot of a key on a branch this one
- * may be stacked on is still open (`openParent`), that branch's older shots of the key would hide
- * what is open on it, so none of them is picked and the next branch's is.
+ * The candidates less the branches passed over: when a branch this one may be stacked on still holds
+ * an open shot of a key (`openParent`, asked of its shots nearest first), its older shots of the key
+ * would hide what is open, so none of them is picked and the next branch's is. Each branch answers
+ * for itself: in a stack of three, the middle one's open shot does not clear the first's.
  */
 async function pastOpenParents(
   db: Db,
@@ -232,12 +236,13 @@ async function pastOpenParents(
   options: PickOptions,
   candidates: Candidate[],
 ): Promise<Candidate[]> {
-  const nearest = new Map<string, string | null>();
+  const open = new Map<string, boolean>();
   for (const shot of await parentShots(db, build, options, candidates)) {
-    const key = snapshotKeyOf(shot);
-    if (!nearest.has(key)) nearest.set(key, openParent(shot, options) ? shot.branch : null);
+    const key = keyOnBranch(shot);
+    const says = open.has(key) ? null : openParent(shot, options);
+    if (says !== null) open.set(key, says);
   }
-  return candidates.filter((row) => nearest.get(snapshotKeyOf(row)) !== row.branch);
+  return candidates.filter((row) => open.get(keyOnBranch(row)) !== true);
 }
 
 /** In `nearestFirst`'s order: a same-branch shot outranks any other, then the nearest commit's. */

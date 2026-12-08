@@ -140,12 +140,24 @@ describe("one branch", () => {
   });
 });
 
+/** Decide the build's shot as `state` says; "pending" leaves it waiting. */
+async function leave(ctx: Ctx, build: Build, state: "pending" | "accepted" | "rejected") {
+  if (state !== "pending") await decide(ctx, build, state);
+}
+
+const UNDECIDED = [
+  { state: "pending", held: false },
+  { state: "rejected", held: false },
+  { state: "pending", held: true },
+  { state: "rejected", held: true },
+] as const;
+
 /** The parent's first shot passed and its second differs from main, decided as `state` says. */
 async function parent(state: "pending" | "accepted" | "rejected", held = false) {
   const first = await hiddenFirst(held);
   const second = await onBranch(first.ctx, 11, { png: blocks(10) });
   expect(second.status).toBe("changes");
-  if (state !== "pending") await decide(first.ctx, second, state);
+  await leave(first.ctx, second, state);
   return first;
 }
 
@@ -159,13 +171,18 @@ const childOf = (ctx: Ctx) =>
     shots: [{ png: blocks(10) }],
   });
 
+/** A branch at `commit` with the parent's pixels, stacked on `mergeBase`. */
+const stacked = (ctx: Ctx, branch: string, commit: number, mergeBase: number) =>
+  upload(ctx, {
+    branch,
+    commit: sha(commit),
+    mergeBase: sha(mergeBase),
+    ancestors: [sha(11), sha(10), sha(2), sha(1)],
+    shots: [{ png: blocks(10) }],
+  });
+
 describe("a branch stacked on another", () => {
-  test.each([
-    { state: "pending", held: false },
-    { state: "rejected", held: false },
-    { state: "pending", held: true },
-    { state: "rejected", held: true },
-  ] as const)(
+  test.each(UNDECIDED)(
     "the child waits while the parent's shot is $state (first shot without a row: $held)",
     async ({ state, held }) => {
       const { ctx, newer } = await parent(state, held);
@@ -176,6 +193,52 @@ describe("a branch stacked on another", () => {
         baselineSnapshotId: main,
         mainBaselineSnapshotId: main,
       });
+    },
+  );
+
+  test.each(UNDECIDED)(
+    "a third branch waits too while the first's shot is $state (first shot without a row: $held)",
+    async ({ state, held }) => {
+      const { ctx } = await parent(state, held);
+      const child = await childOf(ctx);
+      const third = await stacked(ctx, "feat/grandchild", 30, 20);
+      expect([child.status, third.status]).toEqual(["changes", "changes"]);
+    },
+  );
+
+  test.each(UNDECIDED)(
+    "a child waits beside one at the parent's own commit while the parent's shot is $state (first shot without a row: $held)",
+    async ({ state, held }) => {
+      const { ctx } = await parent(state, held);
+      const sameCommit = await stacked(ctx, "feat/same-commit", 11, 10);
+      const child = await childOf(ctx);
+      expect([sameCommit.status, child.status]).toEqual(["changes", "changes"]);
+    },
+  );
+
+  test.each(["pending", "rejected"] as const)(
+    "a newer change on the parent does not clear its %s shot",
+    async (state) => {
+      const ctx = await context();
+      const area = { png: white, ignore: rightHalf };
+      await upload(ctx, { branch: "main", commit: sha(1), shots: [area] });
+      const newer = await upload(ctx, { branch: "main", commit: sha(2), shots: [{ png: white }] });
+      await upload(ctx, { branch: "feat/x", commit: sha(10), mergeBase: sha(1), shots: [area] });
+      const second = await onBranch(ctx, 11, { png: blocks(40) });
+      expect((await onlyShot(ctx, second)).diffStatus).toBe("unchanged");
+      await leave(ctx, second, state);
+      const third = await onBranch(ctx, 12, { png: blocks(10, 40) });
+      expect((await onlyShot(ctx, third)).diffStatus).toBe("changed");
+      const child = await upload(ctx, {
+        branch: "feat/child",
+        commit: sha(20),
+        mergeBase: sha(12),
+        ancestors: [sha(11), sha(10), sha(2), sha(1)],
+        shots: [{ png: blocks(10, 40) }],
+      });
+      expect(child.status).toBe("changes");
+      // Measured against main, not the parent's first shot, whose area hides the right half.
+      expect((await onlyShot(ctx, child)).baselineSnapshotId).toBe((await onlyShot(ctx, newer)).id);
     },
   );
 
