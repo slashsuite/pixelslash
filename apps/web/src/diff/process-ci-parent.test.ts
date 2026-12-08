@@ -1,9 +1,11 @@
 import { setTimeout } from "node:timers/promises";
+import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { reviewSnapshot } from "#/db/review";
+import { builds, snapshots } from "#/db/schema";
 import { sha } from "./test-builds";
 import { type Held, begin, ciProject, noDiff, run, send } from "./test-ci";
-import { blocks, white } from "./test-masked";
+import { blocks, everywhere, white } from "./test-masked";
 
 /**
  * A `ci` build stacked on another branch: a decision on that branch's unchanged shot during the upload
@@ -88,4 +90,34 @@ test("a ci build keeps the parent's older shot when its settled one is rejected 
   await setTimeout(2);
   const next = await begin(held, token, { ...onChild, branch: "feat/next", commit: sha(21) }, deps);
   expect(next.pick.baseline?.id).toBe(main.row.id);
+});
+
+test("a ci build keeps the shot behind a masked match that is rejected during the upload", async () => {
+  const held = await ciProject();
+  const deps = { ...held.deps, diff: noDiff };
+  const { token } = held.acme;
+  const area = { png: white, ignore: everywhere };
+  await run(held, token, { branch: "main", commit: sha(1), ...area }, deps);
+  const main = { branch: "main", commit: sha(2), ancestors: [sha(1)], png: white };
+  const newer = await run(held, token, main, deps);
+  const first = await run(held, token, { ...onParent, commit: sha(10), ...area }, deps);
+  expect(first.build?.status).toBe("passed");
+  const rebased = { ...onParent, commit: sha(11), mergeBase: sha(2), ancestors: [sha(1)] };
+  const second = await run(held, token, rebased, deps);
+  expect(second.row).toMatchObject({ diffStatus: "unchanged", baselineSnapshotId: first.row.id });
+  // As the server's diff leaves it: the project moved to `ci` later, and a ci run measures no main.
+  const { id, buildId } = second.row;
+  await held.db.update(snapshots).set({ carriedFrom: id }).where(eq(snapshots.id, id));
+  await held.db.update(builds).set({ status: "changes" }).where(eq(builds.id, buildId));
+  const child = { ...onChild, mergeBase: sha(10), ancestors: [sha(2), sha(1)] };
+  const begun = await begin(held, token, child, deps);
+  expect(begun.pick.baseline?.id).toBe(first.row.id);
+  await review(held, second.row.id, "rejected");
+  const sent = await send(begun);
+  expect(sent.build).toMatchObject({ status: "passed", error: null });
+  expect(sent.row.baselineSnapshotId).toBe(first.row.id);
+  // A build opened after the rejection is measured against main.
+  await setTimeout(2);
+  const next = await begin(held, token, { ...child, branch: "feat/next", commit: sha(21) }, deps);
+  expect(next.pick.baseline?.id).toBe(newer.row.id);
 });

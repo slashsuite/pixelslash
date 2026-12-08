@@ -4,6 +4,7 @@ import type { Build } from "./builds";
 import { pixelsOf } from "./approved-earlier";
 import { inChunks } from "./chunks";
 import { heldShot, notSkippedFlaky } from "./markers";
+import { asItStood, pickable, verdictColumns } from "./late-rejections";
 import { commitsInReach, nearestFirst, openParent, parentShots } from "./parent-shots";
 import { pastRejectedMatches } from "./rejected-matches";
 import { builds, type IgnoreRect } from "./schema";
@@ -152,7 +153,7 @@ const baselineOf = ({
 });
 
 /** Statement parameters besides the commit list in `queryCandidates`' WHERE (see `inChunks`). */
-const OTHER_PARAMS = 13;
+const OTHER_PARAMS = 17;
 
 /**
  * Every shot that may be a baseline: an accepted one (see `acceptedRow`; the default branch
@@ -186,6 +187,7 @@ async function queryCandidates(db: Db, build: PickFor, options: PickOptions): Pr
         carriedFrom: buildShots.carriedFrom,
         mainBaselineKey: buildShots.mainBaselineKey,
         mainDiffStatus: buildShots.mainDiffStatus,
+        ...verdictColumns(buildShots),
       })
       .from(buildShots)
       .innerJoin(builds, eq(builds.id, buildShots.buildId))
@@ -197,7 +199,7 @@ async function queryCandidates(db: Db, build: PickFor, options: PickOptions): Pr
               ne(builds.id, build.id),
               // A build created after this one cannot be its baseline.
               lte(builds.createdAt, build.createdAt),
-              inArray(builds.status, ["changes", "passed"]),
+              pickable(db, options.decidedBy),
               options.decidedBy &&
                 or(isNull(builds.decidedAt), lte(builds.decidedAt, options.decidedBy)),
               // The reach filter belongs in SQL: the same 128 MB isolate that runs the diff has no
@@ -206,7 +208,8 @@ async function queryCandidates(db: Db, build: PickFor, options: PickOptions): Pr
             ),
           ),
           or(
-            eq(builds.status, "passed"),
+            // A `failed` build is here only as `pickable` let it in, whole, for `asItStood`.
+            inArray(builds.status, ["passed", "failed"]),
             eq(buildShots.reviewState, "accepted"),
             eq(builds.branch, build.branch),
           ),
@@ -220,7 +223,7 @@ async function queryCandidates(db: Db, build: PickFor, options: PickOptions): Pr
   const others = await inChunks(commitsInReach(build), OTHER_PARAMS, (part) =>
     read(and(ne(builds.branch, build.branch), inArray(builds.commitSha, part))),
   );
-  return nearestFirst([...own, ...others].filter(measuredRow), build);
+  return nearestFirst(asItStood([...own, ...others]).filter(measuredRow), build);
 }
 
 const keyOnBranch = (row: SnapshotKey & { branch: string }) =>
@@ -391,7 +394,7 @@ export function baselineFor(
  * `decidedBy`: only builds decided by then (`decided_at`) are candidates. A `ci` project passes
  * its build's `createdAt`, so the pick `POST /baselines` gave the CLI is the one finalise makes,
  * even when a build it could pick reaches its verdict, a parent branch's unchanged shot is decided,
- * or a masked match on this branch is rejected, during the upload. An accept of a parent's changed or
+ * or any shot it could pick is rejected (`asItStood`), during the upload. An accept of a parent's changed or
  * new shot then can still move the pick, which errors the build as a stale baseline.
  */
 export type PickOptions = { decidedBy?: Date };

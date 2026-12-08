@@ -10,7 +10,7 @@ import { expect } from "vitest";
 import { call, idOf, setup } from "#/api/test-support";
 import type { ApiDeps } from "#/api/handler";
 import { setDiffLocation } from "#/db/orgs";
-import { builds, snapshots } from "#/db/schema";
+import { type IgnoreRect, builds, snapshots } from "#/db/schema";
 import { sha } from "./test-builds";
 
 /**
@@ -29,6 +29,8 @@ export const META = {
   fingerprint: { image: "version:1", browser: "chromium 148", fonts: "sha256:f" },
 };
 
+type Meta = Omit<typeof META, "ignore"> & { ignore: IgnoreRect[] };
+
 export type Held = Awaited<ReturnType<typeof setup>>;
 
 /** The diff a `ci` finalise must never reach. */
@@ -44,6 +46,8 @@ export type Run = {
   mergeBase?: string;
   ancestors?: string[];
   png: Uint8Array<ArrayBuffer>;
+  /** The ignore areas the shot declares. */
+  ignore?: IgnoreRect[];
   /** The name of a second shot sent beside it, one no baseline holds: it is `new`, so it waits. */
   beside?: string;
   /** What captured the shot, when not `META`'s environment. */
@@ -79,7 +83,7 @@ async function start(deps: ApiDeps, token: string, spec: Run): Promise<string> {
   return idOf(started);
 }
 
-async function pickOf(deps: ApiDeps, token: string, buildId: string, meta: typeof META) {
+async function pickOf(deps: ApiDeps, token: string, buildId: string, meta: Meta) {
   const res = await call(
     deps,
     `POST /api/v1/builds/${buildId}/baselines`,
@@ -94,7 +98,7 @@ async function pickOf(deps: ApiDeps, token: string, buildId: string, meta: typeo
 }
 
 /** The upload's form: the shot, and what the CLI measured (after `tamper`) with each mask. */
-function formOf(spec: Run, meta: typeof META, measured: CiResult[]): FormData {
+function formOf(spec: Run, meta: Meta, measured: CiResult[]): FormData {
   const sent: CiSent[] = measured.map(({ baselineId, status, diffResult }) => ({
     baselineId,
     status,
@@ -116,7 +120,11 @@ function formOf(spec: Run, meta: typeof META, measured: CiResult[]): FormData {
 /** The first half of an upload: the build opened, its pick asked for and the shot measured. */
 export async function begin(held: Held, token: string, spec: Run, deps: ApiDeps = held.deps) {
   const id = await start(deps, token, spec);
-  const meta = { ...META, fingerprint: spec.fingerprint ?? META.fingerprint };
+  const meta: Meta = {
+    ...META,
+    ignore: spec.ignore ?? [],
+    fingerprint: spec.fingerprint ?? META.fingerprint,
+  };
   const pick: BaselinePick = await pickOf(deps, token, id, meta);
   const measured = await measureShot(meta, Buffer.from(spec.png), pick, fetcher(held));
   return { held, token, spec, deps, id, meta, pick, measured };

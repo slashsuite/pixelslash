@@ -179,6 +179,32 @@ export async function walkChain(db: Db, build: Build, start: Waiting, rule: Chai
   await hop(start, 0);
 }
 
+/** An unchanged shot and the baseline shot it matched. */
+export type Open = { id: string; baselineSnapshotId: string };
+
+/**
+ * The shots whose difference from main someone already accepted. The walk goes back through the
+ * branch's earlier shots that were themselves unchanged against theirs (the same pixels, so one
+ * decision covers them all) and stops at the first that is accepted. A rejected or changed shot, a
+ * masked match (`maskedMatch`) or a shot on another branch ends it undecided. Accepting a carried change accepts its root, which is
+ * unchanged against its own baseline, so this reads `reviewState` and not `diffStatus` (the
+ * `approvedEarlier` label wants a change).
+ */
+export async function decidedOf(db: Db, build: Build, open: Open[]): Promise<Set<string>> {
+  const decided = new Set<string>();
+  const waiting: Waiting = new Map();
+  for (const shot of open) wait(waiting, shot.baselineSnapshotId, [shot.id]);
+  await walkChain(db, build, waiting, {
+    settles: (link) => link.reviewState === "accepted",
+    passes: (link) =>
+      link.reviewState === "pending" && link.diffStatus === "unchanged" && !maskedMatch(link),
+    settle: (_link, ids) => {
+      for (const id of ids) decided.add(id);
+    },
+  });
+  return decided;
+}
+
 /**
  * The approval behind each unchanged shot of a branch build. A shot's baseline is walked back through
  * the same branch's earlier shots that were themselves unchanged, to the first that held a change

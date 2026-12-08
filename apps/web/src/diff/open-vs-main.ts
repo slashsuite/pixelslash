@@ -1,37 +1,12 @@
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
-import { type Waiting, wait, walkChain } from "#/db/approved-earlier";
+import { type Open, decidedOf } from "#/db/approved-earlier";
 import type { Build } from "#/db/builds";
 import { chunk, inChunks } from "#/db/chunks";
 import type { Db } from "#/db/db";
 import { maskedMatch, matchColumns } from "#/db/masked-match";
 import { builds, snapshots } from "#/db/schema";
-
-type Open = { id: string; baselineSnapshotId: string };
-
-/**
- * The shots whose difference from main someone already accepted. The walk goes back through the
- * branch's earlier shots that were themselves unchanged against theirs (the same pixels, so one
- * decision covers them all) and stops at the first that is accepted. A rejected or changed shot, a
- * masked match (`maskedMatch`) or a shot on another branch ends it undecided. Accepting a carried change accepts its root, which is
- * unchanged against its own baseline, so this reads `reviewState` and not `diffStatus` (the
- * `approvedEarlier` label wants a change).
- */
-async function decidedOf(db: Db, build: Build, open: Open[]): Promise<Set<string>> {
-  const decided = new Set<string>();
-  const waiting: Waiting = new Map();
-  for (const shot of open) wait(waiting, shot.baselineSnapshotId, [shot.id]);
-  await walkChain(db, build, waiting, {
-    settles: (link) => link.reviewState === "accepted",
-    passes: (link) =>
-      link.reviewState === "pending" && link.diffStatus === "unchanged" && !maskedMatch(link),
-    settle: (_link, ids) => {
-      for (const id of ids) decided.add(id);
-    },
-  });
-  return decided;
-}
 
 const rootShots = alias(snapshots, "root_shot");
 const rootBuilds = alias(builds, "root_build");
