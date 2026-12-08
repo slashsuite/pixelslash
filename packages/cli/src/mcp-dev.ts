@@ -170,8 +170,10 @@ async function spec(ctx: Ctx, args: Args): Promise<CallToolResult> {
   // The images go as images, not as base64 in the text: `image` says where.
   const refs = json.refs.map((r, i) => ({ ...r, image: r.image ? `image ${i}` : null }));
   const content: CallToolResult["content"] = [{ type: "text", text: pretty({ ...json, refs }) }];
-  for (const [i, r] of feature.refs.entries())
+  await inOrder(feature.refs, async (r, i) => {
     if (r.file) content.push(...(await picture(`image ${i}: ${r.variant} ${r.theme}`, r.file)));
+    return true;
+  });
   return { content };
 }
 
