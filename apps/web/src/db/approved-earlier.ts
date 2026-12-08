@@ -3,6 +3,7 @@ import { inChunks } from "./chunks";
 import type { Db } from "./db";
 import { builds, projects, snapshots, users } from "./schema";
 import { effectiveDefaultBranch, parentJoin, parentProjects } from "./effective";
+import { maskedMatch, matchColumns } from "./masked-match";
 import { buildShots } from "./schema-unchanged-shots";
 
 /**
@@ -50,7 +51,7 @@ function readLinks(db: Db, build: Build, ids: string[]) {
       .select({
         id: snapshots.id,
         buildId: snapshots.buildId,
-        diffStatus: snapshots.diffStatus,
+        ...matchColumns(snapshots),
         reviewState: snapshots.reviewState,
         reviewedAt: snapshots.reviewedAt,
         reviewedBy: users.login,
@@ -78,7 +79,7 @@ type Link = Awaited<ReturnType<typeof readLinks>>[number];
 const approves = (link: Link) =>
   (link.diffStatus === "changed" || link.diffStatus === "new") && link.reviewState === "accepted";
 
-async function defaultBranchOf(db: Db, projectId: string): Promise<string | undefined> {
+export async function defaultBranchOf(db: Db, projectId: string): Promise<string | undefined> {
   const [project] = await db
     .select({ defaultBranch: effectiveDefaultBranch() })
     .from(projects)
@@ -124,11 +125,13 @@ export async function pixelsOf(db: Db, keys: string[]): Promise<Map<string, stri
  * The unchanged shots of this build, waiting on the shot each was compared against, and the
  * default branch image each was measured against (null when it was not). Read through the view, so
  * a row-less shot waits on its base, the build its pixels came from; the links after it are rows.
+ * A masked match (`maskedMatch`) may not be the pixels its baseline was approved with: it waits on nothing.
  */
 async function firstHop(db: Db, buildId: string) {
   const rows = await db
     .select({
       id: buildShots.id,
+      ...matchColumns(buildShots),
       baselineSnapshotId: buildShots.baselineSnapshotId,
       mainBaselineKey: buildShots.mainBaselineKey,
     })
@@ -138,7 +141,8 @@ async function firstHop(db: Db, buildId: string) {
   const mainKeys = new Map<string, string | null>();
   for (const row of rows) {
     mainKeys.set(row.id, row.mainBaselineKey);
-    if (row.baselineSnapshotId) wait(waiting, row.baselineSnapshotId, [row.id]);
+    if (row.baselineSnapshotId && !maskedMatch(row))
+      wait(waiting, row.baselineSnapshotId, [row.id]);
   }
   return { waiting, mainKeys };
 }
@@ -193,7 +197,7 @@ export async function approvedEarlier(db: Db, build: Build): Promise<Map<string,
   };
   const rule: ChainRule = {
     settles: approves,
-    passes: (link) => link.diffStatus === "unchanged",
+    passes: (link) => link.diffStatus === "unchanged" && !maskedMatch(link),
     settle,
   };
   await walkChain(db, build, waiting, rule);

@@ -4,6 +4,7 @@ import type { Build } from "./builds";
 import { pixelsOf } from "./approved-earlier";
 import { inChunks } from "./chunks";
 import { heldShot, notSkippedFlaky } from "./markers";
+import { commitsInReach, nearestFirst, openParent, parentShots } from "./parent-shots";
 import { builds, type IgnoreRect } from "./schema";
 import { buildShots } from "./schema-unchanged-shots";
 import { amongBuilds } from "./unchanged-shots";
@@ -20,7 +21,8 @@ import { amongBuilds } from "./unchanged-shots";
  * 2. Else the shot in the accepted build at the nearest of the merge-base and its ancestors (the
  *    CLI sends up to 200, so a project that CI skipped for a long stretch of main still finds its
  *    last build; ob 1788). Within one commit, the newest build. Nothing newer than the merge-base
- *    is ever in the list, so nothing newer is picked.
+ *    is ever in the list, so nothing newer is picked. A branch stacked on another passes over that
+ *    branch's shots of a key while its nearest one is open (`pastOpenParents`), here and in `main`.
  *
  * A previous shot whose change is still undecided is not an accepted image, so it is a baseline
  * only for an unchanged shot, which then carries the open change (`carried_from`). A shot that
@@ -29,8 +31,7 @@ import { amongBuilds } from "./unchanged-shots";
  * project's default branch every shot is accepted, so rule 1 there is the rule it always had.
  *
  * Rule 1 compares with the previous shot only, so it cannot see a difference from main that the
- * previous build did not carry; `diff/open-vs-main.ts` carries that after the fact (PS-284). The
- * picks here are not changed by it.
+ * previous build did not carry; `diff/open-vs-main.ts` carries that after the fact (PS-284).
  */
 
 /** The fields of a shot this module reads; a whole row would drag the blobs' JSON along. */
@@ -155,12 +156,9 @@ const OTHER_PARAMS = 13;
  * Every shot that may be a baseline: an accepted one (see `acceptedRow`; the default branch
  * auto-accepts, so a squash-merged build there counts), or any shot of this branch. Only from a
  * build that was not rejected, and never one with no result (see `measuredRow`). The commit list can outgrow D1's parameter cap, so it is read in
- * parts and merged; `order` then puts the rows in the order the picks walk them.
+ * parts and merged; `nearestFirst` then puts the rows in the order the picks walk them.
  */
 async function queryCandidates(db: Db, build: PickFor, options: PickOptions): Promise<Candidate[]> {
-  const commits = [build.mergeBaseSha, ...build.ancestorShas].filter(
-    (sha): sha is string => sha !== null,
-  );
   const read = (reach: SQL | undefined) =>
     db
       .select({
@@ -217,30 +215,32 @@ async function queryCandidates(db: Db, build: PickFor, options: PickOptions): Pr
         ),
       );
   const own = await read(eq(builds.branch, build.branch));
-  const others = await inChunks(commits, OTHER_PARAMS, (part) =>
+  const others = await inChunks(commitsInReach(build), OTHER_PARAMS, (part) =>
     read(and(ne(builds.branch, build.branch), inArray(builds.commitSha, part))),
   );
-  return order([...own, ...others].filter(measuredRow), build, commits);
+  return nearestFirst([...own, ...others].filter(measuredRow), build);
 }
 
 /**
- * This branch's own shots first, then the rest by how near their commit is to the merge-base (the
- * list's order), and within one commit or one branch the newest build, then the newest shot. Both
- * picks and `primaryBuild` take the first row they meet, so this is the whole ranking.
+ * The candidates less the branches passed over: when the nearest shot of a key on a branch this one
+ * may be stacked on is still open (`openParent`), that branch's older shots of the key would hide
+ * what is open on it, so none of them is picked and the next branch's is.
  */
-function order(rows: Candidate[], build: PickFor, commits: string[]): Candidate[] {
-  const nearness = new Map(commits.map((sha, at) => [sha, at]));
-  const near = (row: Candidate) =>
-    row.branch === build.branch ? -1 : (nearness.get(row.commitSha) ?? commits.length);
-  return rows.toSorted(
-    (a, b) =>
-      near(a) - near(b) ||
-      b.createdAt.getTime() - a.createdAt.getTime() ||
-      b.id.localeCompare(a.id),
-  );
+async function pastOpenParents(
+  db: Db,
+  build: PickFor,
+  options: PickOptions,
+  candidates: Candidate[],
+): Promise<Candidate[]> {
+  const nearest = new Map<string, string | null>();
+  for (const shot of await parentShots(db, build, options, candidates)) {
+    const key = snapshotKeyOf(shot);
+    if (!nearest.has(key)) nearest.set(key, openParent(shot, options) ? shot.branch : null);
+  }
+  return candidates.filter((row) => nearest.get(snapshotKeyOf(row)) !== row.branch);
 }
 
-/** In `order`'s order: a same-branch shot outranks any other, then the nearest commit's. */
+/** In `nearestFirst`'s order: a same-branch shot outranks any other, then the nearest commit's. */
 function pickAccepted(candidates: Candidate[]): Map<string, Candidate> {
   const picked = new Map<string, Candidate>();
   for (const row of candidates) {
@@ -250,7 +250,7 @@ function pickAccepted(candidates: Candidate[]): Map<string, Candidate> {
   return picked;
 }
 
-/** In `order`'s order, from other branches only: what the branch changes against main (see `Baselines.main`). */
+/** In `nearestFirst`'s order, from other branches only: what the branch changes against main (see `Baselines.main`). */
 function pickMain(candidates: Candidate[], build: PickFor): Map<string, BaselineSnapshot> {
   const picked = new Map<string, BaselineSnapshot>();
   for (const row of candidates) {
@@ -383,7 +383,8 @@ export function baselineFor(
 /**
  * `decidedBy`: only builds decided by then (`decided_at`) are candidates. A `ci` project passes
  * its build's `createdAt`, so the pick `POST /baselines` gave the CLI is the one finalise makes,
- * even when a build it could pick reaches its verdict during the upload.
+ * even when a build it could pick reaches its verdict, or a parent branch's open shot is accepted,
+ * during the upload.
  */
 export type PickOptions = { decidedBy?: Date };
 
@@ -400,9 +401,10 @@ export async function selectBaselines(
   const candidates = await queryCandidates(db, build, options);
   if (candidates.length === 0) return emptyBaselines();
   const baselineBuildId = primaryBuild(build, candidates);
-  const main = pickMain(candidates, build);
+  const inPlay = await pastOpenParents(db, build, options, candidates);
+  const main = pickMain(inPlay, build);
   return {
-    byKey: pick(candidates, build, main, await mainMovedTest(db, candidates, build)),
+    byKey: pick(inPlay, build, main, await mainMovedTest(db, inPlay, build)),
     removed: await removedSince(db, baselineBuildId, keys),
     main,
   };

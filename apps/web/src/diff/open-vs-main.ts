@@ -5,6 +5,7 @@ import { type Waiting, wait, walkChain } from "#/db/approved-earlier";
 import type { Build } from "#/db/builds";
 import { chunk, inChunks } from "#/db/chunks";
 import type { Db } from "#/db/db";
+import { maskedMatch, matchColumns } from "#/db/masked-match";
 import { builds, snapshots } from "#/db/schema";
 
 type Open = { id: string; baselineSnapshotId: string };
@@ -12,8 +13,8 @@ type Open = { id: string; baselineSnapshotId: string };
 /**
  * The shots whose difference from main someone already accepted. The walk goes back through the
  * branch's earlier shots that were themselves unchanged against theirs (the same pixels, so one
- * decision covers them all) and stops at the first that is accepted. A rejected or changed shot, or
- * one on another branch, ends it undecided. Accepting a carried change accepts its root, which is
+ * decision covers them all) and stops at the first that is accepted. A rejected or changed shot, a
+ * masked match (`maskedMatch`) or a shot on another branch ends it undecided. Accepting a carried change accepts its root, which is
  * unchanged against its own baseline, so this reads `reviewState` and not `diffStatus` (the
  * `approvedEarlier` label wants a change).
  */
@@ -23,7 +24,8 @@ async function decidedOf(db: Db, build: Build, open: Open[]): Promise<Set<string
   for (const shot of open) wait(waiting, shot.baselineSnapshotId, [shot.id]);
   await walkChain(db, build, waiting, {
     settles: (link) => link.reviewState === "accepted",
-    passes: (link) => link.reviewState === "pending" && link.diffStatus === "unchanged",
+    passes: (link) =>
+      link.reviewState === "pending" && link.diffStatus === "unchanged" && !maskedMatch(link),
     settle: (_link, ids) => {
       for (const id of ids) decided.add(id);
     },
@@ -70,11 +72,17 @@ async function rootsOf(db: Db, build: Build, ids: string[]): Promise<Map<string,
  * the verdict. It is carried exactly as an identical shot carries a pending one (ob 1712): from
  * the root of its baseline shot's group, so a reviewer decides once for the whole chain. With no
  * root on this branch the shot is its own (`carriedFrom` is its id), and later builds carry from it.
- * The pixel diff and the baseline picks are untouched; this reads the result against main (ob 1723) after it is stored.
+ * A shot that matches its baseline only with the help of that shot's ignore area (`maskedMatch`) is
+ * its own root too: no accept before it covers it, and no decision on an earlier change reaches it.
+ * The pixel diff is untouched; this reads the result against main (ob 1723) after it is stored.
  */
 export async function carryOpenFromMain(db: Db, build: Build): Promise<void> {
   const rows = await db
-    .select({ id: snapshots.id, baselineSnapshotId: snapshots.baselineSnapshotId })
+    .select({
+      id: snapshots.id,
+      baselineSnapshotId: snapshots.baselineSnapshotId,
+      ...matchColumns(snapshots),
+    })
     .from(snapshots)
     .where(
       and(
@@ -86,10 +94,13 @@ export async function carryOpenFromMain(db: Db, build: Build): Promise<void> {
         inArray(snapshots.mainDiffStatus, ["changed", "new"]),
       ),
     );
-  const open = rows.flatMap(({ id, baselineSnapshotId }) =>
-    baselineSnapshotId === null ? [] : [{ id, baselineSnapshotId }],
-  );
-  if (open.length === 0) return;
+  const byRoot = new Map<string, string[]>();
+  const open: Open[] = [];
+  for (const row of rows) {
+    const { id, baselineSnapshotId } = row;
+    if (maskedMatch(row)) byRoot.set(id, [id]);
+    else if (baselineSnapshotId !== null) open.push({ id, baselineSnapshotId });
+  }
   const decided = await decidedOf(db, build, open);
   const undecided = open.filter((shot) => !decided.has(shot.id));
   const roots = await rootsOf(
@@ -97,7 +108,6 @@ export async function carryOpenFromMain(db: Db, build: Build): Promise<void> {
     build,
     undecided.map((shot) => shot.baselineSnapshotId),
   );
-  const byRoot = new Map<string, string[]>();
   for (const shot of undecided) {
     const found = roots.get(shot.baselineSnapshotId);
     if (found === undefined) continue;

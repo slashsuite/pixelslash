@@ -9,6 +9,7 @@ import {
 } from "#/db/baselines";
 import type { Db } from "#/db/db";
 import { type Build, getBuild } from "#/db/builds";
+import { carryOfMatch } from "#/db/masked-match";
 import { markStale } from "#/db/stale-apply";
 import { SnapshotWrites } from "#/db/snapshot-writes";
 import { written } from "./written";
@@ -175,7 +176,8 @@ async function measureAgainst(
 /**
  * Compare one shot with its baseline. When the baseline holds an undecided change (ob 1712), an
  * identical shot carries that change and one that differs is measured against the accepted shot,
- * so a reviewer is always shown the change against an image someone accepted.
+ * so a reviewer is always shown the change against an image someone accepted. One that matches it
+ * only with the help of its ignore area (`maskedMatch`) waits on its own, not with that change.
  */
 async function diffOne(
   deps: RunDeps,
@@ -187,11 +189,10 @@ async function diffOne(
   if (baseline.shot.envFingerprint !== shot.envFingerprint)
     return measureAgainst(deps, compare, shot, baseline.accepted);
   const measured = await compare(shot, baseline.shot);
-  if (!measured.changed)
-    return storeDiff(deps, shot, measured, {
-      baseline: baseline.shot,
-      carriedFrom: baseline.carry,
-    });
+  if (!measured.changed) {
+    const carriedFrom = carryOfMatch(shot, measured.diffResult, baseline);
+    return storeDiff(deps, shot, measured, { baseline: baseline.shot, carriedFrom });
+  }
   await measureAgainst(deps, deps.carries.past(baseline.shot, compare), shot, baseline.accepted);
 }
 

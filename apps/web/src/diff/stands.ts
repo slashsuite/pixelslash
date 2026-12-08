@@ -1,4 +1,5 @@
 import type { Baseline } from "#/db/baselines";
+import { carryOf } from "#/db/masked-match";
 import type { SnapshotRow } from "./compare";
 import type { OpenCarries } from "./open-carries";
 
@@ -20,7 +21,7 @@ export function stands(
   if (carries.stands(shot, baseline)) return true;
   if (shot.diffStatus === null && !shot.rebaselineNeeded) return false;
   if (shot.baselineSnapshotId === (baseline?.shot.id ?? null))
-    return shot.carriedFrom === (baseline?.carry ?? null);
+    return shot.carriedFrom === carryOf(shot, baseline?.carry ?? null);
   return measuredPastCarry(shot, baseline);
 }
 
