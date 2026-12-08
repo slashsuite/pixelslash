@@ -45,7 +45,7 @@ async function rootBehind(db: Db, projectId: string, shot: Shot): Promise<string
 
 /**
  * The roots of the groups behind a shot's own (`root`), when that root is a masked match
- * (`maskedMatch`) which waits on itself. An accept never crosses such a match, but a rejection does:
+ * (`maskedMatch`), one that matches main included. An accept never crosses such a match, but a rejection does:
  * the older shot's ignore area would hide the rejected part from any branch that picks it. Each
  * masked match in a row is crossed, back to a root that is none. An accepted shot ends it, and so
  * does another branch's or one with no row.
@@ -54,7 +54,7 @@ async function rootsBehind(db: Db, projectId: string, root: string): Promise<str
   const seen = new Set([root]);
   const step = async (id: string): Promise<void> => {
     const shot = await readShot(db, projectId, id);
-    if (!shot || shot.carriedFrom !== id || !maskedMatch(shot)) return;
+    if (!shot || (shot.carriedFrom ?? id) !== id || !maskedMatch(shot)) return;
     const next = await rootBehind(db, projectId, shot);
     if (next === null || seen.has(next)) return;
     seen.add(next);

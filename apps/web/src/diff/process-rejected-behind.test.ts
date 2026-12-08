@@ -136,6 +136,18 @@ describe("what a rejection reaches", () => {
     ]);
   });
 
+  test("a masked match that matches main is crossed", async () => {
+    const { ctx, first } = await firstBuild();
+    const left = [{ x: 0, y: 0, width: 32, height: 48 }];
+    const middle = await onBranch(ctx, 11, { png: blocks(20), ignore: left });
+    expect(middle.status).toBe("passed");
+    const last = await onBranch(ctx, 12, { png: blocks(10) });
+    expect((await onlyShot(ctx, last)).baselineSnapshotId).toBe((await onlyShot(ctx, middle)).id);
+    await decide(ctx, last, "rejected");
+    expect(await stateOf(ctx, first)).toBe("rejected");
+    expect((await stacked(ctx, "feat/child", 20, 10)).status).toBe("changes");
+  });
+
   test("a shot someone accepted stays accepted", async () => {
     const { ctx, first, second } = await hidden();
     await decide(ctx, first, "accepted");
