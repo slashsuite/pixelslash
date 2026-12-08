@@ -1,7 +1,7 @@
 import type { A11yDiff } from "@slashsuite/pixelslash-engine/a11y-entry";
 import type { Composition } from "@slashsuite/pixelslash-engine/composition-entry";
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { nextToReviewId } from "#/lib/build-tabs";
 import { SNAPSHOT_GROUPS, reviewGroupOf } from "#/lib/snapshot-groups";
 import { STALE_FAILURE, explaining } from "#/ai/explain-pending";
@@ -284,11 +284,11 @@ export async function decideShot(
   // A row-less shot gets its row here, so the decision (and who made it) is written to it.
   const snapshotId = await materialise(db, input.snapshotId);
   const decision = { reviewState: input.state, reviewedBy: input.userId, reviewedAt: new Date() };
-  // The same decision again on a carried change keeps the first one's time: a `ci` pick reads it (`openParent`).
+  // The same decision again on a carried change leaves the row as it is: a `ci` pick reads the first one's time (`openParent`).
   const again = shot.carriedFrom !== null && shot.reviewState === input.state;
   const written = await db
     .update(snapshots)
-    .set(again ? { reviewState: input.state } : decision)
+    .set(again ? { reviewState: sql`${snapshots.reviewState}` } : decision)
     .where(
       and(
         eq(snapshots.id, snapshotId),
