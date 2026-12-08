@@ -5,12 +5,12 @@ import {
   measureShot,
 } from "@slashsuite/pixelslash-engine/ci-diff";
 import type { DiffSummary } from "@slashsuite/pixelslash-engine/diff";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { expect } from "vitest";
 import { call, idOf, setup } from "#/api/test-support";
 import type { ApiDeps } from "#/api/handler";
 import { setDiffLocation } from "#/db/orgs";
-import { builds, snapshots } from "#/db/schema";
+import { type IgnoreRect, builds, snapshots } from "#/db/schema";
 import { sha } from "./test-builds";
 
 /**
@@ -29,6 +29,8 @@ export const META = {
   fingerprint: { image: "version:1", browser: "chromium 148", fonts: "sha256:f" },
 };
 
+type Meta = Omit<typeof META, "ignore"> & { ignore: IgnoreRect[]; flaky?: "skip" };
+
 export type Held = Awaited<ReturnType<typeof setup>>;
 
 /** The diff a `ci` finalise must never reach. */
@@ -44,6 +46,12 @@ export type Run = {
   mergeBase?: string;
   ancestors?: string[];
   png: Uint8Array<ArrayBuffer>;
+  /** The ignore areas the shot declares. */
+  ignore?: IgnoreRect[];
+  /** The policy the shot's config gives it once its key is marked flaky. */
+  flaky?: "skip";
+  /** The name of a second shot sent beside it, one no baseline holds: it is `new`, so it waits. */
+  beside?: string;
   /** What captured the shot, when not `META`'s environment. */
   fingerprint?: typeof META.fingerprint;
   /** Replace what the CLI measured before it is sent; `undefined` sends no `ci` at all. */
@@ -77,7 +85,7 @@ async function start(deps: ApiDeps, token: string, spec: Run): Promise<string> {
   return idOf(started);
 }
 
-async function pickOf(deps: ApiDeps, token: string, buildId: string, meta: typeof META) {
+async function pickOf(deps: ApiDeps, token: string, buildId: string, meta: Meta) {
   const res = await call(
     deps,
     `POST /api/v1/builds/${buildId}/baselines`,
@@ -92,7 +100,7 @@ async function pickOf(deps: ApiDeps, token: string, buildId: string, meta: typeo
 }
 
 /** The upload's form: the shot, and what the CLI measured (after `tamper`) with each mask. */
-function formOf(spec: Run, meta: typeof META, measured: CiResult[]): FormData {
+function formOf(spec: Run, meta: Meta, measured: CiResult[]): FormData {
   const sent: CiSent[] = measured.map(({ baselineId, status, diffResult }) => ({
     baselineId,
     status,
@@ -114,7 +122,12 @@ function formOf(spec: Run, meta: typeof META, measured: CiResult[]): FormData {
 /** The first half of an upload: the build opened, its pick asked for and the shot measured. */
 export async function begin(held: Held, token: string, spec: Run, deps: ApiDeps = held.deps) {
   const id = await start(deps, token, spec);
-  const meta = { ...META, fingerprint: spec.fingerprint ?? META.fingerprint };
+  const meta: Meta = {
+    ...META,
+    ignore: spec.ignore ?? [],
+    fingerprint: spec.fingerprint ?? META.fingerprint,
+    ...(spec.flaky && { flaky: spec.flaky }),
+  };
   const pick: BaselinePick = await pickOf(deps, token, id, meta);
   const measured = await measureShot(meta, Buffer.from(spec.png), pick, fetcher(held));
   return { held, token, spec, deps, id, meta, pick, measured };
@@ -126,13 +139,20 @@ export async function send(begun: Awaited<ReturnType<typeof begin>>) {
   const form = formOf(spec, meta, measured);
   const put = await call(deps, `PUT /api/v1/builds/${id}/snapshots`, token, form);
   expect(put.status).toBe(200);
+  if (spec.beside !== undefined) {
+    const other = formOf(spec, { ...meta, name: spec.beside }, []);
+    expect((await call(deps, `PUT /api/v1/builds/${id}/snapshots`, token, other)).status).toBe(200);
+  }
   const done = await call(
     deps,
     `POST /api/v1/builds/${id}/finalize`,
     token,
-    JSON.stringify({ snapshots: 1 }),
+    JSON.stringify({ snapshots: spec.beside === undefined ? 1 : 2 }),
   );
-  const [row] = await held.db.select().from(snapshots).where(eq(snapshots.buildId, id));
+  const [row] = await held.db
+    .select()
+    .from(snapshots)
+    .where(and(eq(snapshots.buildId, id), eq(snapshots.name, KEY.name)));
   if (!row) throw new Error("no shot");
   const [build] = await held.db.select().from(builds).where(eq(builds.id, id));
   return { id, done, row, build, pick, measured };

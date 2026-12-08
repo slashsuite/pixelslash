@@ -93,3 +93,59 @@ test("an unchanged native shot of a key whose web change a person accepted waits
   });
   expect(await projectStale(ctx.db, ctx.projectId)).toEqual([]);
 });
+
+test("a person accepting a web change the server had accepted leaves the native shot stale", async () => {
+  const ctx = await context();
+  const aged = async (id: string, createdAt: Date) =>
+    ctx.db.update(builds).set({ createdAt }).where(eq(builds.id, id));
+  const accept = (snapshotId: string) =>
+    reviewSnapshot(ctx.db, {
+      projectId: ctx.projectId,
+      snapshotId,
+      state: "accepted",
+      userId: ctx.userId,
+    });
+  const main = await upload(ctx, {
+    branch: "main",
+    commit: sha(1),
+    shots: [{ name: NAME, png: white }],
+  });
+  await aged(main.id, hoursAgo(4));
+  const web = await upload(ctx, {
+    branch: "main",
+    commit: sha(2),
+    ancestors: [sha(1)],
+    shots: [{ name: NAME, png: red }],
+  });
+  await aged(web.id, hoursAgo(3));
+  const changed = await onlyShot(ctx, web);
+  expect(changed).toMatchObject({
+    diffStatus: "changed",
+    reviewState: "accepted",
+    reviewedBy: null,
+  });
+  await ctx.db
+    .update(snapshots)
+    .set({ reviewedAt: hoursAgo(3) })
+    .where(eq(snapshots.id, changed.id));
+
+  const onNative = (commit: number) =>
+    upload(ctx, {
+      branch: "native",
+      commit: sha(commit),
+      mergeBase: sha(2),
+      ancestors: [sha(1)],
+      shots: [{ name: NAME, png: white, ...android }],
+    });
+  const native = await onNative(3);
+  await accept((await onlyShot(ctx, native)).id);
+  await aged(native.id, hoursAgo(1));
+  await accept(changed.id);
+
+  const next = await onNative(4);
+  expect(next.status).toBe("changes");
+  expect(await onlyShot(ctx, next)).toMatchObject({
+    diffStatus: "unchanged",
+    staleOf: changed.id,
+  });
+});

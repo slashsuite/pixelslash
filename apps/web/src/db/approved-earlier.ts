@@ -3,6 +3,7 @@ import { inChunks } from "./chunks";
 import type { Db } from "./db";
 import { builds, projects, snapshots, users } from "./schema";
 import { effectiveDefaultBranch, parentJoin, parentProjects } from "./effective";
+import { maskedMatch, matchColumns } from "./masked-match";
 import { buildShots } from "./schema-unchanged-shots";
 
 /**
@@ -35,9 +36,9 @@ type Build = Pick<typeof builds.$inferSelect, "id" | "projectId" | "branch">;
 const MAX_HOPS = 50;
 
 /** Baseline shot id → the shots of this build whose approval waits on it. */
-export type Waiting = Map<string, string[]>;
+type Waiting = Map<string, string[]>;
 
-export const wait = (waiting: Waiting, baselineId: string, ids: string[]) =>
+const wait = (waiting: Waiting, baselineId: string, ids: string[]) =>
   waiting.set(baselineId, [...(waiting.get(baselineId) ?? []), ...ids]);
 
 /**
@@ -50,7 +51,7 @@ function readLinks(db: Db, build: Build, ids: string[]) {
       .select({
         id: snapshots.id,
         buildId: snapshots.buildId,
-        diffStatus: snapshots.diffStatus,
+        ...matchColumns(snapshots),
         reviewState: snapshots.reviewState,
         reviewedAt: snapshots.reviewedAt,
         reviewedBy: users.login,
@@ -78,7 +79,7 @@ type Link = Awaited<ReturnType<typeof readLinks>>[number];
 const approves = (link: Link) =>
   (link.diffStatus === "changed" || link.diffStatus === "new") && link.reviewState === "accepted";
 
-async function defaultBranchOf(db: Db, projectId: string): Promise<string | undefined> {
+export async function defaultBranchOf(db: Db, projectId: string): Promise<string | undefined> {
   const [project] = await db
     .select({ defaultBranch: effectiveDefaultBranch() })
     .from(projects)
@@ -124,11 +125,13 @@ export async function pixelsOf(db: Db, keys: string[]): Promise<Map<string, stri
  * The unchanged shots of this build, waiting on the shot each was compared against, and the
  * default branch image each was measured against (null when it was not). Read through the view, so
  * a row-less shot waits on its base, the build its pixels came from; the links after it are rows.
+ * A masked match (`maskedMatch`) may not be the pixels its baseline was approved with: it waits on nothing.
  */
 async function firstHop(db: Db, buildId: string) {
   const rows = await db
     .select({
       id: buildShots.id,
+      ...matchColumns(buildShots),
       baselineSnapshotId: buildShots.baselineSnapshotId,
       mainBaselineKey: buildShots.mainBaselineKey,
     })
@@ -138,13 +141,14 @@ async function firstHop(db: Db, buildId: string) {
   const mainKeys = new Map<string, string | null>();
   for (const row of rows) {
     mainKeys.set(row.id, row.mainBaselineKey);
-    if (row.baselineSnapshotId) wait(waiting, row.baselineSnapshotId, [row.id]);
+    if (row.baselineSnapshotId && !maskedMatch(row))
+      wait(waiting, row.baselineSnapshotId, [row.id]);
   }
   return { waiting, mainKeys };
 }
 
 /** What ends a walk back through a branch's baselines, and what lets it go on. */
-export type ChainRule = {
+type ChainRule = {
   /** The link decides the shots waiting on it. */
   settles: (link: Link) => boolean;
   /** The link is the same pixels as its own baseline, so the shots wait on that one instead. */
@@ -158,7 +162,7 @@ export type ChainRule = {
  * a link that `settles` ends the walk for the shots on it (the rule's `settle` is told), one that `passes`
  * hands them to its own baseline, any other ends it with nothing.
  */
-export async function walkChain(db: Db, build: Build, start: Waiting, rule: ChainRule) {
+async function walkChain(db: Db, build: Build, start: Waiting, rule: ChainRule) {
   /** Hop `n` of the walk: read the links the shots wait on, settle or pass them on, then hop again. */
   const hop = async (waiting: Waiting, n: number): Promise<void> => {
     if (n >= MAX_HOPS || waiting.size === 0) return;
@@ -173,6 +177,32 @@ export async function walkChain(db: Db, build: Build, start: Waiting, rule: Chai
     await hop(next, n + 1);
   };
   await hop(start, 0);
+}
+
+/** An unchanged shot and the baseline shot it matched. */
+export type Open = { id: string; baselineSnapshotId: string };
+
+/**
+ * The shots whose difference from main someone already accepted. The walk goes back through the
+ * branch's earlier shots that were themselves unchanged against theirs (the same pixels, so one
+ * decision covers them all) and stops at the first that is accepted. A rejected or changed shot, a
+ * masked match (`maskedMatch`) or a shot on another branch ends it undecided. Accepting a carried change accepts its root, which is
+ * unchanged against its own baseline, so this reads `reviewState` and not `diffStatus` (the
+ * `approvedEarlier` label wants a change).
+ */
+export async function decidedOf(db: Db, build: Build, open: Open[]): Promise<Set<string>> {
+  const decided = new Set<string>();
+  const waiting: Waiting = new Map();
+  for (const shot of open) wait(waiting, shot.baselineSnapshotId, [shot.id]);
+  await walkChain(db, build, waiting, {
+    settles: (link) => link.reviewState === "accepted",
+    passes: (link) =>
+      link.reviewState === "pending" && link.diffStatus === "unchanged" && !maskedMatch(link),
+    settle: (_link, ids) => {
+      for (const id of ids) decided.add(id);
+    },
+  });
+  return decided;
 }
 
 /**
@@ -193,7 +223,7 @@ export async function approvedEarlier(db: Db, build: Build): Promise<Map<string,
   };
   const rule: ChainRule = {
     settles: approves,
-    passes: (link) => link.diffStatus === "unchanged",
+    passes: (link) => link.diffStatus === "unchanged" && !maskedMatch(link),
     settle,
   };
   await walkChain(db, build, waiting, rule);

@@ -1,7 +1,6 @@
 import type { A11yDiff } from "@slashsuite/pixelslash-engine/a11y-entry";
 import type { Composition } from "@slashsuite/pixelslash-engine/composition-entry";
-import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { nextToReviewId } from "#/lib/build-tabs";
 import { SNAPSHOT_GROUPS, reviewGroupOf } from "#/lib/snapshot-groups";
 import { STALE_FAILURE, explaining } from "#/ai/explain-pending";
@@ -9,8 +8,15 @@ import { type ApprovedEarlier, approvedEarlier } from "./approved-earlier";
 import { cacheHit } from "./cache-hit";
 import { notSkippedFlaky } from "./markers";
 import { a11yDiffsOf } from "./review-a11y";
-import { type Verdict, VERDICT_STATUSES, refreshBuildStatus, verdictOf } from "./verdict";
-import { type CarriedRoot, carriedRoots, decideGroup, groupOfShot, groupsOfBuild } from "./carried";
+import { type Verdict, VERDICT_STATUSES, verdictOf } from "./verdict";
+import {
+  type CarriedRoot,
+  type Decision,
+  carriedRoots,
+  decideGroup,
+  groupOfShot,
+  groupsOfBuild,
+} from "./carried";
 import { type Db, NotFoundError } from "./db";
 import { getProject } from "./orgs";
 import {
@@ -36,23 +42,9 @@ import {
   users,
 } from "./schema";
 import { buildShots, unchangedShots } from "./schema-unchanged-shots";
+import { refreshBuilds, refreshDecided } from "./refresh-decided";
+import { rejectBehind } from "./rejected-behind";
 import { materialise } from "./unchanged-shots";
-
-/** The builds a decision moved besides the decided one: one that is not at a verdict is left as it is. */
-async function refreshBuilds(db: Db, buildIds: string[]): Promise<void> {
-  await inOrder(buildIds, async (buildId) => {
-    await refreshBuildStatus(db, buildId);
-    return true;
-  });
-}
-
-/** The decided build's verdict. A build that left its verdict since the decision began is not reviewable. */
-async function refreshDecided(db: Db, buildId: string): Promise<Verdict> {
-  const verdict = await refreshBuildStatus(db, buildId);
-  if (verdict !== null) return verdict;
-  const [row] = await statusOfBuild(db, buildId);
-  throw new NotReviewableError(row?.status ?? "missing");
-}
 
 /** A decision's outcome: the decided build, its verdict, and every build whose status it refreshed. */
 export type Decided = { buildId: string; verdict: Verdict; buildIds: string[] };
@@ -272,7 +264,8 @@ export async function reviewSnapshot(db: Db, input: ShotDecision): Promise<Verdi
 }
 
 /**
- * `reviewSnapshot`, also naming the builds it moved: the carried shots' builds as well (PS-23).
+ * `reviewSnapshot`, also naming the builds it moved: the carried shots' builds as well (PS-23),
+ * and those of the shots a rejection reaches behind it (`rejectBehind`).
  * Only a member of the project's org may decide; anyone else gets the not-found of a missing project.
  */
 export async function decideShot(
@@ -283,23 +276,36 @@ export async function decideShot(
   const shot = await reviewableSnapshot(db, input.projectId, input.snapshotId);
   // A row-less shot gets its row here, so the decision (and who made it) is written to it.
   const snapshotId = await materialise(db, input.snapshotId);
-  const decision = { reviewState: input.state, reviewedBy: input.userId, reviewedAt: new Date() };
-  const written = await db
+  const decision: Decision = {
+    reviewState: input.state,
+    reviewedBy: input.userId,
+    reviewedAt: new Date(),
+  };
+  // The same decision again keeps the first one's time, which a `ci` pick reads (`openParent`, `asItStood`), and its reviewer if it has one.
+  // Not a person's first accept of a `changed` shot the server accepted: that is when a native twin goes stale (`changeCauses`).
+  const again =
+    shot.reviewState === input.state && (shot.reviewedBy !== null || shot.diffStatus !== "changed");
+  const root = shot.carriedFrom ?? snapshotId;
+  const at = { projectId: input.projectId, buildId: shot.buildId, root };
+  const behind = input.state === "rejected" ? await rejectBehind(db, at, decision) : [];
+  const write = db
     .update(snapshots)
-    .set(decision)
+    .set(again ? { reviewedBy: sql`coalesce(${snapshots.reviewedBy}, ${input.userId})` } : decision)
     .where(
       and(
         eq(snapshots.id, snapshotId),
         inArray(snapshots.buildId, whileReviewable(db, shot.buildId)),
       ),
     )
-    .returning({ id: snapshots.id });
+    .returning({ buildId: snapshots.buildId });
+  // One transaction: the shots behind a rejected masked match are rejected with it, or not at all.
+  const [written, ...rest] = await db.batch([write, ...behind]);
   if (written.length === 0) {
     const [row] = await statusOfBuild(db, shot.buildId);
     throw new NotReviewableError(row?.status ?? "missing");
   }
-  const group = groupOfShot(shot.carriedFrom ?? snapshotId);
-  const moved = await decideGroup(db, input.projectId, group, decision);
+  const group = await decideGroup(db, input.projectId, groupOfShot(root), decision);
+  const moved = [...new Set([...group, ...rest.flat().map((row) => row.buildId)])];
   await refreshBuilds(db, moved);
   const verdict = await refreshDecided(db, shot.buildId);
   return { buildId: shot.buildId, snapshotId, verdict, buildIds: [shot.buildId, ...moved] };
