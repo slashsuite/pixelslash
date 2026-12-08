@@ -9,14 +9,8 @@ import { signInGithubUser } from "./users";
 import { NotFoundError } from "./db";
 import { snapshots as snapshotRows } from "./schema";
 import { listBuilds } from "./build-list";
-import {
-  NotReviewableError,
-  acceptAllSnapshots,
-  buildView,
-  decideAll,
-  decideShot,
-  reviewSnapshot,
-} from "./review";
+import { acceptAllSnapshots, buildView, decideAll, decideShot, reviewSnapshot } from "./review";
+import { NotReviewableError } from "./reviewable";
 import { isFirstBuild } from "./first-build";
 import { must } from "#/test/must";
 

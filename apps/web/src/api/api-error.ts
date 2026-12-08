@@ -3,7 +3,7 @@ import { NotFoundError } from "#/db/db";
 import { InheritedFromParentError } from "#/db/effective";
 import { SubprojectDepthError } from "#/db/orgs";
 import { PlanLimitError } from "#/db/plan-limits";
-import { NotReviewableError } from "#/db/review";
+import { NotReviewableError } from "#/db/reviewable";
 import { UnknownSubprojectError } from "./build-target";
 import { NoRecoveryError } from "#/diff/process";
 import { reportError } from "#/server/sentry";

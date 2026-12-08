@@ -1,4 +1,4 @@
-import type { BatchItem } from "drizzle-orm/batch";
+import type { BatchItem, BatchResponse } from "drizzle-orm/batch";
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
 
 /**
@@ -7,7 +7,9 @@ import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
  * `batch` runs its statements in order as one transaction: all of them or none.
  */
 export type Db = BaseSQLiteDatabase<"async", unknown> & {
-  batch(batch: readonly [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]]): Promise<unknown>;
+  batch<U extends BatchItem<"sqlite">, T extends Readonly<[U, ...U[]]>>(
+    batch: T,
+  ): Promise<BatchResponse<T>>;
 };
 
 /** Thrown when a row does not exist or the viewer may not see it; the two are one 404. */

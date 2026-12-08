@@ -5,6 +5,7 @@ import { type Baselines, type PickOptions, selectBaselines, snapshotKeyOf } from
 import type { Build } from "#/db/builds";
 import type { Db } from "#/db/db";
 import { type HoldShot, entryKeyed, heldBase, holdOf, holdsFor } from "#/db/held-entries";
+import { heldShot } from "#/db/markers";
 import { snapshots } from "#/db/schema";
 import { buildShots, unchangedShots } from "#/db/schema-unchanged-shots";
 import { WRITES_PER_BATCH } from "#/db/snapshot-writes";
@@ -86,7 +87,12 @@ export async function shotsToMeasure(
   build: Build,
   options: PickOptions,
 ): Promise<{ rows: SnapshotRow[]; baselines: Baselines }> {
-  const read = () => db.select().from(snapshots).where(eq(snapshots.buildId, build.id));
+  // Not a removed marker that outlived `clearMarkers`: its shot is still removed.
+  const read = () =>
+    db
+      .select()
+      .from(snapshots)
+      .where(and(eq(snapshots.buildId, build.id), heldShot()));
   const rows = await read();
   const entries = await entriesOf(db, build.id);
   const keys = new Set([...rows, ...entries].map(snapshotKeyOf));

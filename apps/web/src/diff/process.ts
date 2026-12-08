@@ -396,7 +396,7 @@ export async function processBuild(deps: ProcessDeps, build: Build): Promise<Pro
   if (!(await claim(deps.db, build, { ci, startedAt: timer.startedAt })))
     return heldElsewhere(deps.db, build, ci);
   try {
-    await clearMarkers(deps, build);
+    await clearMarkers(deps, build, project);
     const { rows, baselines } = await timeIf(deps.timer, "baselines", () =>
       shotsToMeasure(deps.db, build, pickOptions(build, ci)),
     );

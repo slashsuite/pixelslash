@@ -116,6 +116,19 @@ test("a shot that is its own root is carried by the branch's next build, and one
   expect((await now(ctx, third)).status).toBe("passed");
 });
 
+test("an accepted shot that is its own root keeps its accept when it is re-run", async () => {
+  const { ctx } = await onMain();
+  const build = await branch(ctx, 10, 10);
+  const { id } = await onlyShot(ctx, build);
+  await decide(ctx, id, "accepted");
+  expect((await rerunShots(deps(ctx), await now(ctx, build), id)).status).toBe("passed");
+  expect(await onlyShot(ctx, build)).toMatchObject({
+    reviewState: "accepted",
+    reviewedBy: ctx.userId,
+    carriedFrom: id,
+  });
+});
+
 test("a main shot whose own root is deleted is not the root of two branches", async () => {
   const { ctx, older } = await onMain();
   // A flaky shot settled on main keeps the id of the one it repeated after retention deletes that.

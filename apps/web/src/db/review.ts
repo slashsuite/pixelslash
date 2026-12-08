@@ -1,7 +1,7 @@
 import type { A11yDiff } from "@slashsuite/pixelslash-engine/a11y-entry";
 import type { Composition } from "@slashsuite/pixelslash-engine/composition-entry";
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import { nextToReviewId } from "#/lib/build-tabs";
 import { SNAPSHOT_GROUPS, reviewGroupOf } from "#/lib/snapshot-groups";
 import { STALE_FAILURE, explaining } from "#/ai/explain-pending";
@@ -13,6 +13,14 @@ import { type Verdict, VERDICT_STATUSES, refreshBuildStatus, verdictOf } from ".
 import { type CarriedRoot, carriedRoots, decideGroup, groupOfShot, groupsOfBuild } from "./carried";
 import { type Db, NotFoundError } from "./db";
 import { getProject } from "./orgs";
+import {
+  NotReviewableError,
+  REVIEWABLE,
+  reviewableBuildId,
+  reviewableSnapshot,
+  statusOfBuild,
+  whileReviewable,
+} from "./reviewable";
 import {
   type AiReview,
   type BuildStatus,
@@ -28,7 +36,7 @@ import {
   users,
 } from "./schema";
 import { buildShots, unchangedShots } from "./schema-unchanged-shots";
-import { materialise, shotById } from "./unchanged-shots";
+import { materialise } from "./unchanged-shots";
 
 /** The builds a decision moved besides the decided one: one that is not at a verdict is left as it is. */
 async function refreshBuilds(db: Db, buildIds: string[]): Promise<void> {
@@ -42,23 +50,12 @@ async function refreshBuilds(db: Db, buildIds: string[]): Promise<void> {
 async function refreshDecided(db: Db, buildId: string): Promise<Verdict> {
   const verdict = await refreshBuildStatus(db, buildId);
   if (verdict !== null) return verdict;
-  const [row] = await db
-    .select({ status: builds.status })
-    .from(builds)
-    .where(eq(builds.id, buildId));
+  const [row] = await statusOfBuild(db, buildId);
   throw new NotReviewableError(row?.status ?? "missing");
 }
 
 /** A decision's outcome: the decided build, its verdict, and every build whose status it refreshed. */
 export type Decided = { buildId: string; verdict: Verdict; buildIds: string[] };
-
-/** A build still uploading, processing or errored has no verdict to review. */
-export class NotReviewableError extends Error {
-  constructor(status: string) {
-    super(`build is ${status}: only a diffed build can be reviewed`);
-    this.name = "NotReviewableError";
-  }
-}
 
 export type SnapshotView = CarriedRoot & {
   id: string;
@@ -262,35 +259,6 @@ export async function buildView(db: Db, projectId: string, buildId: string): Pro
   return { build, snapshots: ordered, summaryPending: explaining(build.aiSummaryQueuedAt, now) };
 }
 
-async function reviewableBuildId(db: Db, projectId: string, buildId: string): Promise<string> {
-  const [row] = await db
-    .select({ id: builds.id, status: builds.status })
-    .from(builds)
-    .where(and(eq(builds.id, buildId), eq(builds.projectId, projectId)));
-  if (!row) throw new NotFoundError("build");
-  if (row.status !== "changes" && row.status !== "passed") throw new NotReviewableError(row.status);
-  return row.id;
-}
-
-async function reviewableSnapshot(
-  db: Db,
-  projectId: string,
-  snapshotId: string,
-): Promise<{ buildId: string; carriedFrom: string | null }> {
-  const [row] = await db
-    .select({
-      buildId: buildShots.buildId,
-      carriedFrom: buildShots.carriedFrom,
-      status: builds.status,
-    })
-    .from(buildShots)
-    .innerJoin(builds, eq(builds.id, buildShots.buildId))
-    .where(and(shotById(snapshotId), eq(builds.projectId, projectId)));
-  if (!row) throw new NotFoundError("snapshot");
-  if (row.status !== "changes" && row.status !== "passed") throw new NotReviewableError(row.status);
-  return row;
-}
-
 type ShotDecision = {
   projectId: string;
   snapshotId: string;
@@ -316,7 +284,20 @@ export async function decideShot(
   // A row-less shot gets its row here, so the decision (and who made it) is written to it.
   const snapshotId = await materialise(db, input.snapshotId);
   const decision = { reviewState: input.state, reviewedBy: input.userId, reviewedAt: new Date() };
-  await db.update(snapshots).set(decision).where(eq(snapshots.id, snapshotId));
+  const written = await db
+    .update(snapshots)
+    .set(decision)
+    .where(
+      and(
+        eq(snapshots.id, snapshotId),
+        inArray(snapshots.buildId, whileReviewable(db, shot.buildId)),
+      ),
+    )
+    .returning({ id: snapshots.id });
+  if (written.length === 0) {
+    const [row] = await statusOfBuild(db, shot.buildId);
+    throw new NotReviewableError(row?.status ?? "missing");
+  }
   const group = groupOfShot(shot.carriedFrom ?? snapshotId);
   const moved = await decideGroup(db, input.projectId, group, decision);
   await refreshBuilds(db, moved);
@@ -368,18 +349,26 @@ export async function decideAll(db: Db, input: BuildDecision): Promise<Decided> 
     reviewedBy: input.userId,
     reviewedAt: new Date(),
   } as const;
-  await db
+  const open = whileReviewable(db, buildId);
+  const rows = db
     .update(snapshots)
     .set(decision)
     // A skipped flaky shot is never accepted in bulk (ob 1724): its baseline does not move.
     .where(
-      and(eq(snapshots.buildId, buildId), ne(snapshots.reviewState, "accepted"), notSkippedFlaky()),
+      and(
+        inArray(snapshots.buildId, open),
+        ne(snapshots.reviewState, "accepted"),
+        notSkippedFlaky(),
+      ),
     );
   // The build's row-less shots, in one statement: an entry is never flaky, so none is skipped.
-  await db
+  const entries = db
     .update(unchangedShots)
     .set(decision)
-    .where(and(eq(unchangedShots.buildId, buildId), ne(unchangedShots.reviewState, "accepted")));
+    .where(and(inArray(unchangedShots.buildId, open), ne(unchangedShots.reviewState, "accepted")));
+  // One transaction, so the status read is the one both writes saw: no row written is no refusal.
+  const [, , [at]] = await db.batch([rows, entries, statusOfBuild(db, buildId)]);
+  if (!at || !REVIEWABLE.includes(at.status)) throw new NotReviewableError(at?.status ?? "missing");
   const group = groupsOfBuild(db, buildId);
   const moved = await decideGroup(db, input.projectId, group, decision);
   await refreshBuilds(db, moved);
