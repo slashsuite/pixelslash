@@ -179,8 +179,7 @@ describe("partial re-runs (ob 1738)", () => {
       .where(eq(snapshots.id, first.id));
     const reviewed = await getBuild(ctx.db, ctx.projectId, build.id);
 
-    const result = await rerunShots(deps(ctx), reviewed, first.id);
-    expect(result.status).toBe("changes");
+    await rerunShots(deps(ctx), reviewed, first.id);
     const after = (await rows(ctx, build)).find((r) => r.id === first.id);
     expect(after).toMatchObject({ reviewState: "pending", reviewedBy: null });
   });

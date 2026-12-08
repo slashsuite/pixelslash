@@ -184,15 +184,15 @@ async function diffOne(
   baseline: Baseline | undefined,
 ): Promise<void> {
   if (!baseline?.carry) return measureAgainst(deps, compare, shot, baseline?.shot);
-  if (baseline.shot.envFingerprint === shot.envFingerprint) {
-    const measured = await compare(shot, baseline.shot);
-    if (!measured.changed)
-      return storeDiff(deps, shot, measured, {
-        baseline: baseline.shot,
-        carriedFrom: baseline.carry,
-      });
-  }
-  await measureAgainst(deps, compare, shot, baseline.accepted);
+  if (baseline.shot.envFingerprint !== shot.envFingerprint)
+    return measureAgainst(deps, compare, shot, baseline.accepted);
+  const measured = await compare(shot, baseline.shot);
+  if (!measured.changed)
+    return storeDiff(deps, shot, measured, {
+      baseline: baseline.shot,
+      carriedFrom: baseline.carry,
+    });
+  await measureAgainst(deps, deps.carries.past(baseline.shot, compare), shot, baseline.accepted);
 }
 
 type FailedShot = { reason: string; refused: boolean };

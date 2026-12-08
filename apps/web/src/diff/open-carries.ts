@@ -1,14 +1,33 @@
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
-import { type Baseline, type Baselines, baselineFor, snapshotKeyOf } from "#/db/baselines";
+import {
+  type Baseline,
+  type BaselineSnapshot,
+  type Baselines,
+  baselineFor,
+  snapshotKeyOf,
+} from "#/db/baselines";
 import { chunk, inChunks } from "#/db/chunks";
 import type { Db } from "#/db/db";
 import { snapshots } from "#/db/schema";
-import type { SnapshotRow } from "./compare";
+import type { Comparer, SnapshotRow } from "./compare";
 
 /** A shot that waits for a decision on a change it carries. */
 export const waitsOnCarry = (shot: SnapshotRow) =>
   shot.reviewState === "pending" && shot.carriedFrom !== null;
+
+/**
+ * The shot a stored result has to be against to stand. Under an undecided pick that is the accepted
+ * shot, and only once the two were compared (or cannot be, from another environment): the shot may
+ * hold the very change that is undecided.
+ */
+function standsAgainst(shot: SnapshotRow, baseline: Baseline | undefined) {
+  if (!baseline?.carry) return baseline?.shot;
+  const { shot: pick, accepted } = baseline;
+  const compared =
+    pick.envFingerprint !== shot.envFingerprint || shot.diffResult?.differsFrom === pick.id;
+  return compared ? accepted : undefined;
+}
 
 /**
  * The branch shots that came into a run waiting on a carried change. Such a shot keeps its carry
@@ -36,13 +55,22 @@ export class OpenCarries {
     return main?.id === baselineId ? null : this.unmeasured(shot);
   }
 
+  /** `compare` for a shot that differs from the undecided `pick`: a result that keeps a carry says so. */
+  past(pick: BaselineSnapshot, compare: Comparer): Comparer {
+    return async (shot, baseline) => {
+      const measured = await compare(shot, baseline);
+      if (measured.changed || this.unchanged(shot, baseline.id) === null) return measured;
+      return { ...measured, diffResult: { ...measured.diffResult, differsFrom: pick.id } };
+    };
+  }
+
   /**
    * Whether a result (or a re-baseline) with a kept carry is against the shot it would be measured
    * against now. It is not measured again, or a build resumed at its budget would measure the same
    * shots every run.
    */
   stands(shot: SnapshotRow, baseline: Baseline | undefined): boolean {
-    const against = baseline?.carry ? baseline.accepted : baseline?.shot;
+    const against = standsAgainst(shot, baseline);
     if (against === undefined || shot.baselineSnapshotId !== against.id) return false;
     if (shot.rebaselineNeeded) return this.unmeasured(shot) !== null;
     return shot.diffStatus === "unchanged" && this.unchanged(shot, against.id) !== null;

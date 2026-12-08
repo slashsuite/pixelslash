@@ -263,3 +263,70 @@ describe("a pending carrier whose re-diff errored, re-run with main not measured
     expect((await named(ctx, last)).carriedFrom).toBe(root);
   });
 });
+
+/**
+ * Main is white. The branch's `red` is undecided, then `redAndLow` ended errored, then `last` of the
+ * given pixels was found unchanged against `red` and carries it. A failed re-diff of `support` has
+ * errored `last`, so it can be resumed.
+ */
+async function carrierPastErrored(png: Shot["png"]) {
+  const ctx = await context();
+  const faint = { x: 1, y: 1, w: 1, h: 1, rgb: [254, 254, 254] as [number, number, number] };
+  const support = { name: "support", png: shot({ blocks: [faint] }) };
+  await onMain(ctx, [{ png: white }, { name: "support", png: white }]);
+  const first = await onFeat(ctx, 2, [{ png: red }, support]);
+  const errored = await upload(
+    ctx,
+    { branch: "feat", commit: sha(3), mergeBase: sha(1), shots: [{ png: redAndLow }, support] },
+    { diff: failingDiff },
+  );
+  expect(errored.status).toBe("errored");
+  const last = await onFeat(ctx, 4, [{ png, diff: under100 }, support]);
+  const root = (await named(ctx, first)).id;
+  expect(await named(ctx, last)).toMatchObject({ diffStatus: "unchanged", carriedFrom: root });
+  expect(await rerun(ctx, last, "support", { diff: failingDiff })).toBe("errored");
+  return { ctx, first, errored, last };
+}
+
+describe("a pending carrier, resumed once a newer shot of its branch is undecided", () => {
+  test.each([["resume", "accept"] as const, ["accept", "resume"] as const])(
+    "is compared with that shot and carries it (%s, then %s)",
+    async (one, two) => {
+      const { ctx, first, errored, last } = await carrierPastErrored(redAndLow);
+      const steps = {
+        resume: () => rerun(ctx, errored, null),
+        accept: () => decide(ctx, first, "accepted"),
+      };
+      await steps[one]();
+      await steps[two]();
+      expect((await now(ctx, errored)).status).toBe("changes");
+      const open = (await named(ctx, errored)).id;
+      expect(await named(ctx, errored)).toMatchObject({ reviewState: "pending" });
+      expect(await rerun(ctx, last, null)).toBe("changes");
+      expect(await named(ctx, last)).toMatchObject({ reviewState: "pending", carriedFrom: open });
+      const next = await onFeat(ctx, 5, [{ png: redAndLow, diff: under100 }]);
+      expect(next.status).toBe("changes");
+    },
+  );
+
+  test("one that differs from it is compared with it once, not by every run the budget stops", async () => {
+    // 36 px from the accepted `red`, and 72 px from the undecided `redAndLow`.
+    const { ctx, first, errored, last } = await carrierPastErrored(shot({ blocks: [BLOCK, HIGH] }));
+    await decide(ctx, first, "accepted");
+    // A root nobody accepted, so only the comparison with main answers it.
+    await setShot(ctx, last, "pricing", {
+      carriedFrom: "deleted",
+      diffOptions: { minChangedPixels: 50 },
+    });
+    expect(await rerun(ctx, errored, null)).toBe("changes");
+    await setShot(ctx, last, "support", { diffStatus: null });
+    expect(await rerun(ctx, last, null, { now: spentBudget() })).toBe("errored");
+    expect(await named(ctx, last)).toMatchObject({
+      diffStatus: "unchanged",
+      baselineSnapshotId: (await named(ctx, first)).id,
+      carriedFrom: "deleted",
+    });
+    expect(await rerun(ctx, last, null, { now: spentBudget() })).toBe("changes");
+    expect((await named(ctx, last)).carriedFrom).toBe("deleted");
+  });
+});
