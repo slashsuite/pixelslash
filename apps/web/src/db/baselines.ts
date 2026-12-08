@@ -5,6 +5,7 @@ import { pixelsOf } from "./approved-earlier";
 import { inChunks } from "./chunks";
 import { heldShot, notSkippedFlaky } from "./markers";
 import { commitsInReach, nearestFirst, openParent, parentShots } from "./parent-shots";
+import { pastRejectedMatches } from "./rejected-matches";
 import { builds, type IgnoreRect } from "./schema";
 import { buildShots } from "./schema-unchanged-shots";
 import { amongBuilds } from "./unchanged-shots";
@@ -17,7 +18,8 @@ import { amongBuilds } from "./unchanged-shots";
  *    that holds the key and was not rejected. A re-run of one commit is therefore 0 changed, and
  *    the shot carries forward after a rebase or an amend too, as long as main's shot for the key
  *    is still the one that previous shot was measured against (`mainMoved`). Once main has moved
- *    on, the previous shot shows main's own change as the branch's, so the key takes rule 2.
+ *    on, the previous shot shows main's own change as the branch's, so the key takes rule 2. A
+ *    rejected masked match takes the branch's older shots of its key out (`pastRejectedMatches`).
  * 2. Else the shot in the accepted build at the nearest of the merge-base and its ancestors (the
  *    CLI sends up to 200, so a project that CI skipped for a long stretch of main still finds its
  *    last build; ob 1788). Within one commit, the newest build. Nothing newer than the merge-base
@@ -388,8 +390,8 @@ export function baselineFor(
 /**
  * `decidedBy`: only builds decided by then (`decided_at`) are candidates. A `ci` project passes
  * its build's `createdAt`, so the pick `POST /baselines` gave the CLI is the one finalise makes,
- * even when a build it could pick reaches its verdict, or a parent branch's open shot is accepted,
- * during the upload.
+ * even when a build it could pick reaches its verdict, a parent branch's open shot is accepted, or
+ * a masked match on this branch is rejected, during the upload.
  */
 export type PickOptions = { decidedBy?: Date };
 
@@ -406,7 +408,8 @@ export async function selectBaselines(
   const candidates = await queryCandidates(db, build, options);
   if (candidates.length === 0) return emptyBaselines();
   const baselineBuildId = primaryBuild(build, candidates);
-  const inPlay = await pastOpenParents(db, build, options, candidates);
+  const own = await pastRejectedMatches(db, build, options, candidates);
+  const inPlay = await pastOpenParents(db, build, options, own);
   const main = pickMain(inPlay, build);
   return {
     byKey: pick(inPlay, build, main, await mainMovedTest(db, inPlay, build)),

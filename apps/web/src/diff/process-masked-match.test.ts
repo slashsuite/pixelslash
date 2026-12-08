@@ -2,54 +2,20 @@ import { setTimeout } from "node:timers/promises";
 import { eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 import { approvedEarlier } from "#/db/approved-earlier";
-import { type Build, getBuild } from "#/db/builds";
+import type { Build } from "#/db/builds";
 import { reviewSnapshot } from "#/db/review";
 import { builds } from "#/db/schema";
 import { OpenCarries } from "./open-carries";
 import { stands } from "./stands";
 import { begin, ciProject, noDiff, run, send } from "./test-ci";
-import { type Ctx, type Shot, context, onlyShot, sha, upload } from "./test-builds";
-import { RED, shot } from "./test-shots";
+import { type Ctx, context, onlyShot, sha, upload } from "./test-builds";
+import { blocks, decide, everywhere, now, onBranch, onMain, rightHalf, white } from "./test-masked";
 
 /**
  * A difference from main that only an earlier shot's ignore area hid is never passed unseen: not by
  * an accept of another change on the branch, and not by a branch stacked on it. Main holds the page
  * twice, the older shot with an ignore area over all of it and the newer with none.
  */
-
-const white = shot();
-const blocks = (...xs: number[]) =>
-  shot({ blocks: xs.map((x) => ({ x, y: 20, w: 6, h: 6, rgb: RED })) });
-const everywhere = [{ x: 0, y: 0, width: 64, height: 48 }];
-/** Runs past the right edge, so the engine clips it. */
-const rightHalf = [{ x: 32, y: 0, width: 64, height: 48 }];
-
-const now = (ctx: Ctx, build: Build) => getBuild(ctx.db, ctx.projectId, build.id);
-const decide = async (ctx: Ctx, build: Build, state: "accepted" | "rejected") =>
-  reviewSnapshot(ctx.db, {
-    projectId: ctx.projectId,
-    userId: ctx.userId,
-    snapshotId: (await onlyShot(ctx, build)).id,
-    state,
-  });
-
-async function onMain() {
-  const ctx = await context();
-  const one = { branch: "main", commit: sha(1), shots: [{ png: white, ignore: everywhere }] };
-  await upload(ctx, one);
-  const two = { branch: "main", commit: sha(2), ancestors: [sha(1)], shots: [{ png: white }] };
-  return { ctx, newer: await upload(ctx, two) };
-}
-
-/** A build of `feat/x` on main's newer commit. */
-const onBranch = (ctx: Ctx, commit: number, sent: Shot) =>
-  upload(ctx, {
-    branch: "feat/x",
-    commit: sha(commit),
-    mergeBase: sha(2),
-    ancestors: [sha(1)],
-    shots: [sent],
-  });
 
 /**
  * The branch's first build, made on main's older commit: it passes. Its shot is a row of its own,
