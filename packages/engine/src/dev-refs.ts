@@ -5,6 +5,7 @@ import { PNG } from "pngjs";
 import type { Feature, FeatureRef, Variant } from "./config.ts";
 import type { DevIteration, DevStore } from "./dev-store.ts";
 import { type FetchLike, fetchFigmaFrame } from "./figma.ts";
+import { inOrder } from "./in-order.ts";
 
 /**
  * A `pixelslash dev` feature's spec and references, resolved (ob 1741). A ref is expanded to one
@@ -129,9 +130,13 @@ export async function resolveRefs(
 ): Promise<DevRef[]> {
   const r: Resolve = { ...opts, fetched: new Set() };
   const out: DevRef[] = [];
-  for (const ref of feature?.refs ?? [])
-    for (const v of opts.variants)
-      if (applies(ref, v)) out.push(await oneRef(ref, v, out.length, r));
+  const wanted = (feature?.refs ?? []).flatMap((ref) =>
+    opts.variants.filter((v) => applies(ref, v)).map((v) => ({ ref, v })),
+  );
+  await inOrder(wanted, async ({ ref, v }, index) => {
+    out.push(await oneRef(ref, v, index, r));
+    return true;
+  });
   return out;
 }
 
