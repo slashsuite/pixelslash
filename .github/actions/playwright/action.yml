@@ -47,14 +47,15 @@ runs:
         key: playwright-${{ runner.os }}-${{ steps.key.outputs.image }}-${{ steps.key.outputs.version }}-${{ inputs.browser }}
 
     # Warm: the packages the image lacks are already in the cache, so install them with no network.
-    # An empty folder means the image already had every package.
+    # An empty folder means the image already had every package. --auto-deconfigure lets a package that
+    # breaks the image's older copy of another go in first, since that other one is upgraded in the same run.
     - name: Restore the system libraries from the cache
       if: steps.cache.outputs.cache-hit == 'true'
       shell: bash
       run: |
         set -euo pipefail
         if compgen -G "$HOME/.cache/playwright-debs/*.deb" > /dev/null; then
-          sudo DEBIAN_FRONTEND=noninteractive dpkg -i "$HOME"/.cache/playwright-debs/*.deb
+          sudo DEBIAN_FRONTEND=noninteractive dpkg -i --auto-deconfigure "$HOME"/.cache/playwright-debs/*.deb
         fi
 
     # Cold: Playwright's own install-deps, so the package set is the one --with-deps installs, by
