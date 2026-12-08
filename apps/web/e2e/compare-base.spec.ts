@@ -64,6 +64,9 @@ test("a carried shot opens on Against main and switches to the earlier build by 
     await expect(page.getByTestId("base-summary")).toContainText(
       /\d+ changed px .* in \d+ regions?/,
     );
+    // The panel is folded away at Fit; it counts the comparison on screen.
+    await page.getByRole("button", { name: "Side panel" }).click();
+    await expect(page.getByTestId("changed-px")).toBeVisible();
   });
 
   await test.step("the arrow key moves to the earlier build, which has nothing to diff", async () => {
@@ -78,6 +81,8 @@ test("a carried shot opens on Against main and switches to the earlier build by 
     await expect(page.getByTestId("base-summary")).toHaveText(
       "No change: identical bytes, not diffed.",
     );
+    await expect(page.getByTestId("changed-px")).toHaveCount(0);
+    await expect(page.getByText("Not measured: identical bytes")).toBeVisible();
     await expect(page.locator(LABEL).first().getByRole("link")).toBeVisible();
   });
 });

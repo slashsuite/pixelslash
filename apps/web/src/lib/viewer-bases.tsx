@@ -28,6 +28,8 @@ export type Base = {
   mainUrl: string | null;
   diffUrl: string | null;
   result: DiffResult | null;
+  /** Whether `result` is the shot's own diff, the one its provenance fields describe, not main's separate one. */
+  own: boolean;
   /** What was measured, in a line; null when nothing was. */
   summary: string | null;
 };
@@ -115,6 +117,7 @@ export function basesOf(input: BasesInput, format: Format, link?: BuildLink): Ba
     mainUrl: images.main,
     diffUrl: images.diff,
     result: snapshot.diffResult,
+    own: true,
     summary: null,
   };
   const status = snapshot.mainDiffStatus;
@@ -124,6 +127,7 @@ export function basesOf(input: BasesInput, format: Format, link?: BuildLink): Ba
     // No diff image is stored against main; the boxes are drawn from the stored result.
     diffUrl: null,
     result: snapshot.mainDiffResult,
+    own: false,
     summary: summaryOf(snapshot.mainDiffResult, status, format),
   };
   // Main's own baseline (or no baseline at all): the pane says what it always said.
@@ -153,10 +157,17 @@ export function basesOf(input: BasesInput, format: Format, link?: BuildLink): Ba
   return { options: [main, earlier], initial: onMain ? "main" : "build", note: null };
 }
 
-/** The option chosen, else the one the viewer opens on; a choice made on another shot is ignored. */
+/** The option chosen, else the one the viewer opens on. */
 export function chosenBase(bases: Bases, chosen: BaseId | null): Base {
   const [first] = bases.options;
   if (!first) throw new Error("a shot always has one comparison");
   const find = (id: BaseId) => bases.options.find((option) => option.id === id);
   return (chosen && find(chosen)) || find(bases.initial) || first;
 }
+
+/** A comparison the reviewer chose, and the shot they chose it on. */
+export type PickedBase = { snapshotId: string; id: BaseId };
+
+/** The comparison on screen for this shot; a choice made on another shot is ignored. */
+export const shownBase = (bases: Bases, picked: PickedBase | null, snapshotId: string): Base =>
+  chosenBase(bases, picked?.snapshotId === snapshotId ? picked.id : null);

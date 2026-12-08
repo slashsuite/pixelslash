@@ -23,6 +23,11 @@ import { formatDateTime, formatNumber, formatPercent } from "#/lib/format";
 import { regionCounts } from "#/lib/region-counts";
 import { awaitsDecision, differsFromMainOnly, mainDifference } from "#/lib/snapshot-groups";
 import type { TwinEntry } from "#/lib/twins";
+import type { Base } from "#/lib/viewer-bases";
+
+/** The comparison the viewer shows: the Measured blocks say what it measured. */
+type Shown = Pick<Base, "own" | "result" | "summary">;
+type Measured = { snapshot: SnapshotView; shown: Shown };
 
 function sizeLine(result: NonNullable<SnapshotView["diffResult"]>, main: string, branch: string) {
   if (result.settledBy) return `${IDENTICAL_NOTE}; both shots are ${main}.`;
@@ -32,8 +37,8 @@ function sizeLine(result: NonNullable<SnapshotView["diffResult"]>, main: string,
 }
 
 /** Both sizes whenever they differ; the overlap is what the diff measured (invariant 1). */
-function SizeLine({ snapshot }: { snapshot: SnapshotView }) {
-  const result = snapshot.diffResult;
+function SizeLine({ snapshot, shown }: Measured) {
+  const { result } = shown;
   let line = "Not compared: this shot has no baseline in a matching environment.";
   if (snapshot.diffStatus === "removed")
     line = "Removed: not compared. The baseline image is shown; it never blocks the build.";
@@ -41,6 +46,8 @@ function SizeLine({ snapshot }: { snapshot: SnapshotView }) {
     line = "No baseline: this shot is new, so nothing was compared.";
   if (snapshot.rebaselineNeeded)
     line = "Not compared: the baseline came from a different environment.";
+  // Main's own comparison has no result only when main has no such shot, which its summary says.
+  if (!shown.own && shown.summary) line = shown.summary;
   if (result) {
     const main = `${result.mainWidth}×${result.mainHeight}`;
     const branch = `${result.branchWidth}×${result.branchHeight}`;
@@ -58,14 +65,14 @@ function SizeLine({ snapshot }: { snapshot: SnapshotView }) {
  * never "0 changed"). The size line is here whenever the sizes differ, so the overlap note is never
  * behind a disclosure (invariant 1).
  */
-function Summary({ snapshot }: { snapshot: SnapshotView }) {
-  const result = snapshot.diffResult;
+function Summary({ snapshot, shown }: Measured) {
+  const { result } = shown;
   let body: ReactNode;
   if (!result) {
     body = (
       <>
         <Text strong>Not measured</Text>
-        {snapshot.diffError && (
+        {shown.own && snapshot.diffError && (
           <Text data-testid="diff-error" tone="danger">
             {snapshot.diffError}
           </Text>
@@ -94,22 +101,23 @@ function Summary({ snapshot }: { snapshot: SnapshotView }) {
         Measured
       </Overline>
       {body}
-      {topSize(snapshot) && <SizeLine snapshot={snapshot} />}
+      {topSize(result) && <SizeLine snapshot={snapshot} shown={shown} />}
     </Stack>
   );
 }
 
 /** The size line sits in the summary unless it only restates matching sizes of a measured diff. */
-const topSize = (snapshot: SnapshotView) => {
-  const result = snapshot.diffResult;
-  return !result || result.sizeChanged || Boolean(result.settledBy);
-};
+const topSize = (result: Shown["result"]) =>
+  !result || result.sizeChanged || Boolean(result.settledBy);
 
-/** The rest of what the diff measured, and who measured it: in Details. */
-function MeasuredDetails({ snapshot }: { snapshot: SnapshotView }) {
-  const result = snapshot.diffResult;
+/**
+ * The rest of what the diff measured, and who measured it: in Details. Who is stored for the shot's
+ * own diff only, so main's separate comparison leaves it out.
+ */
+function MeasuredDetails({ snapshot, shown }: Measured) {
+  const { result } = shown;
   const counts = result && !result.settledBy;
-  if (!counts && !snapshot.measuredBy) return null;
+  if (!counts && !(shown.own && snapshot.measuredBy)) return null;
   return (
     <Stack as="section" gap="xs">
       <Overline as="h2" tone="muted">
@@ -126,9 +134,9 @@ function MeasuredDetails({ snapshot }: { snapshot: SnapshotView }) {
             <KeyValue label="Compared at">{`${result.width}×${result.height}`}</KeyValue>
           </>
         )}
-        <Provenance snapshot={snapshot} />
+        {shown.own && <Provenance snapshot={snapshot} />}
       </KeyValueList>
-      {!topSize(snapshot) && <SizeLine snapshot={snapshot} />}
+      {!topSize(result) && <SizeLine snapshot={snapshot} shown={shown} />}
     </Stack>
   );
 }
@@ -264,6 +272,7 @@ export function SidePanel({
   projectId,
   buildId,
   snapshot,
+  shown,
   options,
   reviewable,
   status,
@@ -275,6 +284,7 @@ export function SidePanel({
   projectId: string;
   buildId: string;
   snapshot: SnapshotView;
+  shown: Shown;
   options: DiffOptions;
   reviewable: boolean;
   status: string;
@@ -292,7 +302,7 @@ export function SidePanel({
       {!reviewable && (
         <Text tone="muted">This build is {status}; a new build is needed to review it.</Text>
       )}
-      <Summary snapshot={snapshot} />
+      <Summary snapshot={snapshot} shown={shown} />
       <Carried projectId={projectId} snapshot={snapshot} />
       <ApprovedEarlier projectId={projectId} snapshot={snapshot} />
       <TwinsRow projectId={projectId} buildId={buildId} entry={twins ?? null} />
@@ -306,7 +316,7 @@ export function SidePanel({
           }
         >
           <Stack>
-            <MeasuredDetails snapshot={snapshot} />
+            <MeasuredDetails snapshot={snapshot} shown={shown} />
             <Environment snapshot={snapshot} />
             <Options snapshot={snapshot} options={options} />
           </Stack>

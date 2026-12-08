@@ -14,6 +14,9 @@ vi.mock("../../../../packages/engine/src/diff-module.bun.ts", () => import("#/te
 
 /** The "Captured in" panel of a shot's review page, for a web shot and for a native one. */
 
+/** These tests read nothing of the Measured blocks (`snapshot-page.test.tsx` does). */
+const NOT_MEASURED = { own: true, result: null, summary: null };
+
 const png = shot({ width: 120, height: 240 });
 
 const android: Shot = {
@@ -37,6 +40,7 @@ async function capturedIn(shotSpec: Shot, platform: string) {
       projectId={ctx.projectId}
       buildId={build.id}
       snapshot={snapshot}
+      shown={NOT_MEASURED}
       options={{}}
       reviewable
       status={build.status}
@@ -59,6 +63,7 @@ describe("Carried change", () => {
           carriedFromBuild: "b1",
           carriedFromCommit: "50d549b1234567890",
         })}
+        shown={NOT_MEASURED}
         options={{}}
         reviewable
         status="changes"
@@ -90,6 +95,7 @@ describe("Carried change", () => {
             mainDiffStatus,
             reviewState,
           })}
+          shown={NOT_MEASURED}
           options={{}}
           reviewable
           status="changes"
@@ -114,6 +120,7 @@ test("a shot that carries its own difference is not linked to itself when its re
         carriedFrom: "s1",
         carriedFromBuild: "b1",
       })}
+      shown={NOT_MEASURED}
       options={{}}
       reviewable={false}
       status="errored"
@@ -158,6 +165,7 @@ const approvedEarlier = (mainChangedSince: boolean) =>
           mainChangedSince,
         },
       })}
+      shown={NOT_MEASURED}
       options={{}}
       reviewable
       status="passed"

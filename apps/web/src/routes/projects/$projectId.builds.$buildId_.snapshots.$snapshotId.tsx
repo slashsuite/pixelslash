@@ -11,22 +11,19 @@ import { EdgeWarning, IgnoreBoxes, useIgnoreDraft } from "#/components/ignore-bo
 import { RerunShot } from "#/components/rerun";
 import type { PanelToggle } from "#/components/snapshot-controls";
 import { ShortcutHelp, ShotHeading, StickyRail, ViewerBar } from "#/components/snapshot-panels";
-import { linkToBuild } from "#/components/snapshot-base-link";
 import { SidePanel } from "#/components/snapshot-side-panel";
-import { SnapshotViewer, useViewState, type ViewState } from "#/components/snapshot-viewer";
+import { SnapshotViewer } from "#/components/snapshot-viewer";
 import { buildCrumb, orgCrumb, projectCrumbs } from "#/components/crumbs";
 import { Page } from "#/components/ui";
 import type { ShotRef } from "#/db/change-set";
-import { formatNumber, formatPercent } from "#/lib/format";
-import { ignoreAreas } from "#/lib/ignore-areas";
 import { shotLabeller } from "#/lib/shot-label";
 import { skippedFlaky } from "#/lib/snapshot-groups";
+import { useComparison } from "#/components/use-comparison";
 import { type CommitRef, type DecisionState, useDecision } from "#/lib/use-decision";
 import { useRefreshWhile } from "#/lib/use-refresh-while";
 import { useReviewKeys } from "#/lib/use-review-keys";
 import { useWalk } from "#/lib/use-walk";
 import { usePanelFold } from "#/lib/use-panel-fold";
-import { basesOf } from "#/lib/viewer-bases";
 import { getSnapshotPage, reviewShot } from "#/server/fns";
 import { titled } from "#/lib/page-title";
 
@@ -128,11 +125,13 @@ function Flake({ data }: { data: ShotPage }) {
 /** The right-hand column: the side panel, the flag and an open flaky shot on top, the rest under Tools. */
 function SideColumn({
   data,
+  comparison,
   flag,
   ignore,
   reviewable,
 }: {
   data: ShotPage;
+  comparison: ReturnType<typeof useComparison>;
   flag: ReturnType<typeof useFlagDraft>;
   ignore: ReturnType<typeof useIgnoreDraft>;
   reviewable: boolean;
@@ -144,6 +143,7 @@ function SideColumn({
         projectId={project.id}
         buildId={build.id}
         snapshot={snapshot}
+        shown={comparison.shown}
         options={data.diffOptions}
         reviewable={reviewable}
         status={build.status}
@@ -185,31 +185,25 @@ function ShotCrumbs({ data }: { data: ShotPage }) {
  */
 function ViewerStage({
   data,
+  comparison,
   error,
   flag,
   ignore,
-  ignored,
-  view,
   panel,
 }: {
   data: ShotPage;
+  comparison: ReturnType<typeof useComparison>;
   error: string | null;
   flag: ReturnType<typeof useFlagDraft>;
   ignore: ReturnType<typeof useIgnoreDraft>;
-  ignored: ReturnType<typeof ignoreAreas>;
-  view: ViewState;
   panel: PanelToggle | null;
 }) {
-  const { snapshot, images, project, build } = data;
-  const bases = basesOf(
-    { branch: build.branch, baselineBuild: data.baselineBuild, snapshot, images },
-    { number: formatNumber, percent: formatPercent },
-    linkToBuild(project.id),
-  );
+  const { snapshot, images } = data;
+  const { view, bases, shown, ignored } = comparison;
   return (
     <Stack gap="sm">
       <DecisionError error={error} />
-      <EdgeWarning result={snapshot.diffResult} />
+      <EdgeWarning result={shown.result} />
       <CompositionFocus>
         <AiExplanation snapshot={snapshot} />
         <RegionNotesProvider notes={snapshot.aiReview?.regions ?? []}>
@@ -245,11 +239,10 @@ function SnapshotPage() {
   const [help, setHelp] = useState(false);
   const flag = useFlagDraft(snapshot.id, data.flags, snapshot.diffResult !== null);
   const ignore = useIgnoreDraft(snapshot.id);
-  const ignored = ignoreAreas(snapshot, data.uploadedIgnore, ignore.rect);
-  const view = useViewState();
+  const comparison = useComparison(data, ignore.rect);
   // The flag form and the ignore tools live in the panel, so it stays while they are in use.
   const { folded, toggle } = usePanelFold(
-    view,
+    comparison.view,
     flag.open || ignore.drawing || ignore.rect !== null,
   );
   const label = useMemo(() => shotLabeller(names)(snapshot.name), [names, snapshot.name]);
@@ -267,6 +260,7 @@ function SnapshotPage() {
     helpOpen: help,
   });
 
+  const parts = { data, comparison, flag, ignore };
   const crumbs = <ShotCrumbs data={data} />;
   const actions = {
     onPrevious: previousId ? () => go(previousId) : null,
@@ -300,21 +294,9 @@ function SnapshotPage() {
           />
         }
         asideLabel="Review panel"
-        aside={
-          folded ? null : (
-            <SideColumn data={data} flag={flag} ignore={ignore} reviewable={reviewable} />
-          )
-        }
+        aside={folded ? null : <SideColumn {...parts} reviewable={reviewable} />}
       >
-        <ViewerStage
-          data={data}
-          error={error}
-          flag={flag}
-          ignore={ignore}
-          ignored={ignored}
-          view={view}
-          panel={toggle}
-        />
+        <ViewerStage {...parts} error={error} panel={toggle} />
       </FullBleedLayout>
       {help && <ShortcutHelp onClose={() => setHelp(false)} />}
     </Page>
