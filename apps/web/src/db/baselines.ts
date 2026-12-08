@@ -104,15 +104,18 @@ type Candidate = BaselineSnapshot & {
   buildStatus: string;
   diffStatus: string | null;
   reviewState: string;
+  /** Accepted since a `ci` pick's cutoff, in a build rejected since then too (`asItStood`). */
+  acceptedLate: boolean;
   carriedFrom: string | null;
   /** The main shot this one was measured against (ob 1723), and that result; both null when it was not. */
   mainBaselineKey: string | null;
   mainDiffStatus: string | null;
 };
 
+const acceptedShot = (row: Candidate) => row.reviewState === "accepted" && !row.acceptedLate;
+
 /** Accepted for a baseline from any build: the build passed, or this one shot was accepted. */
-const acceptedRow = (row: Candidate) =>
-  row.buildStatus === "passed" || row.reviewState === "accepted";
+const acceptedRow = (row: Candidate) => row.buildStatus === "passed" || acceptedShot(row);
 
 /** A shot whose change nobody has decided yet: a baseline only for an identical shot. */
 const openRow = (row: Candidate) =>
@@ -124,7 +127,7 @@ const openRow = (row: Candidate) =>
  * compared with nothing, so it would hand the next build a baseline that hides what was open.
  * The default branch accepts its re-baseline shots, so a new environment still becomes the baseline.
  */
-const measuredRow = (row: Candidate) => row.diffStatus !== null || row.reviewState === "accepted";
+const measuredRow = (row: Candidate) => row.diffStatus !== null || acceptedShot(row);
 
 const baselineOf = ({
   id,
@@ -223,7 +226,7 @@ async function queryCandidates(db: Db, build: PickFor, options: PickOptions): Pr
   const others = await inChunks(commitsInReach(build), OTHER_PARAMS, (part) =>
     read(and(ne(builds.branch, build.branch), inArray(builds.commitSha, part))),
   );
-  return nearestFirst(asItStood([...own, ...others]).filter(measuredRow), build);
+  return nearestFirst(asItStood([...own, ...others], options.decidedBy).filter(measuredRow), build);
 }
 
 const keyOnBranch = (row: SnapshotKey & { branch: string }) =>
@@ -396,7 +399,8 @@ export function baselineFor(
  * even when a build it could pick reaches its verdict, a parent branch's unchanged shot is decided,
  * or an undecided shot it could pick is rejected (`asItStood`), during the upload. Two things can
  * still move the pick, which errors the build as a stale baseline: an accept of a parent's changed
- * or new shot, and a rejection of a shot accepted before, whose row no longer holds that accept.
+ * or new shot (unless its build is then rejected), and a rejection of a shot accepted before, whose
+ * row no longer holds that accept.
  */
 export type PickOptions = { decidedBy?: Date };
 

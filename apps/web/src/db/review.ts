@@ -281,14 +281,14 @@ export async function decideShot(
     reviewedBy: input.userId,
     reviewedAt: new Date(),
   };
-  // The same decision again on a carried change leaves the row as it is: a `ci` pick reads the first one's time (`openParent`).
-  const again = shot.carriedFrom !== null && shot.reviewState === input.state;
+  // The same decision again keeps the first one's time, which a `ci` pick reads (`openParent`, `asItStood`), and its reviewer if it has one.
+  const again = shot.reviewState === input.state;
   const root = shot.carriedFrom ?? snapshotId;
   const at = { projectId: input.projectId, buildId: shot.buildId, root };
   const behind = input.state === "rejected" ? await rejectBehind(db, at, decision) : [];
   const write = db
     .update(snapshots)
-    .set(again ? { reviewState: sql`${snapshots.reviewState}` } : decision)
+    .set(again ? { reviewedBy: sql`coalesce(${snapshots.reviewedBy}, ${input.userId})` } : decision)
     .where(
       and(
         eq(snapshots.id, snapshotId),
