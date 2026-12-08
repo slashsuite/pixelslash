@@ -127,13 +127,25 @@ export async function markErrored(
 
 /**
  * Drop the removed markers an earlier run wrote; the run writes the ones the baseline calls for.
+ * On a branch a rejected one stays, with its reviewer: a rejection outlives every run of its build.
  * Everything else an earlier run stored stays, so a re-run resumes instead of starting over
  * (ob 1645). The uploaded shots are what usage counts and are never touched.
  */
-export async function clearMarkers(deps: ProcessDeps, build: Build): Promise<void> {
+export async function clearMarkers(
+  deps: ProcessDeps,
+  build: Build,
+  project: ProjectOfBuild,
+): Promise<void> {
+  const onDefault = build.branch === project.defaultBranch;
   await deps.db
     .delete(snapshots)
-    .where(and(eq(snapshots.buildId, build.id), eq(snapshots.diffStatus, "removed")));
+    .where(
+      and(
+        eq(snapshots.buildId, build.id),
+        eq(snapshots.diffStatus, "removed"),
+        onDefault ? undefined : ne(snapshots.reviewState, "rejected"),
+      ),
+    );
 }
 
 /** What a shot compared with nothing holds of a comparison: none of it, its compare time included. */

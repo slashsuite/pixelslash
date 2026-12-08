@@ -9,7 +9,7 @@ import {
 } from "#/db/baselines";
 import { chunk, inChunks } from "#/db/chunks";
 import type { Db } from "#/db/db";
-import { snapshots } from "#/db/schema";
+import { type ReviewState, snapshots } from "#/db/schema";
 import type { Comparer, SnapshotRow } from "./compare";
 
 /** A shot that waits for a decision on a change it carries. */
@@ -78,7 +78,9 @@ export class OpenCarries {
 
   /**
    * Drop each kept carry that is answered: the shot was compared with main (`carryOpenFromMain`
-   * then decides), or the root it names is accepted. A root that retention deleted is not.
+   * then decides), or the root it names is accepted. A root that retention deleted is not. When the
+   * root was rejected, only a match with main answers it: `carryOpenFromMain` would pass the shot on
+   * an accept older than the rejection.
    */
   async settle(db: Db): Promise<void> {
     const carriers = await inChunks([...this.ids], 1, (part) =>
@@ -102,14 +104,18 @@ export class OpenCarries {
       1,
       (part) =>
         db
-          .select({ id: snapshots.id })
+          .select({ id: snapshots.id, reviewState: snapshots.reviewState })
           .from(snapshots)
-          .where(and(inArray(snapshots.id, part), eq(snapshots.reviewState, "accepted"))),
+          .where(inArray(snapshots.id, part)),
     );
-    const accepted = new Set<string | null>(roots.map((root) => root.id));
-    const answered = kept.filter(
-      (row) => row.mainDiffStatus !== null || accepted.has(row.carriedFrom),
+    const decided = new Map<string | null, ReviewState>(
+      roots.map((root) => [root.id, root.reviewState]),
     );
+    const answered = kept.filter((row) => {
+      const root = decided.get(row.carriedFrom);
+      if (root === "rejected") return row.mainDiffStatus === "unchanged";
+      return row.mainDiffStatus !== null || root === "accepted";
+    });
     const ids = answered.map((row) => row.id);
     await inOrder(chunk(ids, 1), async (part) => {
       await db.update(snapshots).set({ carriedFrom: null }).where(inArray(snapshots.id, part));

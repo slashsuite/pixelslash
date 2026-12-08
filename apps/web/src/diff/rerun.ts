@@ -13,6 +13,7 @@ import { NoRecoveryError, claimForRerun } from "./claim";
 import type { SnapshotRow } from "./compare";
 import { type ProjectOfBuild, projectOf } from "./build-writes";
 import { waitsOnCarry } from "./open-carries";
+import { carryOpenFromMain } from "./open-vs-main";
 import { endErrored, endRun } from "./run-end";
 import { assertMeasured } from "./measured";
 import { type ProcessDeps, type ProcessResult, measureAll, processBuild } from "./process";
@@ -114,14 +115,23 @@ const matchesMain = (row: SnapshotRow, { main }: Baselines) =>
     row.baselineSnapshotId !== null &&
     row.baselineSnapshotId === main.get(snapshotKeyOf(row))?.id);
 
-/** `keep`: its rejection or its carry stands. `lift`: its rejection goes. `result`: `resultOf` decides. */
+/** `keep`: its review or its carry stands. `lift`: its rejection goes. `result`: `resultOf` decides. */
 type Standing = "keep" | "lift" | "result";
 
 /** `unchanged` with nothing carried: pending, such a shot passes. */
 const passes = (row: SnapshotRow) => row.diffStatus === "unchanged" && row.carriedFrom === null;
 
 /**
- * What a re-diff does to a branch shot that was rejected, or that waited on a carried change. A
+ * An accepted shot that measures the same, but for its carry: a run keeps the carry of a pending shot
+ * only, and the accept answered this one.
+ */
+const acceptStands = (was: SnapshotRow, row: SnapshotRow) =>
+  was.reviewState === "accepted" &&
+  row.carriedFrom === null &&
+  resultOf({ ...row, carriedFrom: was.carriedFrom }) === resultOf(was);
+
+/**
+ * What a re-diff does to a branch shot that was decided, or that waited on a carried change. A
  * rejection outlives every re-diff until the shot is measured to match main: a result that moved
  * would go to pending, and the next re-diff could pass it. One that matched main before this
  * re-diff was rejected for that, or came to match in a `processBuild` run, which lifts nothing: there
@@ -133,6 +143,7 @@ function standingOf(was: SnapshotRow, row: SnapshotRow, baselines: Baselines): S
     if (row.diffStatus === null || !matches) return "keep";
     return was.mainDiffStatus === "unchanged" ? "result" : "lift";
   }
+  if (acceptStands(was, row)) return "keep";
   const unanswered = passes(row) && !matches && row.mainDiffStatus === null;
   return waitsOnCarry(was) && unanswered ? "keep" : "result";
 }
@@ -268,6 +279,8 @@ export async function rediffShots(
     );
     await markStale(deps.db, build.id);
     await settleReviews(deps.db, { build, project, baselines }, targets);
+    // `measureAll` carries for pending shots only: one that just lost its accept is pending now.
+    if (build.branch !== project.defaultBranch) await carryOpenFromMain(deps.db, build);
     await assertMeasured(deps.db, build, project);
     return await endRun(deps, build, timer, ids);
   } catch (e) {

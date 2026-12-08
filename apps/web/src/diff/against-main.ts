@@ -1,8 +1,9 @@
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import type { diffPngs } from "@slashsuite/pixelslash-engine/diff";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { type BaselineSnapshot, type Baselines, snapshotKeyOf } from "#/db/baselines";
 import type { Db } from "#/db/db";
+import { heldShot } from "#/db/markers";
 import { snapshots } from "#/db/schema";
 import type { SnapshotWrites } from "#/db/snapshot-writes";
 import type { BlobStore } from "#/storage/blobs";
@@ -118,7 +119,10 @@ export async function measureAgainstMain(
   budget: Budget | null,
 ) {
   const compare = budget ? serverComparer(deps) : null;
-  const rows = await deps.db.select().from(snapshots).where(eq(snapshots.buildId, buildId));
+  const rows = await deps.db
+    .select()
+    .from(snapshots)
+    .where(and(eq(snapshots.buildId, buildId), heldShot()));
   await inOrder(rows, async (shot) => {
     // A partial re-run (ob 1738) measures only the shots it was given.
     if (only && !only.has(shot.id)) return true;

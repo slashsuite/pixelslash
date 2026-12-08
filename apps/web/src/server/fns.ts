@@ -14,7 +14,8 @@ import {
 import { inviteMember, withdrawInvite } from "#/db/invites";
 import { deleteOrg } from "#/db/org-delete";
 import { listBuilds } from "#/db/build-list";
-import { NotReviewableError, decideAll, decideShot } from "#/db/review";
+import { decideAll, decideShot } from "#/db/review";
+import { NotReviewableError } from "#/db/reviewable";
 import { type NextStep, nextAfterDecision } from "#/db/change-set";
 import { DIFF_LOCATIONS } from "#/db/schema";
 import { issueCiToken, listCiTokens, listOrgTokens, revokeCiToken } from "#/db/tokens";
