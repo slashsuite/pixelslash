@@ -46,11 +46,14 @@ function targetOf<T extends { id: string; name: string; diffStatus: DiffStatus |
   return row;
 }
 
-/** The result a review was given on: when a re-run measures the same, the review still stands. */
+/**
+ * The result a review was given on: when a re-run measures the same, the review still stands.
+ * `differsFrom` is how a run got there, not part of it.
+ */
 const resultOf = (row: SnapshotRow) =>
   JSON.stringify([
     row.diffStatus,
-    row.diffResult,
+    row.diffResult && { ...row.diffResult, differsFrom: undefined },
     row.rebaselineNeeded,
     row.baselineKey,
     row.carriedFrom,

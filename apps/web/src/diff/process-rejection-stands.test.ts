@@ -265,19 +265,24 @@ describe("a pending carrier whose re-diff errored, re-run with main not measured
 });
 
 /**
- * Main is white. The branch's `red` is undecided, then `redAndLow` ended errored, then `last` of the
- * given pixels was found unchanged against `red` and carries it. A failed re-diff of `support` has
- * errored `last`, so it can be resumed.
+ * Main is white. The branch's `red` is undecided, then `redAndLow` ended errored (or the two given),
+ * then `last` of the given pixels was found unchanged against the first and carries it. A failed
+ * re-diff of `support` has errored `last`, so it can be resumed.
  */
-async function carrierPastErrored(png: Shot["png"]) {
+async function carrierPastErrored(png: Shot["png"], [one, two] = [red, redAndLow]) {
   const ctx = await context();
   const faint = { x: 1, y: 1, w: 1, h: 1, rgb: [254, 254, 254] as [number, number, number] };
   const support = { name: "support", png: shot({ blocks: [faint] }) };
   await onMain(ctx, [{ png: white }, { name: "support", png: white }]);
-  const first = await onFeat(ctx, 2, [{ png: red }, support]);
+  const first = await onFeat(ctx, 2, [{ png: must(one, "first") }, support]);
   const errored = await upload(
     ctx,
-    { branch: "feat", commit: sha(3), mergeBase: sha(1), shots: [{ png: redAndLow }, support] },
+    {
+      branch: "feat",
+      commit: sha(3),
+      mergeBase: sha(1),
+      shots: [{ png: must(two, "errored") }, support],
+    },
     { diff: failingDiff },
   );
   expect(errored.status).toBe("errored");
@@ -328,5 +333,20 @@ describe("a pending carrier, resumed once a newer shot of its branch is undecide
     });
     expect(await rerun(ctx, last, null, { now: spentBudget() })).toBe("changes");
     expect((await named(ctx, last)).carriedFrom).toBe("deleted");
+  });
+
+  test("a rejection of one measured past it survives a re-run with the same result", async () => {
+    // 36 px from main, 72 px from the accepted shot, 228 px from the undecided one.
+    const { ctx, first, errored, last } = await carrierPastErrored(shot({ blocks: [HIGH] }), [
+      shot({ blocks: [LOW] }),
+      red,
+    ]);
+    expect(await rerun(ctx, errored, null)).toBe("changes");
+    await decide(ctx, first, "accepted");
+    expect(await rerun(ctx, last, null)).toBe("passed");
+    expect((await named(ctx, last)).mainDiffStatus).toBe("unchanged");
+    await decide(ctx, last, "rejected");
+    expect(await rerun(ctx, last, "pricing")).toBe("failed");
+    await expectRejected(ctx, last);
   });
 });
