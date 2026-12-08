@@ -2,7 +2,9 @@ import { type SQL, and, eq, inArray, isNull, lte, ne, or } from "drizzle-orm";
 import type { Db } from "./db";
 import type { Build } from "./builds";
 import { pixelsOf } from "./approved-earlier";
+import { baselineOf } from "./baseline-of";
 import { inChunks } from "./chunks";
+import { behindAreas, mainFor } from "./main-for";
 import { heldShot, notSkippedFlaky, skipsFlaky } from "./markers";
 import { asItStood, pickable, verdictColumns } from "./late-rejections";
 import { commitsInReach, nearestFirst, openParent, parentShots } from "./parent-shots";
@@ -84,8 +86,14 @@ export type Baselines = {
    * Shot key → the shot the branch is measured against for its final review (ob 1723): the
    * accepted shot of another branch at the nearest commit in reach, so of main at the merge-base. Unlike `byKey`
    * it never takes this branch's own shots, accepted or not. A missing key is `new` against main.
+   * What one shot is measured against is `mainFor`'s answer, which starts from this pick.
    */
   main: Map<string, BaselineSnapshot>;
+  /**
+   * The keys whose `main` pick is on a branch other than the default one and declares an ignore area
+   * → the default branch's nearest accepted shot, undefined when it holds none. Read by `mainFor`.
+   */
+  behindArea: Map<string, BaselineSnapshot | undefined>;
 };
 
 /** What the pick reads of the build it picks for; the read-only baselines endpoint makes one up. */
@@ -94,7 +102,12 @@ export type PickFor = Pick<
   "id" | "projectId" | "createdAt" | "branch" | "mergeBaseSha" | "ancestorShas"
 >;
 
-const emptyBaselines = (): Baselines => ({ byKey: new Map(), removed: [], main: new Map() });
+const emptyBaselines = (): Baselines => ({
+  byKey: new Map(),
+  removed: [],
+  main: new Map(),
+  behindArea: new Map(),
+});
 
 type Candidate = BaselineSnapshot & {
   branch: string;
@@ -132,32 +145,6 @@ const openRow = (row: Candidate) =>
  */
 const measuredRow = (row: Candidate) =>
   (row.diffStatus !== null || acceptedShot(row)) && !(row.acceptedLate && skipsFlaky(row));
-
-const baselineOf = ({
-  id,
-  name,
-  platform,
-  browser,
-  viewport,
-  theme,
-  ignore,
-  envFingerprint,
-  imageKey,
-  imageSha256,
-  imageSize,
-}: Candidate): BaselineSnapshot => ({
-  id,
-  name,
-  platform,
-  browser,
-  viewport,
-  theme,
-  ignore,
-  envFingerprint,
-  imageKey,
-  imageSha256,
-  imageSize,
-});
 
 /** Statement parameters besides the commit list in `queryCandidates`' WHERE (see `inChunks`). */
 const OTHER_PARAMS = 17;
@@ -268,25 +255,21 @@ function pickAccepted(candidates: Candidate[]): Map<string, Candidate> {
 }
 
 /** In `nearestFirst`'s order, from other branches only: what the branch changes against main (see `Baselines.main`). */
-function pickMain(candidates: Candidate[], build: PickFor): Map<string, BaselineSnapshot> {
-  const picked = new Map<string, BaselineSnapshot>();
-  for (const row of candidates) {
-    const key = snapshotKeyOf(row);
-    if (row.branch !== build.branch && acceptedRow(row) && !picked.has(key))
-      picked.set(key, baselineOf(row));
-  }
-  return picked;
-}
+const pickMain = (candidates: Candidate[], build: PickFor): Map<string, Candidate> =>
+  pickAccepted(candidates.filter((row) => row.branch !== build.branch));
 
-/** One key's pick: main's shot once main has moved under the branch, else rule 1, else rule 2. */
+/**
+ * One key's pick: main's shot once main has moved under the branch, else rule 1, else rule 2. Whether
+ * it moved is asked of main's shot for the previous shot (`mainFor`), the one that was measured
+ * against; no such shot is not a move.
+ */
 function pickOne(
   prior: Candidate | undefined,
   held: Candidate | undefined,
   onMain: BaselineSnapshot | undefined,
-  moved: (prior: Candidate, main: BaselineSnapshot) => boolean,
+  moved: (prior: Candidate) => boolean,
 ): Baseline | null {
-  if (prior && onMain && moved(prior, onMain))
-    return { shot: onMain, carry: null, accepted: onMain };
+  if (prior && onMain && moved(prior)) return { shot: onMain, carry: null, accepted: onMain };
   const fallback = held && baselineOf(held);
   if (prior) {
     const carry = openRow(prior) ? (prior.carriedFrom ?? prior.id) : null;
@@ -299,7 +282,7 @@ function pick(
   candidates: Candidate[],
   build: PickFor,
   main: Map<string, BaselineSnapshot>,
-  moved: (prior: Candidate, main: BaselineSnapshot) => boolean,
+  moved: (prior: Candidate) => boolean,
 ): Map<string, Baseline> {
   const accepted = pickAccepted(candidates);
   const previous = new Map<string, Candidate>();
@@ -327,7 +310,8 @@ async function mainMovedTest(
   db: Db,
   candidates: Candidate[],
   build: PickFor,
-): Promise<(prior: Candidate, main: BaselineSnapshot) => boolean> {
+  mains: Pick<Baselines, "main" | "behindArea">,
+): Promise<(prior: Candidate) => boolean> {
   // Only the branch's previous shot per key is ever asked about (`pick`).
   const seen = new Set<string>();
   const keys: string[] = [];
@@ -337,7 +321,9 @@ async function mainMovedTest(
     if (row.mainBaselineKey !== null) keys.push(row.mainBaselineKey);
   }
   const hashes = keys.length > 0 ? await pixelsOf(db, keys) : new Map<string, string>();
-  return (prior, main) => {
+  return (prior) => {
+    const main = mainFor(mains, prior);
+    if (!main) return false;
     if (prior.mainBaselineKey === null) return prior.mainDiffStatus === "new";
     if (prior.mainBaselineKey === main.imageKey) return false;
     const was = hashes.get(prior.mainBaselineKey);
@@ -423,10 +409,15 @@ export async function selectBaselines(
   const baselineBuildId = primaryBuild(build, candidates);
   const own = await pastRejectedMatches(db, build, options, candidates);
   const inPlay = await pastOpenParents(db, build, options, own);
-  const main = pickMain(inPlay, build);
+  const picks = pickMain(inPlay, build);
+  const main = new Map([...picks].map(([key, row]) => [key, baselineOf(row)]));
+  const accepted = inPlay.filter(acceptedRow);
+  const behindArea = await behindAreas(db, build, options, { picks, accepted });
+  const moved = await mainMovedTest(db, inPlay, build, { main, behindArea });
   return {
-    byKey: pick(inPlay, build, main, await mainMovedTest(db, inPlay, build)),
+    byKey: pick(inPlay, build, main, moved),
     removed: await removedSince(db, baselineBuildId, keys),
     main,
+    behindArea,
   };
 }

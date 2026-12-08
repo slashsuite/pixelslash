@@ -1,8 +1,9 @@
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import type { diffPngs } from "@slashsuite/pixelslash-engine/diff";
 import { and, eq } from "drizzle-orm";
-import { type BaselineSnapshot, type Baselines, snapshotKeyOf } from "#/db/baselines";
+import type { BaselineSnapshot, Baselines } from "#/db/baselines";
 import type { Db } from "#/db/db";
+import { mainFor } from "#/db/main-for";
 import { heldShot } from "#/db/markers";
 import { snapshots } from "#/db/schema";
 import type { SnapshotWrites } from "#/db/snapshot-writes";
@@ -12,7 +13,7 @@ import { type Comparer, type SnapshotRow, serverComparer } from "./compare";
 
 /**
  * A branch shot against main (ob 1723), for the branch page's final review: the newest accepted
- * shot of another branch at the merge-base (`Baselines.main`), measured once by the diff that
+ * shot of another branch at the merge-base (`mainFor`), measured once by the diff that
  * measured the shot against its own baseline, and stored beside that result. It is never a review
  * state itself, but a shot unchanged against its previous build that still differs from main and
  * was never accepted carries an open change, and that keeps the build at `changes` (PS-284,
@@ -126,7 +127,7 @@ export async function measureAgainstMain(
   await inOrder(rows, async (shot) => {
     // A partial re-run (ob 1738) measures only the shots it was given.
     if (only && !only.has(shot.id)) return true;
-    const main = baselines.main.get(snapshotKeyOf(shot));
+    const main = mainFor(baselines, shot);
     if (mainStands(shot, main)) return true;
     if (budget && !budget.fits()) return false;
     const work = () => diffAgainstMain(deps.writes, compare, shot, main);
