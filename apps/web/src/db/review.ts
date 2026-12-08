@@ -284,9 +284,11 @@ export async function decideShot(
   // A row-less shot gets its row here, so the decision (and who made it) is written to it.
   const snapshotId = await materialise(db, input.snapshotId);
   const decision = { reviewState: input.state, reviewedBy: input.userId, reviewedAt: new Date() };
+  // The same decision again on a carried change keeps the first one's time: a `ci` pick reads it (`openParent`).
+  const again = shot.carriedFrom !== null && shot.reviewState === input.state;
   const written = await db
     .update(snapshots)
-    .set(decision)
+    .set(again ? { reviewState: input.state } : decision)
     .where(
       and(
         eq(snapshots.id, snapshotId),

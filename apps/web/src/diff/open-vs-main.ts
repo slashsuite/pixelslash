@@ -77,6 +77,18 @@ async function rootsOf(db: Db, build: Build, ids: string[]): Promise<Map<string,
  * The pixel diff is untouched; this reads the result against main (ob 1723) after it is stored.
  */
 export async function carryOpenFromMain(db: Db, build: Build): Promise<void> {
+  // A masked match with an open shot waits on its own difference from main (`carryOf`): here it has none.
+  await db
+    .update(snapshots)
+    .set({ carriedFrom: null })
+    .where(
+      and(
+        eq(snapshots.buildId, build.id),
+        eq(snapshots.reviewState, "pending"),
+        eq(snapshots.carriedFrom, snapshots.id),
+        eq(snapshots.mainDiffStatus, "unchanged"),
+      ),
+    );
   const rows = await db
     .select({
       id: snapshots.id,

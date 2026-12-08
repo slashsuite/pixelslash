@@ -1,3 +1,4 @@
+import { setTimeout } from "node:timers/promises";
 import { eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 import { approvedEarlier } from "#/db/approved-earlier";
@@ -116,6 +117,15 @@ describe("one branch", () => {
     expect((await now(ctx, second)).status).toBe("changes");
   });
 
+  test("a shot that matches main does not wait on an open shot's ignore area", async () => {
+    const { ctx } = await onMain();
+    await onBranch(ctx, 10, { png: blocks(10), ignore: rightHalf });
+    const leftHalf = [{ x: 0, y: 0, width: 32, height: 48 }];
+    const second = await onBranch(ctx, 11, { png: white, ignore: leftHalf });
+    expect((await onlyShot(ctx, second)).mainDiffStatus).toBe("unchanged");
+    expect(second.status).toBe("passed");
+  });
+
   test("a branch that always declares the same ignore area is asked once", async () => {
     const { ctx } = await onMain();
     const first = await onBranch(ctx, 10, { png: blocks(10, 36), ignore: rightHalf });
@@ -201,16 +211,21 @@ test("a ci build keeps its pick when the parent's shot is accepted during the up
   const spec = { ...child, ancestors: [sha(10), sha(1)] };
   const begun = await begin(held, token, spec, deps);
   expect(begun.pick.baseline?.id).toBe(main.row.id);
-  await reviewSnapshot(held.db, {
-    projectId: held.acme.project.id,
-    userId: held.acme.user.id,
-    snapshotId: carrier.row.id,
-    state: "accepted",
-  });
+  const accept = () =>
+    reviewSnapshot(held.db, {
+      projectId: held.acme.project.id,
+      userId: held.acme.user.id,
+      snapshotId: carrier.row.id,
+      state: "accepted",
+    });
+  await accept();
   const sent = await send(begun);
   expect(sent.build).toMatchObject({ status: "changes", error: null });
   expect(sent.row.baselineSnapshotId).toBe(main.row.id);
-  // A build opened after the accept picks the parent's shot.
+  // A build opened after the accept picks the parent's shot, and the same accept again moves nothing.
+  await setTimeout(2);
   const next = await begin(held, token, { ...spec, branch: "feat/next", commit: sha(21) }, deps);
   expect(next.pick.baseline?.id).toBe(carrier.row.id);
+  await accept();
+  expect((await send(next)).row.baselineSnapshotId).toBe(carrier.row.id);
 });
