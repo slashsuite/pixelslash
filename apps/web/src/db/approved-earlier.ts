@@ -36,9 +36,9 @@ type Build = Pick<typeof builds.$inferSelect, "id" | "projectId" | "branch">;
 const MAX_HOPS = 50;
 
 /** Baseline shot id → the shots of this build whose approval waits on it. */
-export type Waiting = Map<string, string[]>;
+type Waiting = Map<string, string[]>;
 
-export const wait = (waiting: Waiting, baselineId: string, ids: string[]) =>
+const wait = (waiting: Waiting, baselineId: string, ids: string[]) =>
   waiting.set(baselineId, [...(waiting.get(baselineId) ?? []), ...ids]);
 
 /**
@@ -148,7 +148,7 @@ async function firstHop(db: Db, buildId: string) {
 }
 
 /** What ends a walk back through a branch's baselines, and what lets it go on. */
-export type ChainRule = {
+type ChainRule = {
   /** The link decides the shots waiting on it. */
   settles: (link: Link) => boolean;
   /** The link is the same pixels as its own baseline, so the shots wait on that one instead. */
@@ -162,7 +162,7 @@ export type ChainRule = {
  * a link that `settles` ends the walk for the shots on it (the rule's `settle` is told), one that `passes`
  * hands them to its own baseline, any other ends it with nothing.
  */
-export async function walkChain(db: Db, build: Build, start: Waiting, rule: ChainRule) {
+async function walkChain(db: Db, build: Build, start: Waiting, rule: ChainRule) {
   /** Hop `n` of the walk: read the links the shots wait on, settle or pass them on, then hop again. */
   const hop = async (waiting: Waiting, n: number): Promise<void> => {
     if (n >= MAX_HOPS || waiting.size === 0) return;
