@@ -32,13 +32,14 @@ const stood = (shot: SnapshotRow) => shot.diffStatus !== null || shot.rebaseline
  * ignore boxes (ob 1499), and store them with it, so the comparer measures with them and the page
  * can say where each came from. A shot whose options or boxes moved since it was measured (one set
  * or cleared) loses its result, against its baseline and against main, so it is measured again.
+ * With `onBranch` (every branch but the default one) a rejected shot stays rejected.
  * The rows' writes are held in the run's `writes`, and go in the statement of the result that
  * follows each (`SnapshotWrites.hold`).
  */
 export async function withOverrides(
   db: Db,
   writes: SnapshotWrites,
-  projectId: string,
+  { projectId, onBranch }: { projectId: string; onBranch: boolean },
   rows: SnapshotRow[],
 ): Promise<SnapshotRow[]> {
   const overrides = await loadOverrides(db, projectId);
@@ -53,7 +54,8 @@ export async function withOverrides(
     const moved =
       optionsKey(resolvedDiff.options) !== optionsKey(measuredWith(shot)) ||
       boxesKey(resolvedDiff) !== boxesKey(shot.resolvedDiff);
-    const cleared = moved ? { ...UNMEASURED, ...(stood(shot) ? UNREVIEWED : {}) } : {};
+    const reopens = stood(shot) && !(onBranch && shot.reviewState === "rejected");
+    const cleared = moved ? { ...UNMEASURED, ...(reopens ? UNREVIEWED : {}) } : {};
     if (moved || JSON.stringify(resolvedDiff) !== JSON.stringify(shot.resolvedDiff))
       writes.hold(shot, { resolvedDiff, ...cleared });
     out.push({ ...shot, resolvedDiff, ...cleared });

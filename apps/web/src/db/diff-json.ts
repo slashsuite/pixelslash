@@ -94,6 +94,11 @@ export type DiffResult = {
   sizeChanged: boolean;
   /** Set when the shots were the same bytes, so nothing was decoded or diffed (ob 1948). */
   settledBy?: "identical-bytes";
+  /**
+   * The undecided shot this one was compared with first and differs from. Set only on a result that
+   * keeps an older carry (`diff/open-carries.ts`), so a resumed run does not compare the two again.
+   */
+  differsFrom?: string;
 };
 
 /** What the project's model said a `change` region is (ob 1473). */
