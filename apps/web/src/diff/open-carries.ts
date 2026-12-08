@@ -1,0 +1,91 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
+import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { type Baseline, type Baselines, baselineFor, snapshotKeyOf } from "#/db/baselines";
+import { chunk, inChunks } from "#/db/chunks";
+import type { Db } from "#/db/db";
+import { snapshots } from "#/db/schema";
+import type { SnapshotRow } from "./compare";
+
+/** A shot that waits for a decision on a change it carries. */
+export const waitsOnCarry = (shot: SnapshotRow) =>
+  shot.reviewState === "pending" && shot.carriedFrom !== null;
+
+/**
+ * The branch shots that came into a run waiting on a carried change. Such a shot keeps its carry
+ * in every write of the run that gives it no other, so a run that errors or stops at its budget
+ * loses none; `settle`, once main is measured, drops the ones that are answered.
+ */
+export class OpenCarries {
+  private readonly ids: Set<string>;
+  private readonly baselines: Baselines;
+
+  /** `rows` as the run was given them; none on the default branch. */
+  constructor(rows: SnapshotRow[], baselines: Baselines) {
+    this.ids = new Set(rows.filter(waitsOnCarry).map((row) => row.id));
+    this.baselines = baselines;
+  }
+
+  /** The carry of a shot that could not be compared. */
+  unmeasured(shot: SnapshotRow): string | null {
+    return this.ids.has(shot.id) ? shot.carriedFrom : null;
+  }
+
+  /** The carry of a shot `unchanged` against `baselineId`: none when that is main's own shot. */
+  unchanged(shot: SnapshotRow, baselineId: string | null): string | null {
+    const main = this.baselines.main.get(snapshotKeyOf(shot));
+    return main?.id === baselineId ? null : this.unmeasured(shot);
+  }
+
+  /**
+   * Whether a result (or a re-baseline) with a kept carry is against the shot it would be measured
+   * against now. It is not measured again, or a build resumed at its budget would measure the same
+   * shots every run.
+   */
+  stands(shot: SnapshotRow, baseline: Baseline | undefined): boolean {
+    const against = baseline?.carry ? baseline.accepted : baseline?.shot;
+    if (against === undefined || shot.baselineSnapshotId !== against.id) return false;
+    if (shot.rebaselineNeeded) return this.unmeasured(shot) !== null;
+    return shot.diffStatus === "unchanged" && this.unchanged(shot, against.id) !== null;
+  }
+
+  /**
+   * Drop each kept carry that is answered: the shot was compared with main (`carryOpenFromMain`
+   * then decides), or the root it names is accepted. A root that retention deleted is not.
+   */
+  async settle(db: Db): Promise<void> {
+    const carriers = await inChunks([...this.ids], 1, (part) =>
+      db
+        .select()
+        .from(snapshots)
+        .where(
+          and(
+            inArray(snapshots.id, part),
+            eq(snapshots.diffStatus, "unchanged"),
+            isNotNull(snapshots.carriedFrom),
+          ),
+        ),
+    );
+    const kept = carriers.filter((row) => {
+      const pick = baselineFor(this.baselines, row);
+      return row.carriedFrom !== pick?.carry || row.baselineSnapshotId !== pick.shot.id;
+    });
+    const roots = await inChunks(
+      [...new Set(kept.flatMap((row) => row.carriedFrom ?? []))],
+      1,
+      (part) =>
+        db
+          .select({ id: snapshots.id })
+          .from(snapshots)
+          .where(and(inArray(snapshots.id, part), eq(snapshots.reviewState, "accepted"))),
+    );
+    const accepted = new Set<string | null>(roots.map((root) => root.id));
+    const answered = kept.filter(
+      (row) => row.mainDiffStatus !== null || accepted.has(row.carriedFrom),
+    );
+    const ids = answered.map((row) => row.id);
+    await inOrder(chunk(ids, 1), async (part) => {
+      await db.update(snapshots).set({ carriedFrom: null }).where(inArray(snapshots.id, part));
+      return true;
+    });
+  }
+}

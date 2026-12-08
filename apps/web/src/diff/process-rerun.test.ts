@@ -161,7 +161,7 @@ describe("partial re-runs (ob 1738)", () => {
     expect(after.find((r) => r.id === second.id)?.reviewState).toBe("accepted");
   });
 
-  test("a picked shot whose result moved goes back to pending", async () => {
+  test("a picked, accepted shot whose result moved goes back to pending", async () => {
     const ctx = await context();
     const build = await tenShots(ctx);
     const first = must((await rows(ctx, build))[0], "shot");
@@ -170,16 +170,16 @@ describe("partial re-runs (ob 1738)", () => {
       projectId: ctx.projectId,
       userId: ctx.userId,
       snapshotId: first.id,
-      state: "rejected",
+      state: "accepted",
     });
     // A result the engine would not give these PNGs now: the re-run measures a different one.
     await ctx.db
       .update(snapshots)
       .set({ diffResult: { ...measured, changedPixels: 1 } })
       .where(eq(snapshots.id, first.id));
-    const failed = await getBuild(ctx.db, ctx.projectId, build.id);
+    const reviewed = await getBuild(ctx.db, ctx.projectId, build.id);
 
-    const result = await rerunShots(deps(ctx), failed, first.id);
+    const result = await rerunShots(deps(ctx), reviewed, first.id);
     expect(result.status).toBe("changes");
     const after = (await rows(ctx, build)).find((r) => r.id === first.id);
     expect(after).toMatchObject({ reviewState: "pending", reviewedBy: null });

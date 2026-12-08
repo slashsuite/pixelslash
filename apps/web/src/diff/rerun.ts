@@ -12,6 +12,7 @@ import { type DiffStatus, snapshots } from "#/db/schema";
 import { NoRecoveryError, claimForRerun } from "./claim";
 import type { SnapshotRow } from "./compare";
 import { type ProjectOfBuild, projectOf } from "./build-writes";
+import { waitsOnCarry } from "./open-carries";
 import { endErrored, endRun } from "./run-end";
 import { assertMeasured } from "./measured";
 import { type ProcessDeps, type ProcessResult, measureAll, processBuild } from "./process";
@@ -106,7 +107,9 @@ async function reopenReviews(db: Db, ids: string[], keepRejected = false): Promi
 /** Measured the same as main's shot. A comparison with main that was not made is never a match. */
 const matchesMain = (row: SnapshotRow, { main }: Baselines) =>
   row.mainDiffStatus === "unchanged" ||
-  (row.baselineSnapshotId !== null && row.baselineSnapshotId === main.get(snapshotKeyOf(row))?.id);
+  (row.diffStatus === "unchanged" &&
+    row.baselineSnapshotId !== null &&
+    row.baselineSnapshotId === main.get(snapshotKeyOf(row))?.id);
 
 /** `keep`: its rejection or its carry stands. `lift`: its rejection goes. `result`: `resultOf` decides. */
 type Standing = "keep" | "lift" | "result";
@@ -114,22 +117,25 @@ type Standing = "keep" | "lift" | "result";
 /** `unchanged` with nothing carried: pending, such a shot passes. */
 const passes = (row: SnapshotRow) => row.diffStatus === "unchanged" && row.carriedFrom === null;
 
-const waitedOnCarry = (was: SnapshotRow) =>
-  was.reviewState === "pending" && was.carriedFrom !== null;
-
 /**
- * What a re-diff does to a branch shot that was rejected, or that waited on a carried change. An
- * `unchanged` result is against the branch's own earlier shot, so it passes such a shot only when
- * the shot is also shown to match main.
+ * What a re-diff does to a branch shot that was rejected, or that waited on a carried change. A
+ * rejection outlives every re-diff until the shot is measured to match main: a result that moved
+ * would go to pending, and the next re-diff could pass it. One that matched main before this
+ * re-diff was rejected for that, or came to match in a `processBuild` run, which lifts nothing: there
+ * `resultOf` decides.
  */
 function standingOf(was: SnapshotRow, row: SnapshotRow, baselines: Baselines): Standing {
-  const rejected = was.reviewState === "rejected";
-  if (row.diffStatus === null) return rejected ? "keep" : "result";
-  if (!passes(row)) return "result";
-  if (matchesMain(row, baselines))
-    return rejected && was.mainDiffStatus !== "unchanged" ? "lift" : "result";
-  return rejected || (waitedOnCarry(was) && row.mainDiffStatus === null) ? "keep" : "result";
+  const matches = matchesMain(row, baselines);
+  if (was.reviewState === "rejected") {
+    if (row.diffStatus === null || !matches) return "keep";
+    return was.mainDiffStatus === "unchanged" ? "result" : "lift";
+  }
+  const unanswered = passes(row) && !matches && row.mainDiffStatus === null;
+  return waitsOnCarry(was) && unanswered ? "keep" : "result";
 }
+
+/** A kept shot keeps its old carry, unless it now shows a change of its own. */
+const keepsCarry = (row: SnapshotRow) => row.diffStatus === null || row.diffStatus === "unchanged";
 
 /**
  * The review rule for a re-diffed shot: one measured the same as before keeps its review; one whose
@@ -155,7 +161,8 @@ async function settleReviews(
     const was = prior.get(row.id);
     const stands = was && !onDefault ? standingOf(was, row, baselines) : "result";
     standing.set(row.id, stands);
-    const carriedFrom = stands === "keep" && was ? was.carriedFrom : row.carriedFrom;
+    const carriedFrom =
+      stands === "keep" && was && keepsCarry(row) ? was.carriedFrom : row.carriedFrom;
     if (carriedFrom !== row.carriedFrom)
       await db.update(snapshots).set({ carriedFrom }).where(eq(snapshots.id, row.id));
     after.push({ ...row, carriedFrom });
