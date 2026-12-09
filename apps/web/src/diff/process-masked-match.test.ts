@@ -72,7 +72,12 @@ describe("one branch", () => {
     const second = await onBranch(ctx, 11, { png: blocks(10, 40) });
     expect([first.status, second.status]).toEqual(["changes", "changes"]);
     const pick = await onlyShot(ctx, first);
-    const none = new OpenCarries([], { byKey: new Map(), removed: [], main: new Map() });
+    const none = new OpenCarries([], {
+      byKey: new Map(),
+      removed: [],
+      main: new Map(),
+      behindArea: new Map(),
+    });
     // A resumed run keeps the result rather than measuring it again every time.
     const held = { shot: pick, carry: pick.id, accepted: undefined };
     expect(stands(await onlyShot(ctx, second), held, none)).toBe(true);

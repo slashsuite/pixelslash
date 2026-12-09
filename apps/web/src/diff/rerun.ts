@@ -6,6 +6,7 @@ import type { Db } from "#/db/db";
 import type { Build } from "#/db/builds";
 import { ABANDONED_REASON } from "#/db/abandoned";
 import { acceptSettledFlakyShots } from "#/db/flaky-main";
+import { mainFor } from "#/db/main-for";
 import { isMarker } from "#/db/markers";
 import { markStale } from "#/db/stale-apply";
 import { type DiffStatus, snapshots } from "#/db/schema";
@@ -109,11 +110,11 @@ async function reopenReviews(db: Db, ids: string[], keepRejected = false): Promi
 }
 
 /** Measured the same as main's shot. A comparison with main that was not made is never a match. */
-const matchesMain = (row: SnapshotRow, { main }: Baselines) =>
+const matchesMain = (row: SnapshotRow, baselines: Baselines) =>
   row.mainDiffStatus === "unchanged" ||
   (row.diffStatus === "unchanged" &&
     row.baselineSnapshotId !== null &&
-    row.baselineSnapshotId === main.get(snapshotKeyOf(row))?.id);
+    row.baselineSnapshotId === mainFor(baselines, row)?.id);
 
 /** `keep`: its review or its carry stands. `lift`: its rejection goes. `result`: `resultOf` decides. */
 type Standing = "keep" | "lift" | "result";

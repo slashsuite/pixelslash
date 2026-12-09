@@ -1,14 +1,9 @@
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
-import {
-  type Baseline,
-  type BaselineSnapshot,
-  type Baselines,
-  baselineFor,
-  snapshotKeyOf,
-} from "#/db/baselines";
+import { type Baseline, type BaselineSnapshot, type Baselines, baselineFor } from "#/db/baselines";
 import { chunk, inChunks } from "#/db/chunks";
 import type { Db } from "#/db/db";
+import { mainFor } from "#/db/main-for";
 import { type ReviewState, snapshots } from "#/db/schema";
 import type { Comparer, SnapshotRow } from "./compare";
 
@@ -51,8 +46,7 @@ export class OpenCarries {
 
   /** The carry of a shot `unchanged` against `baselineId`: none when that is main's own shot. */
   unchanged(shot: SnapshotRow, baselineId: string | null): string | null {
-    const main = this.baselines.main.get(snapshotKeyOf(shot));
-    return main?.id === baselineId ? null : this.unmeasured(shot);
+    return mainFor(this.baselines, shot)?.id === baselineId ? null : this.unmeasured(shot);
   }
 
   /** `compare` for a shot that differs from the undecided `pick`: a result that keeps a carry says so. */
