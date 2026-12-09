@@ -1,7 +1,7 @@
 import { getRouteApi } from "@tanstack/react-router";
 import { type ReactNode, useId } from "react";
 import { AppShellBrand, Avatar, Cluster, ColourSchemeToggle, Menu } from "@slashsuite/ui-react";
-import { HELP_URL, SUPPORT_MAILTO } from "#/lib/support";
+import { DPA_URL, HELP_URL, PRIVACY_URL, SUPPORT_MAILTO, TERMS_URL } from "#/lib/support";
 import { rememberTheme } from "#/lib/theme";
 import { useHydrated } from "#/lib/use-hydrated";
 
@@ -52,7 +52,7 @@ function ThemeToggle() {
 }
 
 /**
- * Who is signed in, and Settings, Help, Contact support and Sign out behind one menu named by their login: the header keeps
+ * Who is signed in, and Settings, Help, Contact support, the legal pages and Sign out behind one menu named by their login: the header keeps
  * a single control at every width. Sign out is a POST, so the item submits a form kept beside it.
  */
 function UserMenu({ viewer }: { viewer: { login: string; name: string | null } }) {
@@ -70,6 +70,9 @@ function UserMenu({ viewer }: { viewer: { login: string; name: string | null } }
           { label: "Settings", icon: "settings", href: "/settings" },
           { label: "Help", href: HELP_URL },
           { label: "Contact support", href: SUPPORT_MAILTO },
+          { label: "Terms", href: TERMS_URL },
+          { label: "Privacy", href: PRIVACY_URL },
+          { label: "DPA", href: DPA_URL },
           {
             label: "Sign out",
             onClick: () => {
