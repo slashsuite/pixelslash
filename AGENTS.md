@@ -86,6 +86,10 @@ bun run test                      # moon run --concurrency 3 :test  (Vitest unde
                                   # wasm:lint, cargo test and wasm:wasm-check (the committed diff.wasm rebuilt) in wasm:test
 ```
 
+`gate.json` at the root lists the same steps as CI's `gate` job, in the same order, and
+`scripts/test/gate-json.test.ts` fails when the two differ. Its `cargo deny` steps need cargo-deny, a
+once-per-machine install like the Rust toolchain (`cargo install cargo-deny --locked`).
+
 The root scripts (`typecheck`, `lint`, `test`, `bench`, `bench:check`) go through `scripts/moon.ts`, which puts
 the root's `node_modules/.bin` on PATH: moon does not, and the tasks call `tsc` and `oxlint` from there. A bare
 `bunx moon run :test` skips the wrapper, so run it from `bun run test` or as `bun scripts/moon.ts run :test`.

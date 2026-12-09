@@ -24,3 +24,5 @@ tasks:
       - "**/*"
       - "/fixtures/**/*"
       - "/docs/personas/**/*"
+      - "/gate.json"
+      - "/.github/workflows/ci.yml"
