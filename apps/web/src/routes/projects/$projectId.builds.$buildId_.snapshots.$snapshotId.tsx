@@ -272,7 +272,7 @@ function SnapshotPage() {
     onHelp: openHelp,
   };
   return (
-    <Page bleed>
+    <Page bleed="full">
       {/* On a phone the breadcrumbs, the title, the chips and the tools scroll away above the bar,
           which keeps only the counter and the decision; from sm they all sit in the bar. */}
       <div className="px-4 pt-2 sm:hidden">
