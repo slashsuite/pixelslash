@@ -1,3 +1,16 @@
+## 0.11.1 (2026-12-09)
+
+### 🚀 Features
+
+- **cli:** print upload progress and phase timings ([#427](https://github.com/slashsuite/pixelslash/pull/427))
+
+### 🩹 Fixes
+
+- **web:** refuse a malformed plan save with a 400 and leave a scrolled shot page alone ([#429](https://github.com/slashsuite/pixelslash/pull/429))
+- **web:** clear stale changed counts, survive a failed plans read and honour retry-after ([#428](https://github.com/slashsuite/pixelslash/pull/428))
+- **cli:** retry a GET that Cloudflare's edge or the network dropped ([#417](https://github.com/slashsuite/pixelslash/pull/417))
+- **web:** let a PUT take a held shot's key, and close test gaps in cli, engine and web ([#414](https://github.com/slashsuite/pixelslash/pull/414))
+
 ## 0.11.0 (2026-12-03)
 
 ### 🚀 Features

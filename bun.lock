@@ -82,7 +82,7 @@
     },
     "packages/cli": {
       "name": "@slashsuite/pixelslash",
-      "version": "0.11.0",
+      "version": "0.11.1",
       "bin": {
         "pixelslash": "dist/index.js",
       },
