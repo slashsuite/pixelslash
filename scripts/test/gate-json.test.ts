@@ -16,9 +16,14 @@ function ciRuns(): string[] {
   const jobs = isRecord(ci) ? ci.jobs : undefined;
   const gate = isRecord(jobs) ? jobs.gate : undefined;
   if (!isRecord(gate)) throw new Error("ci.yml has no gate job");
-  return list(gate.steps)
-    .map((s) => (isRecord(s) && typeof s.run === "string" ? s.run.trim() : undefined))
-    .filter((r): r is string => r !== undefined && !machineSetup.has(r));
+  const runs = list(gate.steps).filter(
+    (s): s is Record<string, unknown> & { run: string } =>
+      isRecord(s) && typeof s.run === "string" && !machineSetup.has(s.run.trim()),
+  );
+  // gate.json runs every step from the root, so a CI step with its own directory would not match.
+  const elsewhere = runs.filter((s) => s["working-directory"] !== undefined).map((s) => s.run);
+  expect(elsewhere).toEqual([]);
+  return runs.map((s) => s.run.trim());
 }
 
 function gateRuns(): string[] {
