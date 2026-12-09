@@ -173,14 +173,11 @@ export function measureShotWith(by: Measure) {
       results.push(await measure(shot, png, { picked, main: await fetchPng(picked) }, by));
       return true;
     });
-    // As the server's `maskedMatch`: the same bytes match with no area skipped.
-    const sameAs = (id: string) =>
-      distinct.some((p) => p.id === id && p.sha256 === mine.imageSha256);
+    // No same-bytes shortcut: the server's `maskedMatch` compares image keys, which an old-layout
+    // baseline does not share with the same bytes, and an extra result is only ignored.
     const masked = results.some(
       (r) =>
-        r.status === "unchanged" &&
-        !sameAs(r.baselineId) &&
-        passesOwnAreas(r.diffResult.ignored, mine.ignore, r.diffResult),
+        r.status === "unchanged" && passesOwnAreas(r.diffResult.ignored, mine.ignore, r.diffResult),
     );
     if (masked && target && !distinct.some((p) => p.id === target.id)) {
       const main = await fetchPng(target);

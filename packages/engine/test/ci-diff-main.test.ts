@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { PNG } from "pngjs";
 import { afterAll, describe, expect, test } from "vitest";
@@ -75,6 +76,18 @@ describe("measureShot fetches main's shot only for a masked match", () => {
       results: [
         ["b", "unchanged", undefined],
         ["m", "changed", "main"],
+      ],
+    });
+  });
+
+  test("a masked match on the baseline's own bytes: two, as the server compares image keys", async () => {
+    const sha256 = createHash("sha256").update(png()).digest("hex");
+    const pick: BaselinePick = { ...masking, baseline: { ...picked("b", rightHalf), sha256 } };
+    expect(await measured(none, png(), pick)).toEqual({
+      fetched: ["b", "m"],
+      results: [
+        ["b", "unchanged", undefined],
+        ["m", "unchanged", "main"],
       ],
     });
   });
