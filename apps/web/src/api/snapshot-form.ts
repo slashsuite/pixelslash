@@ -4,6 +4,7 @@ import { SHA256 } from "./validate-known";
 import { METRICS_PART_ALLOWANCE, checkMetricsBytes } from "./validate-metrics";
 import {
   BadRequest,
+  MAX_CI_RESULTS,
   MAX_FLAKE_RUNS,
   isPng,
   object,
@@ -55,14 +56,14 @@ async function imagePart(form: FormData, fields: Record<string, unknown>) {
 
 /**
  * Multipart: `meta` (JSON) and `file` (the PNG), and optionally `metrics` (PS-294). In a `ci` project `meta.ci` carries the CLI's
- * results, and each needs its diff mask as `diff:<baselineId>`; the shot, plus at most two masks.
+ * results, and each needs its diff mask as `diff:<baselineId>`; the shot, plus at most MAX_CI_RESULTS masks.
  * A flaky shot (ob 1737) adds `meta.flake` and its re-captures as `flake:<run>`, at most
  * MAX_FLAKE_RUNS - 1 of them; `meta.flaky` is the shot's policy (ob 1724). A shot whose PNG the
  * project already holds may leave out `file` and name it as `meta.sha256` (PS-424); every other
  * part is read as for any shot.
  */
 export async function snapshotForm(request: Request, project: { diffLocation: DiffLocation }) {
-  const pngs = (project.diffLocation === "ci" ? 3 : 1) + MAX_FLAKE_RUNS - 1;
+  const pngs = (project.diffLocation === "ci" ? 1 + MAX_CI_RESULTS : 1) + MAX_FLAKE_RUNS - 1;
   if (
     Number(request.headers.get("content-length")) >
     pngs * MAX_PNG_BYTES + METRICS_PART_ALLOWANCE + 64 * 1024

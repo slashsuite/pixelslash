@@ -2,6 +2,7 @@ import { and, eq, exists, inArray, sql } from "drizzle-orm";
 import {
   type Baselines,
   type SnapshotKey,
+  type PickedShot,
   baselineFor,
   selectBaselines,
   snapshotKeyOf,
@@ -39,7 +40,9 @@ const SAME = [
 type Fields = { [K in (typeof SAME)[number]]?: unknown };
 
 /** A shot as the rule reads it: its key, the fields an entry would take from its base, its own note. */
-export type HoldShot = SnapshotKey & Fields & { envFingerprint: string; changeNote?: unknown };
+export type HoldShot = SnapshotKey &
+  Omit<Fields, keyof PickedShot> &
+  PickedShot & { envFingerprint: string; changeNote?: unknown };
 
 /** What the rule decides with: the build's picks and the bases' fields. */
 export type Hold = {

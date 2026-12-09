@@ -15,7 +15,10 @@ export type CiUpload = {
   engineVersion: string;
   /** The shot's own size, read from its PNG header at upload: `branchWidth`/`branchHeight` must match. */
   image: { width: number; height: number };
-  /** One per baseline the CLI measured against; at most two (the shot and, when carrying, the accepted one). */
+  /**
+   * One per baseline the CLI measured against; at most three (the shot, the accepted one when
+   * carrying, and main's shot when a masked match needs its result against main).
+   */
   results: { baselineId: string; status: unknown; diffResult: unknown; diffKey: string }[];
 };
 
@@ -235,6 +238,16 @@ function uploadOf(stored: unknown): CiUpload | null {
   const height = size(image.height, "image.height");
   return { engineVersion, image: { width, height }, results };
 }
+
+/** Whether the upload stored a result for this baseline, checked or not. */
+export const hasResultFor = (stored: unknown, baselineId: string): boolean =>
+  isObj(stored) &&
+  Array.isArray(stored.results) &&
+  stored.results.some((r) => isObj(r) && r.baselineId === baselineId);
+
+/** A shot as an error names it. */
+export const shotLabel = (shot: { name: string; viewport: string; theme: string }) =>
+  `${shot.name} (${shot.viewport}, ${shot.theme})`;
 
 /** The baseline a result is checked against: its id, and its size from its PNG header. */
 export type CheckedAgainst = { id: string; size: Size };

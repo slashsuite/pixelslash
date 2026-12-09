@@ -262,10 +262,15 @@ describe("parseCiInput", () => {
   test.each([
     { why: "no results", ci: { engineVersion: "0.4.0", results: [] } },
     {
-      why: "three results",
+      why: "four results",
       ci: {
         engineVersion: "0.4.0",
-        results: [result, { ...result, baselineId: "b2" }, { ...result, baselineId: "b3" }],
+        results: [
+          result,
+          { ...result, baselineId: "b2" },
+          { ...result, baselineId: "b3" },
+          { ...result, baselineId: "b4" },
+        ],
       },
     },
     { why: "one baseline twice", ci: { engineVersion: "0.4.0", results: [result, result] } },
