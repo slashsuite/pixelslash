@@ -89,8 +89,8 @@ test("a masked match sent without its result against main errors the build, by n
   const first = await go({ ...onBranch(10), png: blocks(10), ignore: rightHalf });
   await accept(held, first.row.id);
   // What a CLI from before this rule sends: its result against the baseline alone.
-  const older = (sent: { baselineId: string }[]) => sent.filter((r) => r.baselineId !== main.row.id);
-  const second = await go({ ...onBranch(11), png: blocks(10, 40), tamper: older as Run["tamper"] });
+  const older: Run["tamper"] = (sent) => sent.filter((r) => r.baselineId !== main.row.id);
+  const second = await go({ ...onBranch(11), png: blocks(10, 40), tamper: older });
   expect(second.build?.status).toBe("errored");
   expect(second.build?.error).toContain("pricing (64x48, light)");
   expect(second.build?.error).toContain("re-run the CI job with the latest CLI");

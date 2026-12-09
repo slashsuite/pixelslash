@@ -17,6 +17,7 @@ import {
   sha,
   upload,
 } from "./test-builds";
+import { blocks, decide, rightHalf, white as blank } from "./test-masked";
 import { RED, shot } from "./test-shots";
 
 /** Which shots sent by hash are held as entries (`heldBase`), field by field and pick by pick. */
@@ -109,4 +110,43 @@ test("a pick that carries an open change holds nothing, on any branch", async ()
   expect(heldBase(must(base), { ...hold, baselines: { ...baselines, byKey: uncarried } })).toBe(
     picked.shot.id,
   );
+});
+
+test("a shot whose pick moves to main's past a rebase is not held against the pick", async () => {
+  const ctx = await context();
+  await upload(ctx, { branch: "main", commit: sha(1), shots: [{ png: blank }] });
+  const before = await upload(ctx, {
+    branch: "feat/child",
+    commit: sha(20),
+    mergeBase: sha(1),
+    shots: [{ png: blank }],
+  });
+  const parent = await upload(ctx, {
+    branch: "feat/x",
+    commit: sha(10),
+    mergeBase: sha(1),
+    shots: [{ png: blocks(10), ignore: rightHalf }],
+  });
+  await decide(ctx, parent, "accepted");
+  const next = await open(ctx, {
+    branch: "feat/child",
+    commit: sha(21),
+    mergeBase: sha(10),
+    ancestors: [sha(1)],
+    shots: [],
+  });
+  const [prior] = await ctx.db.select().from(snapshots).where(eq(snapshots.buildId, before.id));
+  // The parent's row stands in for the rebased shot: it declares the area and has its bytes.
+  const [rebased] = await ctx.db.select().from(snapshots).where(eq(snapshots.buildId, parent.id));
+  const key = snapshotKeyOf(must(rebased));
+  const keys = new Set([key]);
+  const baselines = await selectBaselines(ctx.db, next, keys);
+  expect(must(baselines.byKey.get(key)).shot.id).toBe(must(prior).id);
+  expect(baselines.ownMoved?.has(key)).toBe(true);
+  // Off the main check, and with a base equal to the shot field by field, so the move alone decides.
+  const hold = await holdOf(ctx.db, next, { baselines, onBranch: false, keys, ownRows: [] });
+  const bases = new Map([[must(prior).id, must(rebased)]]);
+  expect(heldBase(must(rebased), { ...hold, bases })).toBeNull();
+  const unmoved = { ...baselines, ownMoved: new Set<string>() };
+  expect(heldBase(must(rebased), { ...hold, bases, baselines: unmoved })).toBe(must(prior).id);
 });
