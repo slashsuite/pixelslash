@@ -105,11 +105,12 @@ test("a ci build keeps the shot behind a masked match that is rejected during th
   const rebased = { ...onParent, commit: sha(11), mergeBase: sha(2), ancestors: [sha(1)] };
   const second = await run(held, token, rebased, deps);
   expect(second.row).toMatchObject({ diffStatus: "unchanged", baselineSnapshotId: first.row.id });
-  // As the server's diff leaves it: the project moved to `ci` later, and a ci run measures no main.
+  // As the server's diff leaves it: the project moved to `ci` later.
   const { id, buildId } = second.row;
   await held.db.update(snapshots).set({ carriedFrom: id }).where(eq(snapshots.id, id));
   await held.db.update(builds).set({ status: "changes" }).where(eq(builds.id, buildId));
-  const child = { ...onChild, mergeBase: sha(10), ancestors: [sha(2), sha(1)] };
+  // The child declares the area, so it passes against the pick without main's shot.
+  const child = { ...onChild, mergeBase: sha(10), ancestors: [sha(2), sha(1)], ignore: everywhere };
   const begun = await begin(held, token, child, deps);
   expect(begun.pick.baseline?.id).toBe(first.row.id);
   await review(held, second.row.id, "rejected");
