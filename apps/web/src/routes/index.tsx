@@ -1,10 +1,10 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { Button, CenteredLayout, Stack, Text, TextLink } from "@slashsuite/ui-react";
+import { Button, Caption, CenteredLayout, Stack, Text, TextLink } from "@slashsuite/ui-react";
 import { Page } from "#/components/ui";
 import { getViewer } from "#/server/fns";
 import { getSignInOptions } from "#/server/sign-in";
 import { titled } from "#/lib/page-title";
-import { HELP_URL, SUPPORT_MAILTO } from "#/lib/support";
+import { HELP_URL, PRIVACY_URL, SUPPORT_MAILTO, TERMS_URL } from "#/lib/support";
 
 export const Route = createFileRoute("/")({
   beforeLoad: async () => {
@@ -27,6 +27,17 @@ function SignIn() {
               Sign in with Google
             </Button>
           )}
+          <Caption>
+            By signing in, you accept the{" "}
+            <TextLink href={TERMS_URL} underline>
+              Terms of Service
+            </TextLink>{" "}
+            for your business and our{" "}
+            <TextLink href={PRIVACY_URL} underline>
+              Privacy Policy
+            </TextLink>
+            .
+          </Caption>
           <Text>
             Need help?{" "}
             <TextLink href={HELP_URL} underline>
