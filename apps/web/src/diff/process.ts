@@ -15,7 +15,7 @@ import { SnapshotWrites } from "#/db/snapshot-writes";
 import { written } from "./written";
 import { type PartTimer, timeIf } from "#/server/server-timing";
 import type { BlobStore } from "#/storage/blobs";
-import { CiResultError, refusedMessage } from "./ci-result";
+import { CiResultError, refusedMessage, shotLabel } from "./ci-result";
 import { claim, dead, refuseRecovery } from "./claim";
 import { RunTimer } from "./run-timer";
 import { shotsToMeasure } from "./held-reconcile";
@@ -237,8 +237,6 @@ async function measure(deps: RunDeps, rows: SnapshotRow[], baselines: Baselines,
     );
   }
 }
-
-const shotLabel = (shot: SnapshotRow) => `${shot.name} (${shot.viewport}, ${shot.theme})`;
 
 /**
  * Measure one shot on the server; one whose diff throws (its baseline missing from storage, a PNG

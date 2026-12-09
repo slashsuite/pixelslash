@@ -65,7 +65,8 @@ export async function measurePng(
   const results =
     todo && measuring ? await measureTimed(client, { e, png, pick: todo, mains }, timing) : [];
   const counted = results.length > 0 || (measuring && todo !== pick);
-  const changed = results.find((r) => r.status === "changed");
+  // A result against main's shot for a masked match is not the shot's verdict.
+  const changed = results.find((r) => r.status === "changed" && r.against !== "main");
   return { hash, results, changed, counted };
 }
 

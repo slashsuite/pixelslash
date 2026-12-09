@@ -216,8 +216,11 @@ export function pngSize(bytes: ArrayBuffer): { width: number; height: number } {
 type CiResultInput = { baselineId: string; status: unknown; diffResult: unknown };
 export type CiInput = { engineVersion: string; results: CiResultInput[] };
 
-/** The shot and, when the pick carries, the accepted one it carries from (ob 1712). */
-const MAX_CI_RESULTS = 2;
+/**
+ * The shot's baseline, the accepted one it carries from when the pick carries (ob 1712), and main's
+ * shot when a masked match needs its result against main.
+ */
+export const MAX_CI_RESULTS = 3;
 const ID = /^[\w-]{1,64}$/;
 
 /**
