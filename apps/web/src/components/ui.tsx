@@ -66,9 +66,16 @@ export function ReviewChip({ state, by }: { state: string; by?: string | null })
  * The page frame. `data-hydrated` is false in the server HTML and true once React owns the page.
  * The controls disable themselves until then, and a browser test can wait for the same signal.
  * The page's layout (`ListLayout`, `SidebarLayout`, ...) goes inside; only `FullBleedLayout`
- * draws its own edge and needs `bleed`.
+ * draws its own edge and needs `bleed`. `bleed="full"` also widens the header and footer, so a
+ * `padded` layout's content starts under the brand.
  */
-export function Page({ bleed = false, children }: { bleed?: boolean; children: ReactNode }) {
+export function Page({
+  bleed = false,
+  children,
+}: {
+  bleed?: boolean | "full";
+  children: ReactNode;
+}) {
   const hydrated = useHydrated();
   return (
     <AppShell
