@@ -80,8 +80,10 @@ async function mainFields(
   ctx: BaselinesCtx,
   orgId: string,
   picked: Baselines,
-  shot: SnapshotKey & { envFingerprint: string },
-  baseline: BaselineSnapshot | undefined,
+  {
+    shot,
+    baseline,
+  }: { shot: SnapshotKey & { envFingerprint: string }; baseline: BaselineSnapshot | undefined },
 ) {
   const key = snapshotKeyOf(shot);
   const raw = picked.main.get(key);
@@ -127,7 +129,10 @@ async function reply(
         accepted: b?.carry ? await shotOf(ctx, owner.orgId, b.accepted) : null,
         ...(owner.diffLocation === "ci" &&
           envFingerprint &&
-          (await mainFields(ctx, owner.orgId, picked, { ...key, envFingerprint }, b?.shot))),
+          (await mainFields(ctx, owner.orgId, picked, {
+            shot: { ...key, envFingerprint },
+            baseline: b?.shot,
+          }))),
       };
     }),
   );

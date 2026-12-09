@@ -119,12 +119,11 @@ async function against(
 /** Measure one shot against main and queue its row's write. */
 async function diffAgainstMain(
   writes: SnapshotWrites,
-  compare: Comparer | null,
+  by: { compare: Comparer | null; ci: Comparer | null },
   shot: SnapshotRow,
   main: BaselineSnapshot | undefined,
-  ci: Comparer | null,
 ): Promise<void> {
-  writes.update(shot, await against(compare, shot, main, ci));
+  writes.update(shot, await against(by.compare, shot, main, by.ci));
 }
 
 /**
@@ -160,7 +159,7 @@ export async function measureAgainstMain(
     const main = mainFor(baselines, shot);
     if (mainStands(shot, main)) return true;
     if (budget && !budget.fits()) return false;
-    const work = () => diffAgainstMain(deps.writes, compare, shot, main, ci);
+    const work = () => diffAgainstMain(deps.writes, { compare, ci }, shot, main);
     try {
       await (budget ? budget.spend(work) : work());
     } catch (e) {

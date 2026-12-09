@@ -71,18 +71,26 @@ function isPicked(v: unknown): v is PickedShot | null {
   return typeof id === "string" && typeof image_url === "string" && Array.isArray(ignore);
 }
 
+/** The main fields of a `ci` project's entry, each absent or well formed. */
+function isMainFields(v: object): boolean {
+  const none = { main: undefined, main_behind_area: undefined, main_moved: undefined };
+  const { main, main_behind_area: behind, main_moved: moved } = { ...none, ...v };
+  return (
+    (main === undefined || (main !== null && isPicked(main))) &&
+    (behind === undefined || isPicked(behind)) &&
+    (moved === undefined || moved === true)
+  );
+}
+
 /** One entry of the server's reply, checked before the CLI fetches what it names. */
 export function isBaselinePick(v: unknown): v is BaselinePick {
   if (typeof v !== "object" || v === null) return false;
   const { baseline, carry, accepted } = { baseline: null, carry: null, accepted: null, ...v };
-  const { main, main_behind_area: behind, main_moved: moved } = v as Record<string, unknown>;
   return (
     isPicked(baseline) &&
     isPicked(accepted) &&
     (carry === null || typeof carry === "string") &&
-    (main === undefined || (main !== null && isPicked(main))) &&
-    (behind === undefined || isPicked(behind)) &&
-    (moved === undefined || moved === true)
+    isMainFields(v)
   );
 }
 
@@ -151,7 +159,11 @@ export function measureShotWith(by: Measure) {
     sent: BaselinePick,
     fetchPng: (picked: PickedShot) => Promise<Buffer>,
   ): Promise<CiResult[]> => {
-    const mine = areaShot({ ignore: shot.ignore ?? [], sha256: sha256Of(png), size: readPngSize(png) });
+    const mine = areaShot({
+      ignore: shot.ignore ?? [],
+      sha256: sha256Of(png),
+      size: readPngSize(png),
+    });
     const target = mainOf(sent, mine);
     const pick = sent.main_moved && target && target === sent.main ? movedTo(target) : sent;
     const named = [pick.baseline, pick.accepted].filter((p): p is PickedShot => p !== null);
@@ -162,7 +174,8 @@ export function measureShotWith(by: Measure) {
       return true;
     });
     // As the server's `maskedMatch`: the same bytes match with no area skipped.
-    const sameAs = (id: string) => distinct.some((p) => p.id === id && p.sha256 === mine.imageSha256);
+    const sameAs = (id: string) =>
+      distinct.some((p) => p.id === id && p.sha256 === mine.imageSha256);
     const masked = results.some(
       (r) =>
         r.status === "unchanged" &&
@@ -171,7 +184,10 @@ export function measureShotWith(by: Measure) {
     );
     if (masked && target && !distinct.some((p) => p.id === target.id)) {
       const main = await fetchPng(target);
-      results.push({ ...(await measure(shot, png, { picked: target, main }, by)), against: "main" });
+      results.push({
+        ...(await measure(shot, png, { picked: target, main }, by)),
+        against: "main",
+      });
     }
     return results;
   };
@@ -206,7 +222,11 @@ function mainOf(pick: BaselinePick, shot: AreaShot): PickedShot | undefined {
 }
 
 /** The pick `baselineFor` makes for a shot the rebase moved: main's, with no carry. */
-const movedTo = (main: PickedShot): BaselinePick => ({ baseline: main, carry: null, accepted: null });
+const movedTo = (main: PickedShot): BaselinePick => ({
+  baseline: main,
+  carry: null,
+  accepted: null,
+});
 
 /** `measureShot` on this thread, with `measurePngs`: what the web app's tests drive. */
 export const measureShot = measureShotWith(measurePngs);
