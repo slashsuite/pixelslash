@@ -32,6 +32,7 @@
     "./bundle-tar": "./src/bundle-tar.ts",
     "./in-order": "./src/in-order.ts",
     "./ignore-mask": "./src/ignore-mask.ts",
+    "./masked-match": "./src/masked-match.ts",
     "./finalize-timing": "./src/finalize-timing.ts"
   },
   "dependencies": {

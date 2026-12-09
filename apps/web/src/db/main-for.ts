@@ -1,33 +1,30 @@
-import { clipRects } from "@slashsuite/pixelslash-engine/ignore-mask";
+import { chooseMain } from "@slashsuite/pixelslash-engine/masked-match";
 import { defaultBranchOf } from "./approved-earlier";
 import { baselineOf } from "./baseline-of";
 import {
   type BaselineSnapshot,
   type Baselines,
   type PickFor,
-  type PickOptions,
   type SnapshotKey,
   snapshotKeyOf,
 } from "./baselines";
 import type { Db } from "./db";
-import { passesOwnAreas } from "./masked-match";
 
 type Placed = BaselineSnapshot & { branch: string };
 
 /**
  * `Baselines.behindArea`, from main's pick per key and the accepted candidates, nearest first. Empty
- * on the default branch, with no known default branch, and with `decidedBy`: a `ci` project's shots
- * are measured by its CI job against the one pick it was given.
+ * on the default branch and with no known default branch. A `ci` project's candidates are already
+ * cut at `decidedBy`, so its default branch's shot is the one that stood when the build began.
  */
 export async function behindAreas(
   db: Db,
   build: PickFor,
-  { decidedBy }: PickOptions,
   { picks, accepted }: { picks: Map<string, Placed>; accepted: Placed[] },
 ): Promise<Baselines["behindArea"]> {
   const behind: Baselines["behindArea"] = new Map();
   const withArea = [...picks].filter(([, pick]) => pick.ignore.length > 0);
-  if (decidedBy || withArea.length === 0) return behind;
+  if (withArea.length === 0) return behind;
   const defaultBranch = await defaultBranchOf(db, build.projectId);
   if (defaultBranch === undefined || defaultBranch === build.branch) return behind;
   const onDefault = accepted.filter((row) => row.branch === defaultBranch);
@@ -43,23 +40,6 @@ export async function behindAreas(
 type Shot = SnapshotKey &
   Pick<BaselineSnapshot, "ignore" | "imageKey" | "imageSha256" | "imageSize">;
 
-const sameBytes = (a: Shot, b: Shot) =>
-  a.imageKey === b.imageKey || (a.imageSha256 !== null && a.imageSha256 === b.imageSha256);
-
-/** Whether `main` declares an area, inside both images, that `shot` does not. An unknown size clips nothing. */
-function declaresMore(main: Shot, shot: Shot): boolean {
-  const [a, b] = [main.imageSize, shot.imageSize];
-  const overlap =
-    a && b
-      ? { width: Math.min(a.width, b.width), height: Math.min(a.height, b.height) }
-      : { width: Infinity, height: Infinity };
-  return passesOwnAreas(
-    clipRects(main.ignore, overlap.width, overlap.height),
-    shot.ignore,
-    overlap,
-  );
-}
-
 /**
  * Main's shot for this shot: `Baselines.main`'s pick, unless that is another branch's and its ignore
  * area could hide a difference the shot does not ignore itself. Then it is the default branch's shot,
@@ -71,8 +51,6 @@ export function mainFor(
   shot: Shot,
 ): BaselineSnapshot | undefined {
   const key = snapshotKeyOf(shot);
-  const pick = main.get(key);
-  if (!pick || !behindArea.has(key) || sameBytes(pick, shot) || !declaresMore(pick, shot))
-    return pick;
-  return behindArea.get(key);
+  const behind = behindArea.has(key) ? { shot: behindArea.get(key) } : undefined;
+  return chooseMain(main.get(key), behind, shot);
 }

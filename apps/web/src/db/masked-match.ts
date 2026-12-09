@@ -1,5 +1,5 @@
-import { clipRects } from "@slashsuite/pixelslash-engine/ignore-mask";
-import type { IgnoreRect, snapshots } from "./schema";
+import { passesOwnAreas } from "@slashsuite/pixelslash-engine/masked-match";
+import type { snapshots } from "./schema";
 import type { ShotSource } from "./schema-unchanged-shots";
 
 type Shot = Pick<
@@ -16,34 +16,6 @@ export const matchColumns = (t: ShotSource) => ({
   ignore: t.ignore,
   resolvedDiff: t.resolvedDiff,
 });
-
-/**
- * How far past one of the shot's own areas, in image px on every side, a skipped area still counts as
- * the shot's own: an area around a clock moves and changes width with its digits.
- */
-const OWN_AREA_MARGIN = 16;
-
-/** Whether `area` lies inside `own` grown by the margin. */
-const covers = (own: IgnoreRect, area: IgnoreRect) =>
-  area.x >= own.x - OWN_AREA_MARGIN &&
-  area.y >= own.y - OWN_AREA_MARGIN &&
-  area.x + area.width <= own.x + own.width + OWN_AREA_MARGIN &&
-  area.y + area.height <= own.y + own.height + OWN_AREA_MARGIN;
-
-/**
- * Whether one of `areas` (clipped) is not covered by what a shot declares itself. The declared areas
- * are clipped as the diff clips them, and one covers a little past its edges (`OWN_AREA_MARGIN`). One
- * with no width or height covers nothing, though it clips to a pixel when it sits between two.
- */
-export function passesOwnAreas(
-  areas: IgnoreRect[],
-  declared: IgnoreRect[],
-  { width, height }: { width: number; height: number },
-): boolean {
-  const sized = declared.filter((rect) => rect.width > 0 && rect.height > 0);
-  const own = clipRects(sized, width, height);
-  return areas.some((area) => !own.some((rect) => covers(rect, area)));
-}
 
 /**
  * Whether a shot is `unchanged` against its baseline with the help of an ignore area it does not

@@ -94,6 +94,13 @@ export type Baselines = {
    * → the default branch's nearest accepted shot, undefined when it holds none. Read by `mainFor`.
    */
   behindArea: Map<string, BaselineSnapshot | undefined>;
+  /**
+   * The keys whose pick is the branch's own previous shot while `main`'s pick, asked of directly
+   * rather than through `mainFor`, has moved under it: the branch was rebased onto another branch's
+   * accepted shot that declares an ignore area. `baselineFor` measures a shot against that pick when
+   * `mainFor` gives it for the shot. Absent is none.
+   */
+  ownMoved?: Set<string>;
 };
 
 /** What the pick reads of the build it picks for; the read-only baselines endpoint makes one up. */
@@ -107,6 +114,7 @@ const emptyBaselines = (): Baselines => ({
   removed: [],
   main: new Map(),
   behindArea: new Map(),
+  ownMoved: new Set(),
 });
 
 type Candidate = BaselineSnapshot & {
@@ -281,9 +289,11 @@ function pickOne(
 function pick(
   candidates: Candidate[],
   build: PickFor,
-  main: Map<string, BaselineSnapshot>,
-  moved: (prior: Candidate) => boolean,
-): Map<string, Baseline> {
+  mains: Pick<Baselines, "main" | "behindArea">,
+  movedFrom: (prior: Candidate, main: BaselineSnapshot | undefined) => boolean,
+): Pick<Baselines, "byKey" | "ownMoved"> {
+  const { main } = mains;
+  const moved = (prior: Candidate) => movedFrom(prior, mainFor(mains, prior));
   const accepted = pickAccepted(candidates);
   const previous = new Map<string, Candidate>();
   for (const row of candidates) {
@@ -291,15 +301,18 @@ function pick(
     if (row.branch === build.branch && !previous.has(key)) previous.set(key, row);
   }
   const picked = new Map<string, Baseline>();
+  const ownMoved = new Set<string>();
   for (const key of new Set([...accepted.keys(), ...previous.keys()])) {
-    const one = pickOne(previous.get(key), accepted.get(key), main.get(key), moved);
+    const prior = previous.get(key);
+    const one = pickOne(prior, accepted.get(key), main.get(key), moved);
     if (one) picked.set(key, one);
+    if (prior && one?.shot.id === prior.id && movedFrom(prior, main.get(key))) ownMoved.add(key);
   }
-  return picked;
+  return { byKey: picked, ownMoved };
 }
 
 /**
- * Whether main's shot for a key has moved on since the branch's previous shot was measured against
+ * Whether a main shot for a key has moved on since the branch's previous shot was measured against
  * main (PS-562, PS-703): a branch built again after main moved, rebased or not, would otherwise be
  * compared with an image of the old main and show main's own change as its own. The same bytes
  * under another key (main captured again at a later commit) have not moved. A previous shot with no
@@ -310,8 +323,7 @@ async function mainMovedTest(
   db: Db,
   candidates: Candidate[],
   build: PickFor,
-  mains: Pick<Baselines, "main" | "behindArea">,
-): Promise<(prior: Candidate) => boolean> {
+): Promise<(prior: Candidate, main: BaselineSnapshot | undefined) => boolean> {
   // Only the branch's previous shot per key is ever asked about (`pick`).
   const seen = new Set<string>();
   const keys: string[] = [];
@@ -321,8 +333,7 @@ async function mainMovedTest(
     if (row.mainBaselineKey !== null) keys.push(row.mainBaselineKey);
   }
   const hashes = keys.length > 0 ? await pixelsOf(db, keys) : new Map<string, string>();
-  return (prior) => {
-    const main = mainFor(mains, prior);
+  return (prior, main) => {
     if (!main) return false;
     if (prior.mainBaselineKey === null) return prior.mainDiffStatus === "new";
     if (prior.mainBaselineKey === main.imageKey) return false;
@@ -363,6 +374,28 @@ async function removedSince(
   return rows.filter((row) => !keys.has(snapshotKeyOf(row)));
 }
 
+/** A shot as `baselineFor` reads it: its key and environment, and its areas and bytes when known. */
+export type PickedShot = SnapshotKey & { envFingerprint: string } & {
+  [K in "ignore" | "imageKey" | "imageSha256" | "imageSize"]?: BaselineSnapshot[K] | undefined;
+};
+
+/**
+ * `main`'s pick, when the branch was rebased onto it (`Baselines.ownMoved`) and `mainFor` gives it
+ * for this shot, which declares the pick's area or has its bytes: the shot then is the pick's, and
+ * comparing it with the branch's previous shot would ask again about the change the pick accepted.
+ * Undefined for a shot whose areas or bytes are not known, and for one from another environment.
+ */
+function rebasedOnto(baselines: Baselines, shot: PickedShot): BaselineSnapshot | undefined {
+  const raw = baselines.main.get(snapshotKeyOf(shot));
+  const { ignore, imageKey, imageSha256, imageSize } = shot;
+  if (!raw || !baselines.ownMoved?.has(snapshotKeyOf(shot))) return undefined;
+  if (raw.envFingerprint !== shot.envFingerprint) return undefined;
+  if (!ignore || imageKey === undefined || imageSha256 === undefined || imageSize === undefined)
+    return undefined;
+  const known = { ...shot, ignore, imageKey, imageSha256, imageSize };
+  return mainFor(baselines, known) === raw ? raw : undefined;
+}
+
 /**
  * What one shot is compared against: the pick, unless that was rendered in another environment and
  * main's accepted shot was rendered in the shot's own (PS-282). A branch whose previous build came
@@ -371,11 +404,10 @@ async function removedSince(
  * the old environment cannot be carried by a shot from the new one, so main's shot is measured
  * against plainly: a change still there is shown again.
  */
-export function baselineFor(
-  baselines: Baselines,
-  shot: SnapshotKey & { envFingerprint: string },
-): Baseline | undefined {
+export function baselineFor(baselines: Baselines, shot: PickedShot): Baseline | undefined {
   const key = snapshotKeyOf(shot);
+  const rebased = rebasedOnto(baselines, shot);
+  if (rebased) return { shot: rebased, carry: null, accepted: rebased };
   const picked = baselines.byKey.get(key);
   if (!picked || picked.shot.envFingerprint === shot.envFingerprint) return picked;
   const main = baselines.main.get(key);
@@ -412,10 +444,10 @@ export async function selectBaselines(
   const picks = pickMain(inPlay, build);
   const main = new Map([...picks].map(([key, row]) => [key, baselineOf(row)]));
   const accepted = inPlay.filter(acceptedRow);
-  const behindArea = await behindAreas(db, build, options, { picks, accepted });
-  const moved = await mainMovedTest(db, inPlay, build, { main, behindArea });
+  const behindArea = await behindAreas(db, build, { picks, accepted });
+  const movedFrom = await mainMovedTest(db, inPlay, build);
   return {
-    byKey: pick(inPlay, build, main, moved),
+    ...pick(inPlay, build, { main, behindArea }, movedFrom),
     removed: await removedSince(db, baselineBuildId, keys),
     main,
     behindArea,
