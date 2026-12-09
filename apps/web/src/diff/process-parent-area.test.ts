@@ -35,6 +35,10 @@ async function acceptedParent(png = white) {
   return { ctx, newer, parent };
 }
 
+const failingDiff = () => {
+  throw new Error("PNG does not decode");
+};
+
 const deps = (ctx: Ctx, more: Partial<ProcessDeps> = {}): ProcessDeps => ({
   db: ctx.db,
   blobs: ctx.scoped,
@@ -149,8 +153,7 @@ describe("re-running the child's shot", () => {
   test("it still waits when that run errored and the next left main out", async () => {
     const { ctx } = await acceptedParent();
     const build = await child(ctx, 20);
-    const diff = () => Promise.reject(new Error("no diff"));
-    expect((await rediff(ctx, build, { diff })).status).toBe("errored");
+    expect((await rediff(ctx, build, { diff: failingDiff })).status).toBe("errored");
     const resumed = await processBuild(deps(ctx, { now: spentBudget() }), await now(ctx, build));
     expect(resumed.status).toBe("changes");
     expect((await onlyShot(ctx, build)).mainDiffStatus).toBe(null);
