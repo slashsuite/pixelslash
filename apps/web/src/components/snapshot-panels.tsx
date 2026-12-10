@@ -109,6 +109,15 @@ function MetaRow({
 const BAR_HEIGHT_VAR = "--shot-bar";
 
 /**
+ * Where a focused control must stop below the sticky header and bar, published on the root.
+ * styles.css reads it as the root's scroll-padding-top, and cancels it for what the header and the
+ * bar hold: they sit inside that padding while they stick, so focusing one of their controls (a
+ * Tab, or a key on Next shot) scrolled the page up by it, and a back navigation then returned to
+ * the wrong place.
+ */
+const CLEAR_LINE_VAR = "--clear-line";
+
+/**
  * Publishes the sticky bar's height as `--shot-bar` on the layout that holds it, so the pane
  * labels and the side rail can stick right under the bar however far it wraps. The bar is the
  * `StickyBar` around this component; the layout is its parent, which React does not style.
@@ -123,7 +132,7 @@ function usePublishBarHeight() {
     const header = document.querySelector("header");
     const publish = () => {
       layout.style.setProperty(BAR_HEIGHT_VAR, `${bar.offsetHeight}px`);
-      root.style.scrollPaddingTop = `${clearLine(bar, header)}px`;
+      root.style.setProperty(CLEAR_LINE_VAR, `${clearLine(bar, header)}px`);
     };
     publish();
     // The header can grow after load (a wrapped line, a late font) without the bar changing size,
@@ -144,14 +153,14 @@ function usePublishBarHeight() {
 /** Undoes what `usePublishBarHeight` set, when the bar leaves the page. */
 function clearBarHeight(layout: HTMLElement, root: HTMLElement) {
   layout.style.removeProperty(BAR_HEIGHT_VAR);
-  root.style.removeProperty("scroll-padding-top");
+  root.style.removeProperty(CLEAR_LINE_VAR);
 }
 
 /**
  * Where a focused or scrolled-to control must stop, in px from the top of the viewport: below the
  * app header, below the bar where it sticks (its computed `top` plus its height, wherever the page
- * is scrolled now), and below a pane label that sticks under the bar. The root's own style cannot
- * read the variables these live in (they sit on the shell and the layout), so it is set in px.
+ * is scrolled now), and below a pane label that sticks under the bar. The variables these live in
+ * sit on the shell and the layout, which the root cannot read, so it is measured in px.
  */
 function clearLine(bar: HTMLElement, header: HTMLElement | null): number {
   const barBottom = (Number.parseFloat(getComputedStyle(bar).top) || 0) + bar.offsetHeight;
@@ -228,7 +237,7 @@ export function ViewerBar({
   const ref = usePublishBarHeight();
   const phone = usePhone();
   return (
-    <div ref={ref} data-testid="viewer-bar" className="relative">
+    <div ref={ref} data-testid="viewer-bar" data-shot-bar className="relative">
       {phone !== true && (
         <div className="hidden sm:block">
           <Stack gap="xs">

@@ -245,6 +245,10 @@ test("a page the reviewer has moved or touched is never jumped to the change; a 
     await page.reload();
     await stayedAt(60);
   });
+  await test.step("focusing a control in the sticky bar leaves the page where it is", async () => {
+    await page.getByRole("button", { name: "Next shot" }).focus();
+    expect(await settled(page)).toBe(60);
+  });
   await test.step("a back navigation returns to where the reviewer was", async () => {
     await page.getByRole("button", { name: "Next shot" }).press("Enter");
     await onTheChange("omega");
