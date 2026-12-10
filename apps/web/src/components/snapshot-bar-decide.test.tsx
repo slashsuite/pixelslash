@@ -101,6 +101,8 @@ describe("the reason Reject and Accept are blocked", () => {
       expect(bar.getByText("This build is errored; a new build is needed.")).toBeTruthy(),
     );
     expect(bar.queryByText(LOADING_TEXT)).toBeNull();
+    // Known on the server and lasting: in the bar's flow, never floated over the pane labels.
+    expect(screen.getByTestId("decide-note").matches(".decide-float")).toBe(false);
   });
 
   test("a live build says nothing once hydrated", async () => {
@@ -111,7 +113,7 @@ describe("the reason Reject and Accept are blocked", () => {
 });
 
 describe("a refused decision", () => {
-  test("shows in the sticky bar, is not reported, and the bar still publishes its height", async () => {
+  test("shows in the sticky bar, in its flow, and is not reported", async () => {
     const ctx = await context();
     held.store = ctx.deps.store;
     const red = shot({ blocks: [{ x: 8, y: 8, w: 16, h: 12, rgb: RED }] });
@@ -139,7 +141,9 @@ describe("a refused decision", () => {
     await clicker.click(must(accept));
     await waitFor(() => expect(within(bar).getByText("build is errored")).toBeTruthy());
     expect(held.reported).toEqual([]);
-    const layout = must(bar.parentElement?.parentElement);
-    expect(layout.style.getPropertyValue("--shot-bar")).toMatch(/px$/);
+    // In flow, not floated: the height the bar publishes as --shot-bar (a ResizeObserver on the
+    // bar) then includes the error, so nothing sticks under it. happy-dom measures no height, so
+    // the flow is what this layer can prove.
+    expect(screen.getByTestId("decide-note").matches(".decide-float")).toBe(false);
   });
 });

@@ -8,9 +8,9 @@ describe("decideBlock", () => {
     ["nothing blocks", base, null],
     ["not hydrated", { ...base, hydrated: false }, { kind: "loading", text: LOADING_TEXT }],
     [
-      "not hydrated wins over a build that takes no decisions",
-      { ...base, hydrated: false, reviewable: false },
-      { kind: "loading", text: LOADING_TEXT },
+      "a build that takes no decisions wins over not hydrated",
+      { ...base, hydrated: false, reviewable: false, status: "failed" as const },
+      { kind: "not-reviewable", text: "This build is failed; a new build is needed." },
     ],
     [
       "an errored build",

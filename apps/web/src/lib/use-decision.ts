@@ -66,7 +66,7 @@ export function destinationOf(state: DecisionState, reply: DecisionReply): Desti
  */
 function decisionErrorText(e: unknown): string {
   if (e instanceof Error) return e.message;
-  if (e instanceof Response || isRedirect(e)) {
+  if (isRedirect(e)) {
     return "Your session ended; sign in again.";
   }
   return "The decision did not finish; reload the page and check this shot.";
@@ -81,11 +81,7 @@ function moveTo(where: Destination, to: Pick<Options, "go" | "toBuild" | "toComm
 
 /** Marks the loaded pages stale; a failure there is reported, never shown, since the move goes on. */
 function markStale(invalidate: () => Promise<void>): void {
-  try {
-    invalidate().catch(reportBrowserError);
-  } catch (e) {
-    reportBrowserError(e);
-  }
+  invalidate().catch(reportBrowserError);
 }
 
 /**

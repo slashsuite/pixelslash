@@ -15,8 +15,9 @@ export const LOADING_TEXT = "Loading the page; Reject and Accept work once it is
 export const STALLED_TEXT = "The page did not finish loading; reload it.";
 
 /**
- * The one reason a decision cannot be made now. Hydration comes first: before it, a click is lost
- * whatever the build's status. Then the build's status, then a decision already in flight.
+ * The one reason a decision cannot be made now. A build that takes no decisions comes first: the
+ * server knows it, so its reason is the same before and after hydration and the bar keeps its
+ * height. Then hydration (before it, a click is lost), then a decision already in flight.
  */
 export function decideBlock(input: {
   hydrated: boolean;
@@ -24,8 +25,8 @@ export function decideBlock(input: {
   busy: boolean;
   status: BuildStatus;
 }): DecideBlock | null {
-  if (!input.hydrated) return { kind: "loading", text: LOADING_TEXT };
   if (!input.reviewable) return { kind: "not-reviewable", text: notReviewableText(input.status) };
+  if (!input.hydrated) return { kind: "loading", text: LOADING_TEXT };
   if (input.busy) return { kind: "busy", text: "Saving the decision." };
   return null;
 }
