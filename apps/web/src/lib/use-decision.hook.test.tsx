@@ -23,7 +23,8 @@ function mount(
   reply: () => Promise<DecisionReply>,
   reviewable = true,
   go: (calls: string[]) => (shot: { buildId: string; snapshotId: string }) => void = (calls) =>
-    (shot) => calls.push(`go ${shot.buildId}/${shot.snapshotId}`),
+    (shot) =>
+      calls.push(`go ${shot.buildId}/${shot.snapshotId}`),
 ) {
   const calls: string[] = [];
   const { result: hook } = renderHook(() =>

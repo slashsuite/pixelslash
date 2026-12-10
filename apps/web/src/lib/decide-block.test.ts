@@ -17,7 +17,11 @@ describe("decideBlock", () => {
       { ...base, reviewable: false, status: "errored" as const },
       { kind: "not-reviewable", text: "This build is errored; a new build is needed." },
     ],
-    ["a decision in flight", { ...base, busy: true }, { kind: "busy", text: "Saving the decision." }],
+    [
+      "a decision in flight",
+      { ...base, busy: true },
+      { kind: "busy", text: "Saving the decision." },
+    ],
   ])("%s", (_name, input, expected) => {
     expect(decideBlock(input)).toEqual(expected);
   });

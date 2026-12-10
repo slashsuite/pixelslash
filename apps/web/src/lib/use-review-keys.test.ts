@@ -13,8 +13,8 @@ describe("reviewKeyAction", () => {
   it("keeps j/k walking on a failed build and does nothing for a/r", () => {
     expect(reviewKeyAction("j", false)).toBe("next");
     expect(reviewKeyAction("k", false)).toBe("previous");
-    expect(reviewKeyAction("a", false)).toBeNull();
-    expect(reviewKeyAction("r", false)).toBeNull();
+    expect(reviewKeyAction("a", false)).toBe("blocked");
+    expect(reviewKeyAction("r", false)).toBe("blocked");
   });
 
   it("opens the shortcut list on ? whatever the build's state", () => {
