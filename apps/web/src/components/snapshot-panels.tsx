@@ -109,6 +109,15 @@ function MetaRow({
 const BAR_HEIGHT_VAR = "--shot-bar";
 
 /**
+ * The root's scroll padding, also published as a variable, and the attribute that marks the sticky
+ * bar. The header and the bar sit inside that padding while they stick, so focusing one of their
+ * controls (a Tab, or a key on Next shot) scrolled the page up by it, and a back navigation then
+ * returned to the wrong place. styles.css cancels the padding for what they hold.
+ */
+const CLEAR_LINE_VAR = "--clear-line";
+const SHOT_BAR_ATTR = "data-shot-bar";
+
+/**
  * Publishes the sticky bar's height as `--shot-bar` on the layout that holds it, so the pane
  * labels and the side rail can stick right under the bar however far it wraps. The bar is the
  * `StickyBar` around this component; the layout is its parent, which React does not style.
@@ -121,30 +130,35 @@ function usePublishBarHeight() {
     if (!bar || !layout) return undefined;
     const root = document.documentElement;
     const header = document.querySelector("header");
+    bar.setAttribute(SHOT_BAR_ATTR, "");
     const publish = () => {
       layout.style.setProperty(BAR_HEIGHT_VAR, `${bar.offsetHeight}px`);
-      root.style.scrollPaddingTop = `${clearLine(bar, header)}px`;
+      const clear = `${clearLine(bar, header)}px`;
+      root.style.scrollPaddingTop = clear;
+      root.style.setProperty(CLEAR_LINE_VAR, clear);
     };
     publish();
     // The header can grow after load (a wrapped line, a late font) without the bar changing size,
     // so both are watched. Where there is no ResizeObserver, the first measure stands.
-    if (typeof ResizeObserver === "undefined") return () => clearBarHeight(layout, root);
+    if (typeof ResizeObserver === "undefined") return () => clearBarHeight(bar, layout, root);
     const observer = new ResizeObserver(publish);
     // Border box: a header that grows by its padding, not its content, still counts.
     observer.observe(bar, { box: "border-box" });
     if (header) observer.observe(header, { box: "border-box" });
     return () => {
       observer.disconnect();
-      clearBarHeight(layout, root);
+      clearBarHeight(bar, layout, root);
     };
   }, []);
   return ref;
 }
 
 /** Undoes what `usePublishBarHeight` set, when the bar leaves the page. */
-function clearBarHeight(layout: HTMLElement, root: HTMLElement) {
+function clearBarHeight(bar: HTMLElement, layout: HTMLElement, root: HTMLElement) {
+  bar.removeAttribute(SHOT_BAR_ATTR);
   layout.style.removeProperty(BAR_HEIGHT_VAR);
   root.style.removeProperty("scroll-padding-top");
+  root.style.removeProperty(CLEAR_LINE_VAR);
 }
 
 /**

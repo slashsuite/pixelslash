@@ -95,3 +95,14 @@
   padding: 0.25rem 1rem;
   background: var(--hc-surface, white);
 }
+
+/*
+ * The sticky header and the shot bar are on screen wherever the page is scrolled, but they sit inside
+ * the root's scroll-padding-top (snapshot-panels.tsx, usePublishBarHeight). A control in them is never
+ * hidden by them, so focusing it must not scroll the page: a negative margin as deep as the padding
+ * cancels it. Unset, off the shot page, the margin is 0.
+ */
+header *,
+[data-shot-bar] * {
+  scroll-margin-top: calc(-1 * var(--clear-line, 0px));
+}
