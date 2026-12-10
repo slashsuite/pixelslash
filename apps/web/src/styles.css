@@ -54,3 +54,32 @@
 :root:not(.dark) .ps-wordmark-slash {
   fill: #1e66f5;
 }
+
+/*
+ * The review bar's loading text (components/decide-note.tsx): after 8 s without hydration the
+ * stalled text replaces it. Both sit in one grid cell, so the swap does not move the bar. A page
+ * that hydrates re-renders without either.
+ */
+.decide-swap {
+  display: grid;
+}
+.decide-swap > * {
+  grid-area: 1 / 1;
+}
+.decide-wait {
+  animation: decide-wait 0s linear 8s forwards;
+}
+.decide-stall {
+  visibility: hidden;
+  animation: decide-stall 0s linear 8s forwards;
+}
+@keyframes decide-wait {
+  to {
+    visibility: hidden;
+  }
+}
+@keyframes decide-stall {
+  to {
+    visibility: visible;
+  }
+}

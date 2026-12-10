@@ -1,9 +1,10 @@
-import { Breadcrumbs, Callout, FullBleedLayout, Stack } from "@slashsuite/ui-react";
+import { Breadcrumbs, FullBleedLayout, Stack } from "@slashsuite/ui-react";
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { useCallback, useMemo, useState } from "react";
 import { AiExplanation, RegionNotesProvider } from "#/components/ai-notes";
 import { A11yPanel } from "#/components/a11y";
 import { CompositionFocus, CompositionPanel } from "#/components/composition";
+import { focusDecideNote } from "#/components/decide-note";
 import { DiffOverride } from "#/components/diff-override";
 import { FlagPanel, useFlagDraft } from "#/components/detection-flag";
 import { FlakePanel } from "#/components/flake";
@@ -79,12 +80,8 @@ function useShotDecision(data: ShotPage, reviewable: boolean) {
       void navigate({ to: "/projects/$projectId/commits/$sha", params: commit }),
     [navigate],
   );
-  return useDecision({ reviewable, review, invalidate, go, toBuild, toCommit });
-}
-
-function DecisionError({ error }: { error: string | null }) {
-  if (!error) return null;
-  return <Callout tone="danger">{error}</Callout>;
+  const status = data.build.status;
+  return useDecision({ reviewable, status, review, invalidate, go, toBuild, toCommit });
 }
 
 /**
@@ -188,14 +185,12 @@ function ShotCrumbs({ data }: { data: ShotPage }) {
 function ViewerStage({
   data,
   comparison,
-  error,
   flag,
   ignore,
   panel,
 }: {
   data: ShotPage;
   comparison: ReturnType<typeof useComparison>;
-  error: string | null;
   flag: ReturnType<typeof useFlagDraft>;
   ignore: ReturnType<typeof useIgnoreDraft>;
   panel: PanelToggle | null;
@@ -204,7 +199,6 @@ function ViewerStage({
   const { view, bases, shown, ignored } = comparison;
   return (
     <Stack gap="sm">
-      <DecisionError error={error} />
       <EdgeWarning result={shown.result} />
       <CompositionFocus>
         <AiExplanation snapshot={snapshot} />
@@ -260,6 +254,7 @@ function SnapshotPage() {
     decide,
     help: openHelp,
     helpOpen: help,
+    blocked: focusDecideNote,
   });
 
   const parts = { data, comparison, flag, ignore };
@@ -292,13 +287,14 @@ function SnapshotPage() {
             label={label}
             reviewable={reviewable}
             busy={busy}
+            error={error}
             actions={actions}
           />
         }
         asideLabel="Review panel"
         aside={folded ? null : <SideColumn {...parts} reviewable={reviewable} />}
       >
-        <ViewerStage {...parts} error={error} panel={toggle} />
+        <ViewerStage {...parts} panel={toggle} />
       </FullBleedLayout>
       {help && <ShortcutHelp onClose={() => setHelp(false)} />}
     </Page>

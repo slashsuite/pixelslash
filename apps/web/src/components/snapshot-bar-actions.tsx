@@ -1,5 +1,6 @@
 import { Button, Kbd } from "@slashsuite/ui-react";
 import { useHydrated } from "#/components/ui";
+import { DECIDE_NOTE_ID } from "#/components/decide-note";
 
 /** The review bar's buttons: walk, flag, decide and the key list, each with the key that does the same. */
 
@@ -71,17 +72,12 @@ export function FlagButton({ actions }: { actions: BarActions }) {
   );
 }
 
-/** Reject and Accept, each with the key that does the same. */
-export function Decide({
-  actions,
-  canDecide,
-  why,
-}: {
-  actions: BarActions;
-  canDecide: boolean;
-  why: string | undefined;
-}) {
-  const hydrated = useHydrated();
+/**
+ * Reject and Accept, each with the key that does the same. When they are blocked the reason is the
+ * bar's `DecideNote`, which describes them: text on screen, not a tooltip.
+ */
+export function Decide({ actions, blocked }: { actions: BarActions; blocked: boolean }) {
+  const describedBy = blocked ? DECIDE_NOTE_ID : undefined;
   return (
     <>
       <Button
@@ -89,8 +85,8 @@ export function Decide({
         size="sm"
         tone="danger"
         aria-keyshortcuts="r"
-        disabled={!hydrated || !canDecide}
-        title={why}
+        disabled={blocked}
+        aria-describedby={describedBy}
         icon="close"
         onClick={actions.onReject}
       >
@@ -100,8 +96,8 @@ export function Decide({
         size="sm"
         tone="positive"
         aria-keyshortcuts="a"
-        disabled={!hydrated || !canDecide}
-        title={why}
+        disabled={blocked}
+        aria-describedby={describedBy}
         icon="check"
         onClick={actions.onAccept}
       >

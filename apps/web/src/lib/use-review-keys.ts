@@ -39,6 +39,8 @@ export function useReviewKeys(opts: {
   decide: (state: "accepted" | "rejected") => void;
   help: () => void;
   helpOpen: boolean;
+  /** Called for a or r while deciding is blocked, so the page can say why instead of doing nothing. */
+  blocked?: () => void;
 }) {
   const latest = useRef(opts);
   useLayoutEffect(() => {
@@ -46,11 +48,12 @@ export function useReviewKeys(opts: {
   });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const { canDecide, nextId, previousId, go, decide, help, helpOpen } = latest.current;
+      const { canDecide, nextId, previousId, go, decide, help, helpOpen, blocked } = latest.current;
       const modified = event.metaKey || event.ctrlKey || event.altKey;
       if (helpOpen || modified || isTyping(event.target)) return;
       const action = reviewKeyAction(event.key, canDecide);
-      if (action === "next") go(nextId);
+      if (!canDecide && (event.key === "a" || event.key === "r")) blocked?.();
+      else if (action === "next") go(nextId);
       else if (action === "previous") go(previousId);
       else if (action === "help") help();
       else if (action) decide(action);

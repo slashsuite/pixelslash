@@ -1,6 +1,8 @@
 import { useCallback, useRef, useState } from "react";
 import type { ShotRef } from "#/db/change-set";
 import type { BuildStatus } from "#/db/schema";
+import { notReviewableText } from "#/lib/decide-block";
+import { reportBrowserError } from "#/lib/sentry-browser";
 
 export type DecisionState = "accepted" | "rejected";
 
@@ -18,8 +20,10 @@ export type DecisionReply = {
 };
 
 type Options = {
-  /** False when the build takes no decisions: `decide` then does nothing. */
+  /** False when the build takes no decisions: `decide` then sends nothing and says why. */
   reviewable: boolean;
+  /** The build's status, for that reason. */
+  status: BuildStatus;
   /** Sends the decision to the server. */
   review: (state: DecisionState) => Promise<DecisionReply>;
   /** Marks the loaded pages stale, so the build page read next shows the decision in its counts. */
@@ -62,35 +66,71 @@ export function destinationOf(state: DecisionState, reply: DecisionReply): Desti
  * the build, and a failed build takes no more decisions, so the next shot would be a dead screen.
  * Only a refused decision is an error.
  */
-export function useDecision({ reviewable, review, invalidate, go, toBuild, toCommit }: Options) {
+/**
+ * What a failed decision says. A refusal (an `Error` from the server) says its own message. Anything
+ * else is unexpected: a redirect thrown by an ended session, or a throw in the move after a save.
+ */
+export function decisionErrorText(e: unknown): string {
+  if (e instanceof Error) return e.message;
+  if (e instanceof Response || (typeof e === "object" && e !== null && "options" in e)) {
+    return "Your session ended; sign in again.";
+  }
+  return "The decision did not finish; reload the page and check this shot.";
+}
+
+/** Marks the loaded pages stale; a failure there is reported, never shown, since the move goes on. */
+function markStale(invalidate: () => Promise<void>): void {
+  try {
+    invalidate().catch(reportBrowserError);
+  } catch (e) {
+    reportBrowserError(e);
+  }
+}
+
+export function useDecision(opts: Options) {
+  const { reviewable, status, review, invalidate, go, toBuild, toCommit } = opts;
   const [busy, setBusy] = useState(false);
   // A ref as well as state: a second key in the same task as the first must see the first in flight.
   const inFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const decide = useCallback(
     (state: DecisionState) => {
-      if (!reviewable || inFlight.current) return;
+      if (inFlight.current) return;
+      if (!reviewable) {
+        setError(notReviewableText(status));
+        return;
+      }
       inFlight.current = true;
       setBusy(true);
       setError(null);
       review(state)
         .then(
           (reply) => {
-            // Not awaited: it reloads the page being left; marking the loaded pages stale is enough.
-            void invalidate();
-            const where = destinationOf(state, reply);
-            if (where.to === "shot") go(where.shot);
-            else if (where.to === "commit") toCommit(where.commit);
-            else toBuild();
+            try {
+              // Not awaited: it reloads the page being left; marking the pages stale is enough.
+              markStale(invalidate);
+              const where = destinationOf(state, reply);
+              if (where.to === "shot") go(where.shot);
+              else if (where.to === "commit") toCommit(where.commit);
+              else toBuild();
+            } catch (e) {
+              // The decision saved but the move failed: unexpected, so reported as well as shown.
+              reportBrowserError(e);
+              setError(decisionErrorText(e));
+            }
           },
-          (e: unknown) => setError(e instanceof Error ? e.message : String(e)),
+          (e: unknown) => {
+            // A refusal (an Error from the server) is expected and only shown; anything else is reported.
+            if (!(e instanceof Error)) reportBrowserError(e);
+            setError(decisionErrorText(e));
+          },
         )
         .finally(() => {
           inFlight.current = false;
           setBusy(false);
         });
     },
-    [reviewable, review, invalidate, go, toBuild, toCommit],
+    [reviewable, status, review, invalidate, go, toBuild, toCommit],
   );
   return { busy, error, decide };
 }

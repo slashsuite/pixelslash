@@ -1,7 +1,16 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type DecisionReply, type DecisionState, useDecision } from "#/lib/use-decision";
 import { act, renderHook, waitFor } from "#/test/render";
+
+const reported = vi.hoisted(() => [] as unknown[]);
+vi.mock("#/lib/sentry-browser", () => ({
+  reportBrowserError: (e: unknown) => reported.push(e),
+}));
+
+beforeEach(() => {
+  reported.length = 0;
+});
 
 /**
  * A decision is one server call. The hook is driven with a stubbed `review` (the server fn) and
@@ -10,11 +19,17 @@ import { act, renderHook, waitFor } from "#/test/render";
  * the hook follows it, holds a second key, and keeps a refusal on screen.
  */
 
-function mount(reply: () => Promise<DecisionReply>, reviewable = true) {
+function mount(
+  reply: () => Promise<DecisionReply>,
+  reviewable = true,
+  go: (calls: string[]) => (shot: { buildId: string; snapshotId: string }) => void = (calls) =>
+    (shot) => calls.push(`go ${shot.buildId}/${shot.snapshotId}`),
+) {
   const calls: string[] = [];
   const { result: hook } = renderHook(() =>
     useDecision({
       reviewable,
+      status: reviewable ? "changes" : "errored",
       review: (state) => {
         calls.push(`review ${state}`);
         return reply();
@@ -22,7 +37,7 @@ function mount(reply: () => Promise<DecisionReply>, reviewable = true) {
       invalidate: async () => {
         calls.push("invalidate");
       },
-      go: (shot) => calls.push(`go ${shot.buildId}/${shot.snapshotId}`),
+      go: go(calls),
       toBuild: () => calls.push("build"),
       toCommit: (commit) => calls.push(`commit ${commit.sha}`),
     }),
@@ -72,9 +87,41 @@ describe("deciding on the shot on screen", () => {
     expect(calls).toEqual(["review accepted", "invalidate", "go b1/s2"]);
   });
 
-  it("a build that takes no decisions sends nothing", async () => {
-    const { calls, press } = mount(() => Promise.resolve(reply("changes", at("s2"))), false);
+  it("a build that takes no decisions sends nothing and says why", async () => {
+    const { calls, hook, press } = mount(() => Promise.resolve(reply("changes", at("s2"))), false);
     await press("accepted");
     expect(calls).toEqual([]);
+    expect(hook.current.error).toBe("This build is errored; a new build is needed.");
+  });
+
+  it("a refusal is shown, not reported", async () => {
+    const { hook, press } = mount(() => Promise.reject(new Error("build is errored")));
+    await press("accepted");
+    await waitFor(() => expect(hook.current.error).toBe("build is errored"));
+    expect(reported).toEqual([]);
+  });
+
+  it("a move that throws after the save is shown and reported once", async () => {
+    const boom = new Error("navigation failed");
+    const { hook, press } = mount(
+      () => Promise.resolve(reply("changes", at("s2"))),
+      true,
+      () => () => {
+        throw boom;
+      },
+    );
+    await press("accepted");
+    await waitFor(() => expect(hook.current.error).toBe("navigation failed"));
+    expect(hook.current.busy).toBe(false);
+    expect(reported).toEqual([boom]);
+  });
+
+  it("a rejection that is not an Error reads as words and is reported once", async () => {
+    const redirect = { options: { to: "/" } };
+    const { hook, press } = mount(() => Promise.reject(redirect));
+    await press("accepted");
+    await waitFor(() => expect(hook.current.error).toBe("Your session ended; sign in again."));
+    expect(hook.current.error).not.toBe("[object Object]");
+    expect(reported).toEqual([redirect]);
   });
 });

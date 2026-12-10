@@ -56,3 +56,22 @@ describe("useReviewKeys, in the commit that shows another shot", () => {
     expect(calls).toEqual(["go s1 from s3", "go s2 from s3"]);
   });
 });
+
+describe("useReviewKeys, while deciding is blocked", () => {
+  it("a and r call `blocked` and decide nothing; j still walks", () => {
+    renderHook(() =>
+      useReviewKeys({
+        canDecide: false,
+        nextId: "s2",
+        previousId: null,
+        go: (target) => calls.push(`go ${target}`),
+        decide: (state) => calls.push(state),
+        help: () => {},
+        helpOpen: false,
+        blocked: () => calls.push("blocked"),
+      }),
+    );
+    for (const key of ["a", "r", "j"]) window.dispatchEvent(new KeyboardEvent("keydown", { key }));
+    expect(calls).toEqual(["blocked", "blocked", "go s2"]);
+  });
+});
