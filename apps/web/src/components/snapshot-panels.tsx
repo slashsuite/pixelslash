@@ -109,13 +109,13 @@ function MetaRow({
 const BAR_HEIGHT_VAR = "--shot-bar";
 
 /**
- * The root's scroll padding, also published as a variable, and the attribute that marks the sticky
- * bar. The header and the bar sit inside that padding while they stick, so focusing one of their
- * controls (a Tab, or a key on Next shot) scrolled the page up by it, and a back navigation then
- * returned to the wrong place. styles.css cancels the padding for what they hold.
+ * Where a focused control must stop below the sticky header and bar, published on the root.
+ * styles.css reads it as the root's scroll-padding-top, and cancels it for what the header and the
+ * bar hold: they sit inside that padding while they stick, so focusing one of their controls (a
+ * Tab, or a key on Next shot) scrolled the page up by it, and a back navigation then returned to
+ * the wrong place.
  */
 const CLEAR_LINE_VAR = "--clear-line";
-const SHOT_BAR_ATTR = "data-shot-bar";
 
 /**
  * Publishes the sticky bar's height as `--shot-bar` on the layout that holds it, so the pane
@@ -130,42 +130,37 @@ function usePublishBarHeight() {
     if (!bar || !layout) return undefined;
     const root = document.documentElement;
     const header = document.querySelector("header");
-    bar.setAttribute(SHOT_BAR_ATTR, "");
     const publish = () => {
       layout.style.setProperty(BAR_HEIGHT_VAR, `${bar.offsetHeight}px`);
-      const clear = `${clearLine(bar, header)}px`;
-      root.style.scrollPaddingTop = clear;
-      root.style.setProperty(CLEAR_LINE_VAR, clear);
+      root.style.setProperty(CLEAR_LINE_VAR, `${clearLine(bar, header)}px`);
     };
     publish();
     // The header can grow after load (a wrapped line, a late font) without the bar changing size,
     // so both are watched. Where there is no ResizeObserver, the first measure stands.
-    if (typeof ResizeObserver === "undefined") return () => clearBarHeight(bar, layout, root);
+    if (typeof ResizeObserver === "undefined") return () => clearBarHeight(layout, root);
     const observer = new ResizeObserver(publish);
     // Border box: a header that grows by its padding, not its content, still counts.
     observer.observe(bar, { box: "border-box" });
     if (header) observer.observe(header, { box: "border-box" });
     return () => {
       observer.disconnect();
-      clearBarHeight(bar, layout, root);
+      clearBarHeight(layout, root);
     };
   }, []);
   return ref;
 }
 
 /** Undoes what `usePublishBarHeight` set, when the bar leaves the page. */
-function clearBarHeight(bar: HTMLElement, layout: HTMLElement, root: HTMLElement) {
-  bar.removeAttribute(SHOT_BAR_ATTR);
+function clearBarHeight(layout: HTMLElement, root: HTMLElement) {
   layout.style.removeProperty(BAR_HEIGHT_VAR);
-  root.style.removeProperty("scroll-padding-top");
   root.style.removeProperty(CLEAR_LINE_VAR);
 }
 
 /**
  * Where a focused or scrolled-to control must stop, in px from the top of the viewport: below the
  * app header, below the bar where it sticks (its computed `top` plus its height, wherever the page
- * is scrolled now), and below a pane label that sticks under the bar. The root's own style cannot
- * read the variables these live in (they sit on the shell and the layout), so it is set in px.
+ * is scrolled now), and below a pane label that sticks under the bar. The variables these live in
+ * sit on the shell and the layout, which the root cannot read, so it is measured in px.
  */
 function clearLine(bar: HTMLElement, header: HTMLElement | null): number {
   const barBottom = (Number.parseFloat(getComputedStyle(bar).top) || 0) + bar.offsetHeight;
@@ -242,7 +237,7 @@ export function ViewerBar({
   const ref = usePublishBarHeight();
   const phone = usePhone();
   return (
-    <div ref={ref} data-testid="viewer-bar" className="relative">
+    <div ref={ref} data-testid="viewer-bar" data-shot-bar className="relative">
       {phone !== true && (
         <div className="hidden sm:block">
           <Stack gap="xs">
