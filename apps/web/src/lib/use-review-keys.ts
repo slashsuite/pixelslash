@@ -8,17 +8,30 @@ function isTyping(target: EventTarget | null): boolean {
   );
 }
 
-export type ReviewKeyAction = "next" | "previous" | "accepted" | "rejected" | "help";
+export type ReviewKeyAction = "next" | "previous" | "accepted" | "rejected" | "help" | "blocked";
 
-/** j/k walk whatever the build's state; a/r decide a shot, so they need `canDecide`. `?` lists them. */
+/**
+ * j/k walk whatever the build's state; a/r decide a shot, so they need `canDecide`, and without it
+ * they are "blocked": the page says why instead of doing nothing. `?` lists them.
+ */
 export function reviewKeyAction(key: string, canDecide: boolean): ReviewKeyAction | null {
   if (key === "?") return "help";
   if (key === "j") return "next";
   if (key === "k") return "previous";
-  if (!canDecide) return null;
-  if (key === "a") return "accepted";
-  if (key === "r") return "rejected";
-  return null;
+  if (key !== "a" && key !== "r") return null;
+  if (!canDecide) return "blocked";
+  return key === "a" ? "accepted" : "rejected";
+}
+
+type KeyOptions = Parameters<typeof useReviewKeys>[0];
+
+/** Does what a key's action says, with the options of the shot on screen. */
+function run(action: ReviewKeyAction, opts: KeyOptions): void {
+  if (action === "next") opts.go(opts.nextId);
+  else if (action === "previous") opts.go(opts.previousId);
+  else if (action === "help") opts.help();
+  else if (action === "blocked") opts.blocked?.();
+  else opts.decide(action);
 }
 
 /**
@@ -39,6 +52,8 @@ export function useReviewKeys(opts: {
   decide: (state: "accepted" | "rejected") => void;
   help: () => void;
   helpOpen: boolean;
+  /** Called for a or r while deciding is blocked, so the page can say why instead of doing nothing. */
+  blocked?: () => void;
 }) {
   const latest = useRef(opts);
   useLayoutEffect(() => {
@@ -46,14 +61,11 @@ export function useReviewKeys(opts: {
   });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const { canDecide, nextId, previousId, go, decide, help, helpOpen } = latest.current;
+      const { canDecide, helpOpen } = latest.current;
       const modified = event.metaKey || event.ctrlKey || event.altKey;
       if (helpOpen || modified || isTyping(event.target)) return;
       const action = reviewKeyAction(event.key, canDecide);
-      if (action === "next") go(nextId);
-      else if (action === "previous") go(previousId);
-      else if (action === "help") help();
-      else if (action) decide(action);
+      if (action) run(action, latest.current);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

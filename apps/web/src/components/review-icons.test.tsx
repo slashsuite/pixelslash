@@ -60,7 +60,7 @@ describe("icons on the review controls", () => {
     };
     await render(
       <>
-        <Decide actions={actions} canDecide why={undefined} />
+        <Decide actions={actions} blocked={false} />
         <FlagButton actions={actions} />
         <HelpButton actions={actions} />
       </>,

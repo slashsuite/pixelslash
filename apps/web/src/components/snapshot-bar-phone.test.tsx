@@ -56,6 +56,7 @@ async function phoneBar() {
       breadcrumbs={<nav aria-label="Breadcrumb">trail</nav>}
       reviewable
       busy={false}
+      error={null}
       actions={actions}
       build={build}
       snapshot={snapshotView({ diffStatus: "changed" })}

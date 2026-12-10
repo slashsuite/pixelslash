@@ -12,7 +12,9 @@ import {
   SubsectionHeading,
   Text,
 } from "@slashsuite/ui-react";
-import { ReviewChip, StatusBadge } from "#/components/ui";
+import { ReviewChip, StatusBadge, useHydrated } from "#/components/ui";
+import { DecideNote } from "#/components/decide-note";
+import { decideBlock } from "#/lib/decide-block";
 import {
   type BarActions,
   Decide,
@@ -210,22 +212,23 @@ export function ViewerBar({
   breadcrumbs,
   reviewable,
   busy,
+  error,
   actions,
   ...props
 }: ShotHeadingProps & {
   breadcrumbs: ReactNode;
   reviewable: boolean;
   busy: boolean;
+  /** A refused decision: shown in the bar, so it stays in view on a scrolled page. */
+  error: string | null;
   actions: BarActions;
 }) {
-  const why = reviewable
-    ? undefined
-    : `This build is ${props.build.status}; a new build is needed.`;
-  const canDecide = reviewable && !busy;
+  const hydrated = useHydrated();
+  const block = decideBlock({ hydrated, reviewable, busy, status: props.build.status });
   const ref = usePublishBarHeight();
   const phone = usePhone();
   return (
-    <div ref={ref} data-testid="viewer-bar">
+    <div ref={ref} data-testid="viewer-bar" className="relative">
       {phone !== true && (
         <div className="hidden sm:block">
           <Stack gap="xs">
@@ -242,7 +245,7 @@ export function ViewerBar({
                 </Text>
                 <ButtonGroup>
                   <Walk onPrevious={actions.onPrevious} onNext={actions.onNext} />
-                  <Decide actions={actions} canDecide={canDecide} why={why} />
+                  <Decide actions={actions} blocked={block !== null} />
                 </ButtonGroup>
               </Cluster>
             </Cluster>
@@ -258,11 +261,12 @@ export function ViewerBar({
             </Text>
             <ButtonGroup>
               <Walk onPrevious={actions.onPrevious} onNext={actions.onNext} />
-              <Decide actions={actions} canDecide={canDecide} why={why} />
+              <Decide actions={actions} blocked={block !== null} />
             </ButtonGroup>
           </Cluster>
         </div>
       )}
+      <DecideNote block={block} error={error} />
     </div>
   );
 }
