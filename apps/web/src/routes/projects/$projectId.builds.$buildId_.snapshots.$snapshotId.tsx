@@ -55,7 +55,7 @@ function useShotDecision(data: ShotPage, reviewable: boolean) {
   const invalidate = useCallback(() => router.invalidate(), [router]);
   const go = useCallback(
     (shot: ShotRef) =>
-      void navigate({
+      navigate({
         to: "/projects/$projectId/builds/$buildId/snapshots/$snapshotId",
         params: shot,
       }),
@@ -69,15 +69,14 @@ function useShotDecision(data: ShotPage, reviewable: boolean) {
   );
   const toBuild = useCallback(
     () =>
-      void navigate({
+      navigate({
         to: "/projects/$projectId/builds/$buildId",
         params: { projectId, buildId },
       }),
     [navigate, projectId, buildId],
   );
   const toCommit = useCallback(
-    (commit: CommitRef) =>
-      void navigate({ to: "/projects/$projectId/commits/$sha", params: commit }),
+    (commit: CommitRef) => navigate({ to: "/projects/$projectId/commits/$sha", params: commit }),
     [navigate],
   );
   const status = data.build.status;

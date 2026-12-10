@@ -27,9 +27,9 @@ function Loading({ text }: { text: string }) {
 /**
  * Why Reject and Accept do nothing now, as text in the sticky bar (a `title` is never seen on a
  * phone or on a disabled button), and a refused decision, kept in the bar so it stays in view while
- * the page is scrolled to the change. Renders nothing when there is nothing to say. The loading text
- * floats below the bar (`decide-float`), so hydration does not change the bar's height and move a
- * restored scroll position.
+ * the page is scrolled to the change. Renders nothing when there is nothing to say. A reason
+ * floats below the bar (`decide-float`), so hydration or a save does not change the bar's height
+ * and move the shot; only a refusal, which the reviewer must read, takes a line in the bar.
  */
 export function DecideNote({ block, error }: { block: DecideBlock | null; error: string | null }) {
   return (
@@ -38,7 +38,7 @@ export function DecideNote({ block, error }: { block: DecideBlock | null; error:
       tabIndex={-1}
       role="status"
       data-testid="decide-note"
-      className={!error && block?.kind === "loading" ? "decide-float" : undefined}
+      className={!error && block ? "decide-float" : undefined}
     >
       {error && <Callout tone="danger">{error}</Callout>}
       {!error && block && (

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { redirect as makeRedirect } from "@tanstack/react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type DecisionReply, type DecisionState, useDecision } from "#/lib/use-decision";
 import { act, renderHook, waitFor } from "#/test/render";
@@ -39,8 +40,12 @@ function mount(
         calls.push("invalidate");
       },
       go: go(calls),
-      toBuild: () => calls.push("build"),
-      toCommit: (commit) => calls.push(`commit ${commit.sha}`),
+      toBuild: () => {
+        calls.push("build");
+      },
+      toCommit: (commit) => {
+        calls.push(`commit ${commit.sha}`);
+      },
     }),
   );
   /** Presses a decision key and waits until the call it made has settled. */
@@ -117,8 +122,20 @@ describe("deciding on the shot on screen", () => {
     expect(reported).toEqual([boom]);
   });
 
+  it("a move that rejects later is shown and reported once", async () => {
+    const lost = new Error("navigation rejected");
+    const { hook, press } = mount(
+      () => Promise.resolve(reply("changes", at("s2"))),
+      true,
+      () => () => Promise.reject(lost),
+    );
+    await press("accepted");
+    await waitFor(() => expect(hook.current.error).toBe("navigation rejected"));
+    expect(reported).toEqual([lost]);
+  });
+
   it("a rejection that is not an Error reads as words and is reported once", async () => {
-    const redirect = { options: { to: "/" } };
+    const redirect = makeRedirect({ to: "/" });
     const { hook, press } = mount(() => Promise.reject(redirect));
     await press("accepted");
     await waitFor(() => expect(hook.current.error).toBe("Your session ended; sign in again."));
