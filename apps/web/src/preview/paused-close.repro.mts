@@ -1,13 +1,14 @@
 // Run by fresh-connection.test.ts under Node, as `vite preview` runs. A stand-in for workerd answers
-// one request with a body and closes the socket (what `reset: true` asks of it), while the client has
+// one request with a body and closes the socket (`Connection: close`), while the client has
 // not read the body yet, so undici's parser is paused by backpressure when the socket ends. Prints the
-// body length the client read; undici 7.30.2 to 7.30.3 instead throw `assert(!this.paused)` from the
+// body length the client read; undici 7.26.0 to 7.30.3 instead throw `assert(!this.paused)` from the
 // socket's end handler, uncaught, and the process dies (the preview server did, mid-hydration).
 import { createServer } from "node:net";
 import { resolve } from "node:path";
 import { freshConnectionPreview, miniflareUndici } from "./fresh-connection.ts";
 
-const BODY = Number(process.argv[2] ?? 70_000);
+// past undici's 64 KiB body buffer, so the parser pauses before the socket ends
+const BODY = 70_000;
 
 type RequestPool = {
   request(options: { path: string; method: string; reset: boolean }): Promise<{

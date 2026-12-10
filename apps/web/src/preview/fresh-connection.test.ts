@@ -37,11 +37,12 @@ describe("freshConnectionPerRequest", () => {
     expect(await finalizeTwice("fresh")).toEqual([200, 200]);
   });
 
-  // With a socket closed after every response, workerd ends the socket while a slow reader (the
-  // browser, a large asset chunk) still has the body to pull. undici 7.30.2 then threw
-  // `assert(!this.paused)` from the socket's end handler, uncaught: `vite preview` died mid-page and
-  // the page never hydrated. The root `overrides` pins the undici that fixed it (7.30.4).
+  // workerd ends a `Connection: close` socket while a slow reader (the browser, a large asset chunk)
+  // still has the body to pull. undici 7.26.0 to 7.30.3 then threw `assert(!this.paused)` from the
+  // socket's end handler, uncaught: `vite preview` died mid-page and the page never hydrated
+  // (GHSA-h5rf-4xrf-76mc, fixed in 7.30.4). The root `overrides` holds undici at 7.30.5, the latest
+  // 7.x, until miniflare depends on a fixed one.
   it("survives workerd closing the socket before the body is read", async () => {
-    expect(await runRepro("paused-close.repro.mts", "70000")).toEqual([200, 70_000]);
+    expect(await runRepro("paused-close.repro.mts", "")).toEqual([200, 70_000]);
   });
 });
