@@ -70,7 +70,7 @@ export function destinationOf(state: DecisionState, reply: DecisionReply): Desti
  * What a failed decision says. A refusal (an `Error` from the server) says its own message. Anything
  * else is unexpected: a redirect thrown by an ended session, or a throw in the move after a save.
  */
-export function decisionErrorText(e: unknown): string {
+function decisionErrorText(e: unknown): string {
   if (e instanceof Error) return e.message;
   if (e instanceof Response || (typeof e === "object" && e !== null && "options" in e)) {
     return "Your session ended; sign in again.";
