@@ -1,5 +1,5 @@
 import { Breadcrumbs, Callout, FullBleedLayout, Stack } from "@slashsuite/ui-react";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { useCallback, useMemo, useState } from "react";
 import { AiExplanation, RegionNotesProvider } from "#/components/ai-notes";
 import { A11yPanel } from "#/components/a11y";
@@ -50,6 +50,8 @@ function useShotDecision(data: ShotPage, reviewable: boolean) {
   const buildId = data.build.id;
   const snapshotId = data.snapshot.id;
   const navigate = useNavigate();
+  const router = useRouter();
+  const invalidate = useCallback(() => router.invalidate(), [router]);
   const go = useCallback(
     (shot: ShotRef) =>
       void navigate({
@@ -77,7 +79,7 @@ function useShotDecision(data: ShotPage, reviewable: boolean) {
       void navigate({ to: "/projects/$projectId/commits/$sha", params: commit }),
     [navigate],
   );
-  return useDecision({ reviewable, review, go, toBuild, toCommit });
+  return useDecision({ reviewable, review, invalidate, go, toBuild, toCommit });
 }
 
 function DecisionError({ error }: { error: string | null }) {

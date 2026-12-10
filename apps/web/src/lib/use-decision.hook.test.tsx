@@ -19,6 +19,9 @@ function mount(reply: () => Promise<DecisionReply>, reviewable = true) {
         calls.push(`review ${state}`);
         return reply();
       },
+      invalidate: async () => {
+        calls.push("invalidate");
+      },
       go: (shot) => calls.push(`go ${shot.buildId}/${shot.snapshotId}`),
       toBuild: () => calls.push("build"),
       toCommit: (commit) => calls.push(`commit ${commit.sha}`),
@@ -43,7 +46,7 @@ describe("deciding on the shot on screen", () => {
   it("an accept calls the server once, then moves to the shot it named", async () => {
     const { calls, press } = mount(() => Promise.resolve(reply("changes", at("s2"))));
     await press("accepted");
-    expect(calls).toEqual(["review accepted", "go b1/s2"]);
+    expect(calls).toEqual(["review accepted", "invalidate", "go b1/s2"]);
   });
 
   it("a refused decision stays on the shot and says why", async () => {
@@ -66,7 +69,7 @@ describe("deciding on the shot on screen", () => {
     expect(hook.current.busy).toBe(true);
     await act(async () => settle(reply("changes", at("s2"))));
     await waitFor(() => expect(hook.current.busy).toBe(false));
-    expect(calls).toEqual(["review accepted", "go b1/s2"]);
+    expect(calls).toEqual(["review accepted", "invalidate", "go b1/s2"]);
   });
 
   it("a build that takes no decisions sends nothing", async () => {

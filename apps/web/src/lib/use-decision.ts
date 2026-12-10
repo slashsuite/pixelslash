@@ -22,6 +22,8 @@ type Options = {
   reviewable: boolean;
   /** Sends the decision to the server. */
   review: (state: DecisionState) => Promise<DecisionReply>;
+  /** Marks the loaded pages stale, so the build page read next shows the decision in its counts. */
+  invalidate: () => Promise<void>;
   /** Moves to another shot, of this build or another. */
   go: (shot: ShotRef) => void;
   /** Moves to the build page. */
@@ -60,7 +62,7 @@ export function destinationOf(state: DecisionState, reply: DecisionReply): Desti
  * the build, and a failed build takes no more decisions, so the next shot would be a dead screen.
  * Only a refused decision is an error.
  */
-export function useDecision({ reviewable, review, go, toBuild, toCommit }: Options) {
+export function useDecision({ reviewable, review, invalidate, go, toBuild, toCommit }: Options) {
   const [busy, setBusy] = useState(false);
   // A ref as well as state: a second key in the same task as the first must see the first in flight.
   const inFlight = useRef(false);
@@ -74,6 +76,8 @@ export function useDecision({ reviewable, review, go, toBuild, toCommit }: Optio
       review(state)
         .then(
           (reply) => {
+            // Not awaited: it reloads the page being left; marking the loaded pages stale is enough.
+            void invalidate();
             const where = destinationOf(state, reply);
             if (where.to === "shot") go(where.shot);
             else if (where.to === "commit") toCommit(where.commit);
@@ -86,7 +90,7 @@ export function useDecision({ reviewable, review, go, toBuild, toCommit }: Optio
           setBusy(false);
         });
     },
-    [reviewable, review, go, toBuild, toCommit],
+    [reviewable, review, invalidate, go, toBuild, toCommit],
   );
   return { busy, error, decide };
 }
