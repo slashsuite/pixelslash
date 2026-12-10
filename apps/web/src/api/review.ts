@@ -1,6 +1,7 @@
 import { type Actor, actorBuild, actorSnapshot } from "#/db/actor";
 import type { Db } from "#/db/db";
-import { type Decided, decideAll, decideShot } from "#/db/review";
+import { decideThenSync } from "#/db/decide-sync";
+import { type Decided, type OnCommitted, decideAll, decideShot } from "#/db/review";
 import { type CheckRunDeps, syncCheckRuns } from "#/github/check-run";
 import { jsonBody } from "./json-body";
 import { reply } from "./read";
@@ -32,9 +33,19 @@ function stateOf(body: unknown): "accepted" | "rejected" {
   return state;
 }
 
-/** The verdict and the builds it moved (the decided one first), once GitHub is told. */
-async function settled(ctx: ReviewCtx, decided: Decided): Promise<Response> {
-  if (ctx.checkRuns) await syncCheckRuns({ db: ctx.db, ...ctx.checkRuns }, decided.buildIds);
+/**
+ * Run the decision, then the verdict and the builds it moved (the decided one first), once GitHub is
+ * told: also after a committed write whose later steps threw (`decideThenSync`).
+ */
+async function settled(
+  ctx: ReviewCtx,
+  decide: (onCommitted: OnCommitted) => Promise<Decided>,
+): Promise<Response> {
+  const { checkRuns } = ctx;
+  const sync = checkRuns
+    ? (buildIds: string[]) => syncCheckRuns({ db: ctx.db, ...checkRuns }, buildIds)
+    : async () => {};
+  const decided = await decideThenSync(sync, decide);
   return reply({ status: decided.verdict, build_ids: decided.buildIds });
 }
 
@@ -43,12 +54,16 @@ export async function reviewShot(ctx: ReviewCtx, [snapshotId = ""]: string[]): P
   const userId = userOf(ctx.actor);
   const state = stateOf(await jsonBody(ctx.request));
   const { projectId } = await actorSnapshot(ctx.db, ctx.actor, snapshotId);
-  return settled(ctx, await decideShot(ctx.db, { projectId, snapshotId, state, userId }));
+  return settled(ctx, (onCommitted) =>
+    decideShot(ctx.db, { projectId, snapshotId, state, userId }, onCommitted),
+  );
 }
 
 /** `POST /api/v1/builds/:id/accept-all`: every shot but a skipped flaky one. */
 export async function acceptBuild(ctx: ReviewCtx, [buildId = ""]: string[]): Promise<Response> {
   const userId = userOf(ctx.actor);
   const { build } = await actorBuild(ctx.db, ctx.actor, buildId);
-  return settled(ctx, await decideAll(ctx.db, { projectId: build.projectId, buildId, userId }));
+  return settled(ctx, (onCommitted) =>
+    decideAll(ctx.db, { projectId: build.projectId, buildId, userId }, onCommitted),
+  );
 }

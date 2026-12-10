@@ -14,13 +14,9 @@ import {
 import { inviteMember, withdrawInvite } from "#/db/invites";
 import { deleteOrg } from "#/db/org-delete";
 import { listBuilds } from "#/db/build-list";
-import { decideAll, decideShot } from "#/db/review";
-import { NotReviewableError } from "#/db/reviewable";
-import { type NextStep, nextAfterDecision } from "#/db/change-set";
 import { DIFF_LOCATIONS } from "#/db/schema";
 import { issueCiToken, listCiTokens, listOrgTokens, revokeCiToken } from "#/db/tokens";
 import { projectStale } from "#/db/stale";
-import { warn } from "#/lib/log";
 import { THEME_COOKIE, parseTheme } from "#/lib/theme";
 import {
   database,
@@ -33,15 +29,8 @@ import { buildPageFor } from "./build-page";
 import { serverUrl } from "./server-url";
 import { snapshotPageFor } from "./snapshot-page";
 import { field, or404 } from "./input";
+import { acceptBuildAs, reviewShotAs } from "./review-fns";
 import { requireViewer, viewer } from "./session";
-
-/** A shot that is no longer reviewable is a conflict the page states, not a 404. */
-function orConflict<T>(work: Promise<T>): Promise<T> {
-  return work.catch((error: unknown) => {
-    if (error instanceof NotReviewableError) throw new Error(error.message);
-    throw error;
-  });
-}
 
 /**
  * What every page's shell needs: who is signed in, the theme the cookie asks for, and where the
@@ -208,35 +197,13 @@ export const reviewShot = createServerFn({ method: "POST" })
     return { projectId: field(d, "projectId"), snapshotId: field(d, "snapshotId"), state, next };
   })
   .handler(async ({ data }) => {
-    const user = await requireViewer();
     const db = database();
-    const { next, ...decision } = data;
-    const decided = await orConflict(decideShot(db, { ...decision, userId: user.id }));
-    await syncChecks(db, decided.buildIds);
-    // Nowhere to go next: the build page. That is also the answer when the read below fails, since the
-    // decision is already written and only the next shot is lost.
-    const toBuild: NextStep = { buildStatus: decided.verdict, next: null, commit: null };
-    if (!next) return { status: decided.verdict, ...toBuild };
-    // `next` asks where the reviewer goes, read after the write, so moving on takes no second round
-    // trip and another reviewer's reject in between shows in `buildStatus`.
-    const after = await nextAfterDecision(db, {
-      projectId: data.projectId,
-      buildId: decided.buildId,
-      // The decided shot's own id: a row-less shot has a new one once it is decided.
-      snapshotId: decided.snapshotId,
-    }).catch((e: unknown) => {
-      warn(`reviewShot: next shot not read: ${e instanceof Error ? e.message : String(e)}`);
-      return toBuild;
-    });
-    return { status: decided.verdict, ...after };
+    return reviewShotAs(db, await requireViewer(), data, (ids) => syncChecks(db, ids));
   });
 
 export const acceptBuild = createServerFn({ method: "POST" })
   .validator((d: unknown) => ({ projectId: field(d, "projectId"), buildId: field(d, "buildId") }))
   .handler(async ({ data }) => {
-    const user = await requireViewer();
     const db = database();
-    const decided = await orConflict(decideAll(db, { ...data, userId: user.id }));
-    await syncChecks(db, decided.buildIds);
-    return { status: decided.verdict };
+    return acceptBuildAs(db, await requireViewer(), data, (ids) => syncChecks(db, ids));
   });
