@@ -50,11 +50,11 @@ import { materialise } from "./unchanged-shots";
 export type Decided = { buildId: string; verdict: Verdict; buildIds: string[] };
 
 /**
- * Told the decided build's id once a decision's write has committed, before the steps after it
- * (the group, the other builds, the verdict) run, so a caller can sync that build even when one of
- * them throws (`decideThenSync`).
+ * `onCommitted` is told the decided build's id once a decision's write has committed, before the
+ * steps after it (the group, the other builds, the verdict) run, so a caller can sync that build
+ * even when one of them throws (`decideThenSync`).
  */
-export type OnCommitted = (buildIds: string[]) => void;
+export type Committing = { onCommitted?: (buildIds: string[]) => void };
 
 export type SnapshotView = CarriedRoot & {
   id: string;
@@ -277,8 +277,7 @@ export async function reviewSnapshot(db: Db, input: ShotDecision): Promise<Verdi
  */
 export async function decideShot(
   db: Db,
-  input: ShotDecision,
-  onCommitted?: OnCommitted,
+  input: ShotDecision & Committing,
 ): Promise<Decided & { snapshotId: string }> {
   await getProject(db, input.userId, input.projectId);
   const shot = await reviewableSnapshot(db, input.projectId, input.snapshotId);
@@ -312,7 +311,7 @@ export async function decideShot(
     const [row] = await statusOfBuild(db, shot.buildId);
     throw new NotReviewableError(row?.status ?? "missing");
   }
-  onCommitted?.([shot.buildId]);
+  input.onCommitted?.([shot.buildId]);
   const group = await decideGroup(db, input.projectId, groupOfShot(root), decision);
   const moved = [...new Set([...group, ...rest.flat().map((row) => row.buildId)])];
   await refreshBuilds(db, moved);
@@ -356,11 +355,7 @@ type BuildDecision = { projectId: string; buildId: string; userId: string };
  * `acceptAllSnapshots`, also naming the builds it moved (PS-23). Only a member of the project's
  * org may decide; anyone else gets the not-found of a missing project.
  */
-export async function decideAll(
-  db: Db,
-  input: BuildDecision,
-  onCommitted?: OnCommitted,
-): Promise<Decided> {
+export async function decideAll(db: Db, input: BuildDecision & Committing): Promise<Decided> {
   await getProject(db, input.userId, input.projectId);
   const buildId = await reviewableBuildId(db, input.projectId, input.buildId);
   const decision = {
@@ -388,7 +383,7 @@ export async function decideAll(
   // One transaction, so the status read is the one both writes saw: no row written is no refusal.
   const [, , [at]] = await db.batch([rows, entries, statusOfBuild(db, buildId)]);
   if (!at || !REVIEWABLE.includes(at.status)) throw new NotReviewableError(at?.status ?? "missing");
-  onCommitted?.([buildId]);
+  input.onCommitted?.([buildId]);
   const group = groupsOfBuild(db, buildId);
   const moved = await decideGroup(db, input.projectId, group, decision);
   await refreshBuilds(db, moved);

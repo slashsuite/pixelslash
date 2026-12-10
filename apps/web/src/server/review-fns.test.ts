@@ -24,6 +24,9 @@ vi.mock("#/db/refresh-decided", async (original) => {
 
 afterEach(() => vi.mocked(refresh.refreshDecided).mockClear());
 
+/** What the reviewer reads when the build left its verdict mid-decision. */
+const LEFT = "build is pending: only a diffed build can be reviewed";
+
 const block = { x: 8, y: 8, w: 12, h: 12, rgb: RED };
 
 /** A feature build with two changed shots on `acme/web`, and the sync the app would run. */
@@ -61,14 +64,16 @@ async function twoChanges() {
     return last && statusBody(last.raw);
   };
   const posted = () => github.statusCalls().length;
-  return { ctx, feature, shots, user, at, sync, newest, posted };
+  const shotId = (i: number) => shots[i]?.id ?? "none";
+  return { ctx, feature, shots, shotId, user, at, sync, newest, posted };
 }
 
 describe("a decision from the review page", () => {
   test("two per-shot accepts pass a two-change build and its commit status", async () => {
     const w = await twoChanges();
     expect(w.shots).toHaveLength(2);
-    for (const s of w.shots) await reviewShotAs(w.ctx.db, w.user, w.at(s.id), w.sync);
+    await reviewShotAs(w.ctx.db, w.user, w.at(w.shotId(0)), w.sync);
+    await reviewShotAs(w.ctx.db, w.user, w.at(w.shotId(1)), w.sync);
     const counts = await w.ctx.db
       .select({ state: snapshots.reviewState })
       .from(snapshots)
@@ -84,11 +89,9 @@ describe("a decision from the review page", () => {
 
   test("a per-shot accept whose later step throws still syncs the build, and still fails", async () => {
     const w = await twoChanges();
-    const [first] = w.shots;
-    if (!first) throw new Error("no shot");
     const before = w.posted();
     vi.mocked(refresh.refreshDecided).mockRejectedValueOnce(new NotReviewableError("pending"));
-    await expect(reviewShotAs(w.ctx.db, w.user, w.at(first.id), w.sync)).rejects.toThrow();
+    await expect(reviewShotAs(w.ctx.db, w.user, w.at(w.shotId(0)), w.sync)).rejects.toThrow(LEFT);
     // The write committed, so GitHub hears of it.
     expect(w.posted()).toBeGreaterThan(before);
     expect(w.newest()?.target_url).toContain(w.feature.id);
@@ -99,7 +102,7 @@ describe("a decision from the review page", () => {
     const before = w.posted();
     vi.mocked(refresh.refreshDecided).mockRejectedValueOnce(new NotReviewableError("pending"));
     const data = { projectId: w.ctx.projectId, buildId: w.feature.id };
-    await expect(acceptBuildAs(w.ctx.db, w.user, data, w.sync)).rejects.toThrow();
+    await expect(acceptBuildAs(w.ctx.db, w.user, data, w.sync)).rejects.toThrow(LEFT);
     expect(w.posted()).toBeGreaterThan(before);
     expect(w.newest()?.target_url).toContain(w.feature.id);
   });
@@ -108,7 +111,7 @@ describe("a decision from the review page", () => {
     const w = await twoChanges();
     const before = w.posted();
     const missing = { ...w.at("missing"), projectId: w.ctx.projectId };
-    await expect(reviewShotAs(w.ctx.db, w.user, missing, w.sync)).rejects.toThrow();
+    await expect(reviewShotAs(w.ctx.db, w.user, missing, w.sync)).rejects.toThrow(/not found/i);
     expect(w.posted()).toBe(before);
   });
 });

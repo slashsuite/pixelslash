@@ -1,4 +1,7 @@
-import type { Decided, OnCommitted } from "./review";
+import type { Committing, Decided } from "./review";
+
+/** Told the decided build's id once its decision's write has committed (`Committing`). */
+export type OnCommitted = NonNullable<Committing["onCommitted"]>;
 
 /** Brings the builds' commit statuses up to their state; `syncChecks` in the app. */
 export type SyncChecks = (buildIds: string[]) => Promise<void>;

@@ -1,7 +1,7 @@
 import { type Actor, actorBuild, actorSnapshot } from "#/db/actor";
 import type { Db } from "#/db/db";
-import { decideThenSync } from "#/db/decide-sync";
-import { type Decided, type OnCommitted, decideAll, decideShot } from "#/db/review";
+import { type OnCommitted, decideThenSync } from "#/db/decide-sync";
+import { type Decided, decideAll, decideShot } from "#/db/review";
 import { type CheckRunDeps, syncCheckRuns } from "#/github/check-run";
 import { jsonBody } from "./json-body";
 import { reply } from "./read";
@@ -55,7 +55,7 @@ export async function reviewShot(ctx: ReviewCtx, [snapshotId = ""]: string[]): P
   const state = stateOf(await jsonBody(ctx.request));
   const { projectId } = await actorSnapshot(ctx.db, ctx.actor, snapshotId);
   return settled(ctx, (onCommitted) =>
-    decideShot(ctx.db, { projectId, snapshotId, state, userId }, onCommitted),
+    decideShot(ctx.db, { projectId, snapshotId, state, userId, onCommitted }),
   );
 }
 
@@ -64,6 +64,6 @@ export async function acceptBuild(ctx: ReviewCtx, [buildId = ""]: string[]): Pro
   const userId = userOf(ctx.actor);
   const { build } = await actorBuild(ctx.db, ctx.actor, buildId);
   return settled(ctx, (onCommitted) =>
-    decideAll(ctx.db, { projectId: build.projectId, buildId, userId }, onCommitted),
+    decideAll(ctx.db, { projectId: build.projectId, buildId, userId, onCommitted }),
   );
 }

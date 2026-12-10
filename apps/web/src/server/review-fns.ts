@@ -32,7 +32,7 @@ export async function reviewShotAs(db: Db, user: User, data: ShotReview, sync: S
   const { next, ...decision } = data;
   const decided = await orConflict(
     decideThenSync(sync, (onCommitted) =>
-      decideShot(db, { ...decision, userId: user.id }, onCommitted),
+      decideShot(db, { ...decision, userId: user.id, onCommitted }),
     ),
   );
   // Nowhere to go next: the build page. That is also the answer when the read below fails, since the
@@ -61,7 +61,7 @@ export async function acceptBuildAs(
   sync: SyncChecks,
 ) {
   const decided = await orConflict(
-    decideThenSync(sync, (onCommitted) => decideAll(db, { ...data, userId: user.id }, onCommitted)),
+    decideThenSync(sync, (onCommitted) => decideAll(db, { ...data, userId: user.id, onCommitted })),
   );
   return { status: decided.verdict };
 }
