@@ -75,8 +75,9 @@ export function useDecision({ reviewable, review, invalidate, go, toBuild, toCom
       setError(null);
       review(state)
         .then(
-          async (reply) => {
-            await invalidate();
+          (reply) => {
+            // Not awaited: it reloads the page being left; marking the loaded pages stale is enough.
+            void invalidate();
             const where = destinationOf(state, reply);
             if (where.to === "shot") go(where.shot);
             else if (where.to === "commit") toCommit(where.commit);

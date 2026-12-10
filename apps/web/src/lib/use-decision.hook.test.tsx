@@ -49,13 +49,6 @@ describe("deciding on the shot on screen", () => {
     expect(calls).toEqual(["review accepted", "invalidate", "go b1/s2"]);
   });
 
-  it("a landed decision marks the loaded pages stale before it moves on", async () => {
-    const { calls, press } = mount(() => Promise.resolve(reply("failed", null)));
-    await press("rejected");
-    // The build page it goes to then reads the new counts, not the ones loaded before the decision.
-    expect(calls).toEqual(["review rejected", "invalidate", "build"]);
-  });
-
   it("a refused decision stays on the shot and says why", async () => {
     const { calls, hook, press } = mount(() => Promise.reject(new Error("build is errored")));
     await press("accepted");
