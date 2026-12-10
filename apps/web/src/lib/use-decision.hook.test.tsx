@@ -1,7 +1,12 @@
 // @vitest-environment happy-dom
 import { redirect as makeRedirect } from "@tanstack/react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { type DecisionReply, type DecisionState, useDecision } from "#/lib/use-decision";
+import {
+  MOVE_FAILED_TEXT,
+  type DecisionReply,
+  type DecisionState,
+  useDecision,
+} from "#/lib/use-decision";
 import { act, renderHook, waitFor } from "#/test/render";
 
 const reported = vi.hoisted(() => [] as unknown[]);
@@ -117,7 +122,7 @@ describe("deciding on the shot on screen", () => {
       },
     );
     await press("accepted");
-    await waitFor(() => expect(hook.current.error).toBe("navigation failed"));
+    await waitFor(() => expect(hook.current.error).toBe(MOVE_FAILED_TEXT));
     expect(hook.current.busy).toBe(false);
     expect(reported).toEqual([boom]);
   });
@@ -130,7 +135,7 @@ describe("deciding on the shot on screen", () => {
       () => () => Promise.reject(lost),
     );
     await press("accepted");
-    await waitFor(() => expect(hook.current.error).toBe("navigation rejected"));
+    await waitFor(() => expect(hook.current.error).toBe(MOVE_FAILED_TEXT));
     expect(reported).toEqual([lost]);
   });
 

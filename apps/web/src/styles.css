@@ -89,6 +89,7 @@
 .decide-float {
   position: absolute;
   top: 100%;
+  z-index: 5; /* above the sticky pane labels (z-4) it floats over */
   left: 0;
   right: 0;
   padding: 0.25rem 1rem;

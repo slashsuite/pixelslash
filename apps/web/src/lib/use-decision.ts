@@ -61,9 +61,12 @@ export function destinationOf(state: DecisionState, reply: DecisionReply): Desti
 }
 
 /**
- * What a failed decision says. A refusal (an `Error` from the server) says its own message. Anything
- * else is unexpected: a redirect thrown by an ended session, or a throw in the move after a save.
+ * What a failed decision says. A refusal (an `Error` from the server) says its own message; a
+ * redirect thrown by an ended session says so; anything else says to reload.
  */
+/** What a decision that saved, then failed to move on, says. */
+export const MOVE_FAILED_TEXT = "The decision was saved; the next page did not open. Reload it.";
+
 function decisionErrorText(e: unknown): string {
   if (e instanceof Error) return e.message;
   if (isRedirect(e)) {
@@ -101,10 +104,11 @@ export function useDecision(opts: Options) {
   // A ref as well as state: a second key in the same task as the first must see the first in flight.
   const inFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
-  // The decision saved but the move failed: unexpected, so reported as well as shown.
+  // The decision saved but the move failed: unexpected, so reported, and shown as saved so the
+  // reviewer does not decide again.
   const moveFailed = useCallback((e: unknown) => {
     reportBrowserError(e);
-    setError(decisionErrorText(e));
+    setError(MOVE_FAILED_TEXT);
   }, []);
   const decide = useCallback(
     (state: DecisionState) => {
