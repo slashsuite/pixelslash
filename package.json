@@ -52,6 +52,7 @@
   },
   "overrides": {
     "minimatch": "11.0.10",
+    "undici": "7.30.5",
     "ws": "8.23.0"
   },
   "catalog": {

@@ -12,19 +12,21 @@ import { describe, expect, it } from "vitest";
  * with `reset: false` as miniflare sets it. The hold is 200 ms, not 25 s: the
  * length is not what fails, the socket kept after it is.
  */
-async function finalizeTwice(mode: "plain" | "fresh"): Promise<unknown> {
-  const script = resolve(import.meta.dirname, "fresh-connection.repro.mts");
+async function runRepro(file: string, arg: string): Promise<unknown> {
+  const script = resolve(import.meta.dirname, file);
   // `bun --bun vitest` puts a `node` that is Bun first on PATH; the self-host runs the real one
   const path = (process.env.PATH ?? "")
     .split(":")
     .filter((dir) => !/\/bun-node-/.test(dir))
     .join(":");
-  const { stdout } = await promisify(execFile)("node", [script, mode], {
+  const { stdout } = await promisify(execFile)("node", [script, arg], {
     env: { ...process.env, PATH: path },
     timeout: 30_000,
   });
   return JSON.parse(stdout);
 }
+
+const finalizeTwice = (mode: "plain" | "fresh") => runRepro("fresh-connection.repro.mts", mode);
 
 describe("freshConnectionPerRequest", () => {
   it("without it, the next finalize rides the socket workerd closes and fails", async () => {
@@ -33,5 +35,13 @@ describe("freshConnectionPerRequest", () => {
 
   it("with the plugin's preview hook, both finalizes answer their real status", async () => {
     expect(await finalizeTwice("fresh")).toEqual([200, 200]);
+  });
+
+  // With a socket closed after every response, workerd ends the socket while a slow reader (the
+  // browser, a large asset chunk) still has the body to pull. undici 7.30.2 then threw
+  // `assert(!this.paused)` from the socket's end handler, uncaught: `vite preview` died mid-page and
+  // the page never hydrated. The root `overrides` pins the undici that fixed it (7.30.4).
+  it("survives workerd closing the socket before the body is read", async () => {
+    expect(await runRepro("paused-close.repro.mts", "70000")).toEqual([200, 70_000]);
   });
 });
