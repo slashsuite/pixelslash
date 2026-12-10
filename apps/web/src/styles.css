@@ -83,3 +83,14 @@
     visibility: visible;
   }
 }
+
+/* The loading note sits under the sticky review bar, out of flow: hydration removes it, and an
+   in-flow line would shrink the bar and move a restored scroll position. */
+.decide-float {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  padding: 0.25rem 1rem;
+  background: var(--hc-surface, white);
+}

@@ -228,7 +228,7 @@ export function ViewerBar({
   const ref = usePublishBarHeight();
   const phone = usePhone();
   return (
-    <div ref={ref} data-testid="viewer-bar">
+    <div ref={ref} data-testid="viewer-bar" className="relative">
       {phone !== true && (
         <div className="hidden sm:block">
           <Stack gap="xs">
