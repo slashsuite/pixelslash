@@ -253,10 +253,9 @@ install_render() {
   mkdir -p "$RENDER_HOME"
   chmod 700 "$RENDER_HOME"
   chmod o+x "$APP_HOME" "$RELEASES"
-  # The engine's pinned Playwright, so its Chromium is the one bun.lock names (render-browser.ts: a
-  # bare `bunx playwright` here fetched playwright@latest, whose install removed the build the engine
-  # launches); --with-deps installs the system libraries it needs (apt, as root), which is why this
-  # is not run as the render user. Then the render user launches that browser once, so a release
+  # The engine's pinned Playwright installs its Chromium (render-browser.ts says why). --with-deps
+  # installs the system libraries it needs (apt, as root), which is why this is not run as the render
+  # user. Then the render user launches that browser once, so a release
   # whose Chromium is missing never gets a renderer. Called in an `||` list, so errexit is off in
   # here: each step returns its own failure.
   (cd "$1/apps/web" && PLAYWRIGHT_BROWSERS_PATH=$RENDER_HOME/browsers PATH=$APP_PATH \
