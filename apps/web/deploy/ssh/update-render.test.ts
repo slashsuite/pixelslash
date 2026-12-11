@@ -6,7 +6,7 @@ import { RENDER_UNIT, bunxBody, cleanup, deploy, pack, serve, setup } from "./up
 afterEach(cleanup);
 
 const renderLines = (commands: string[]) =>
-  commands.filter((line) => /pixelslash-render|playwright install/.test(line));
+  commands.filter((line) => /pixelslash-render|render-browser/.test(line));
 
 describe("update.sh and the bundle renderer", () => {
   test("a CT whose secrets name a renderer gets its Chromium and its unit, started after the web app", () => {
@@ -19,9 +19,11 @@ describe("update.sh and the bundle renderer", () => {
     expect({ status, stderr }).toMatchObject({ status: 0 });
     expect(existsSync(join(s.unitDir, RENDER_UNIT))).toBe(true);
     const lines = renderLines(commands);
-    expect(lines[0]).toMatch(/^bunx playwright install --with-deps chromium-headless-shell @ /);
+    expect(lines[0]).toMatch(/^bun deploy\/ssh\/render-browser\.ts install @ .*\/apps\/web$/);
+    expect(commands.some((l) => l.startsWith("bunx playwright"))).toBe(false);
     expect(lines.slice(1).map((l) => l.replace(/ @ .*/, ""))).toEqual([
       `chown -R pixelslash-render:pixelslash-render ${join(s.home, "..", "render-home")}`,
+      "bun deploy/ssh/render-browser.ts check",
       "systemctl enable --quiet pixelslash-render",
       "systemctl restart --no-block pixelslash-render",
     ]);
@@ -36,8 +38,8 @@ describe("update.sh and the bundle renderer", () => {
   test("a renderer that cannot be installed is left out; the release still serves", () => {
     const s = setup();
     writeFileSync(join(s.legacyWeb, ".dev.vars.e2e"), "RENDER_URL=http://127.0.0.1:3100/jobs\n");
-    const failing = 'if [[ " $* " == *" playwright install "* ]]; then exit 1; fi';
-    writeFileSync(join(s.stubs, "bunx"), `#!/usr/bin/env bash\n${bunxBody(failing)}\n`);
+    const failing = 'if [[ " $* " == *"render-browser.ts install "* ]]; then exit 1; fi';
+    writeFileSync(join(s.stubs, "bun"), `#!/usr/bin/env bash\necho "bun $* @ $PWD" >>"$STUB_LOG"\n${failing}\n`);
     const { status, stderr, commands } = deploy(s, pack("aaaaaaa", { render: true }));
     expect({ status, stderr }).toMatchObject({ status: 0 });
     expect(stderr).toContain("pixelslash-render was not installed");
@@ -45,6 +47,18 @@ describe("update.sh and the bundle renderer", () => {
     expect(
       commands.some((l) => l.startsWith("systemctl restart pixelslash-stub pixelslash-web")),
     ).toBe(true);
+    expect(commands.some((l) => /^systemctl restart .*pixelslash-render /.test(l))).toBe(false);
+  });
+
+  test("a release whose Chromium will not launch gets no renderer; the release still serves", () => {
+    const s = setup();
+    writeFileSync(join(s.legacyWeb, ".dev.vars.e2e"), "RENDER_URL=http://127.0.0.1:3100/jobs\n");
+    const failing = 'if [[ " $* " == *"render-browser.ts check "* ]]; then exit 1; fi';
+    writeFileSync(join(s.stubs, "bun"), `#!/usr/bin/env bash\necho "bun $* @ $PWD" >>"$STUB_LOG"\n${failing}\n`);
+    const { status, stderr, commands } = deploy(s, pack("aaaaaaa", { render: true }));
+    expect({ status, stderr }).toMatchObject({ status: 0 });
+    expect(stderr).toContain("pixelslash-render was not installed");
+    expect(existsSync(join(s.unitDir, RENDER_UNIT))).toBe(false);
     expect(commands.some((l) => /^systemctl restart .*pixelslash-render /.test(l))).toBe(false);
   });
 
@@ -57,7 +71,7 @@ describe("update.sh and the bundle renderer", () => {
     const at = (re: RegExp) => commands.findLastIndex((l) => re.test(l));
     const web = at(/^systemctl restart pixelslash-stub pixelslash-web /);
     expect(web).toBeGreaterThan(-1);
-    expect(at(/^bunx playwright install /)).toBeGreaterThan(web);
+    expect(at(/^bun deploy\/ssh\/render-browser\.ts install /)).toBeGreaterThan(web);
     expect(at(/^systemctl restart --no-block pixelslash-render /)).toBeGreaterThan(web);
     expect(existsSync(join(s.unitDir, RENDER_UNIT))).toBe(true);
   });
