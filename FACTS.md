@@ -1,9 +1,9 @@
 # PixelSlash facts
 
-Checked against main at d07be291 on 2026-12-05.
+Checked against main at 2680af62 on 2026-12-11.
 
 ## What it is
-PixelSlash shows what changed on a web page between two versions of it, Main and Branch, as a report you open in a browser, and can send those shots to a review app where a person accepts or rejects each change. It is in alpha, and the command line tool is at version 0.11.
+PixelSlash shows what changed on a web page between two versions of it, Main and Branch, as a report you open in a browser, and can send those shots to a review app where a person accepts or rejects each change. It is in alpha, and the command line tool is at version 0.11.1.
 
 ## Today
 - `compare-two-pngs`: compares two PNG shots, Main and Branch, and writes a `report.html` that shows what changed; this needs no browser.
@@ -30,7 +30,7 @@ PixelSlash shows what changed on a web page between two versions of it, Main and
 - `init`: `pixelslash init` writes a `pixelslash.config.ts` from a few questions.
 - `exit-codes`: exit codes are a fixed contract for CI ([the table](docs/cli.md#exit-codes-and-the-failed-line)): a compare run exits 0 when it finishes, whatever changed in pixels, 1 on new design-system violations on Branch or when the run failed, 2 on a usage error and 7 on a crash, never 1.
 - `local-unless-upload`: shots leave the machine only through `pixelslash upload` or `--upload`, and then only to the server you name.
-- `upload-to-review-app`: `pixelslash upload` sends shots to a PixelSlash review app, which diffs them against the default branch and holds the build for a person to accept or reject each change.
+- `upload-to-review-app`: `pixelslash upload` sends shots to a PixelSlash review app, which diffs them against the default branch and holds the build for a person to accept or reject each change; during a long upload it prints its progress on stderr every 15 seconds.
 - `review-app-keyboard`: in the review app, `j` and `k` move through a build, `a` accepts and `r` rejects.
 - `github-status-and-comment`: the review app posts a commit status on GitHub and keeps one comment per pull request; it does not react to anything on GitHub.
 - `block-ci-on-review`: `pixelslash status --wait` makes a CI job wait until a person has decided.
@@ -54,7 +54,7 @@ PixelSlash shows what changed on a web page between two versions of it, Main and
 - `npm-playwright-helper`: the Playwright helper installs from npm as `@slashsuite/pixelslash-playwright` and runs on Node.
 - `capture-image`: the capture image is published as `ghcr.io/slashsuite/pixelslash-capture`, one tag per release.
 - `from-source`: from a clone of the repository with Bun: `bun install`, then `bun run pixelslash`.
-- `hosted-review-app`: the review app is hosted at pixelslash.dev, with sign-in by GitHub or Google.
+- `hosted-review-app`: the review app is hosted at pixelslash.dev, with sign-in by GitHub or Google, under terms of service, a privacy policy and a data processing agreement that the app links to.
 - `self-host-cloudflare`: the review app runs on your own Cloudflare account (Workers, D1, R2), following `apps/web/SELF-HOST.md`.
 - `self-host-docker`: the review app runs in Docker, one image and one volume with `docker compose up` in `docker/self-host/`, with no Cloudflare account.
 - `self-host-sign-in-allowlist`: a self-hosted review app can limit sign-in to a list of GitHub logins (`PIXELSLASH_ALLOWED_GITHUB_LOGINS`) and, in Docker, signs in behind a proxy that ends TLS at the URL in `PIXELSLASH_PUBLIC_URL`.
