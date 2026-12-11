@@ -10,6 +10,9 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Daily, so a new npm advisory on main fails the audit step without waiting for the next pull request.
+  schedule:
+    - cron: "17 5 * * *"
   workflow_dispatch:
   # release.yml runs this same gate before it publishes.
   workflow_call:
