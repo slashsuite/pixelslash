@@ -39,9 +39,18 @@ function RouteError({ error, reset }: ErrorComponentProps) {
 }
 
 export function getRouter() {
+  // The router asks this before it restores or resets the window on a render. The document load's
+  // restore runs after hydration and would undo a scroll made before it, so that one render keeps a
+  // page that has already moved. On the server the answer stays yes, to keep the early restore script.
+  let documentLoad = true;
+  const restoreScroll = () => {
+    if (typeof window === "undefined" || !documentLoad) return true;
+    documentLoad = false;
+    return window.scrollY === 0;
+  };
   const router = createTanStackRouter({
     routeTree,
-    scrollRestoration: true,
+    scrollRestoration: restoreScroll,
     defaultPreload: "intent",
     defaultPreloadStaleTime: 0,
     defaultNotFoundComponent: () => (
