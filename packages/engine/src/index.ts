@@ -17,6 +17,7 @@ export {
 export {
   INSTALL_NAMES,
   keepNativeRaf,
+  launchChromium,
   playwrightCli,
   settleCapture,
   trackInflight,

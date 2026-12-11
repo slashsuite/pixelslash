@@ -253,12 +253,16 @@ install_render() {
   mkdir -p "$RENDER_HOME"
   chmod 700 "$RENDER_HOME"
   chmod o+x "$APP_HOME" "$RELEASES"
-  # The engine's pinned Playwright, so its Chromium is the one bun.lock names; --with-deps installs
-  # the system libraries it needs (apt, as root), which is why this is not run as the render user.
-  # Called in an `||` list, so errexit is off in here: each step returns its own failure.
+  # The engine's pinned Playwright installs its Chromium (render-browser.ts says why). --with-deps
+  # installs the system libraries it needs (apt, as root), which is why this is not run as the render
+  # user. Then the render user launches that browser once, so a release
+  # whose Chromium is missing never gets a renderer. Called in an `||` list, so errexit is off in
+  # here: each step returns its own failure.
   (cd "$1/apps/web" && PLAYWRIGHT_BROWSERS_PATH=$RENDER_HOME/browsers PATH=$APP_PATH \
-    bunx playwright install --with-deps chromium-headless-shell) || return 1
+    bun deploy/ssh/render-browser.ts install) || return 1
   chown -R "$RENDER_USER:$RENDER_USER" "$RENDER_HOME" || return 1
+  (cd "$1/apps/web" && runuser -u "$RENDER_USER" -- env PLAYWRIGHT_BROWSERS_PATH="$RENDER_HOME/browsers" \
+    HOME="$RENDER_HOME" PATH="$APP_PATH" bun deploy/ssh/render-browser.ts check) || return 1
   install -m 644 "$d"/pixelslash-render.service "$UNIT_DIR"/
 }
 
