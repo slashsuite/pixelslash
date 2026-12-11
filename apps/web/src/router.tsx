@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-router";
 import { type ReactNode, useEffect } from "react";
 import { Page } from "#/components/ui";
+import { keepMovedDocumentScroll } from "#/lib/document-scroll";
 import { reportBrowserError } from "#/lib/sentry-browser";
 import { routeTree } from "./routeTree.gen";
 
@@ -41,7 +42,9 @@ function RouteError({ error, reset }: ErrorComponentProps) {
 export function getRouter() {
   const router = createTanStackRouter({
     routeTree,
-    scrollRestoration: true,
+    scrollRestoration: keepMovedDocumentScroll(() =>
+      typeof window === "undefined" ? undefined : window.scrollY,
+    ),
     defaultPreload: "intent",
     defaultPreloadStaleTime: 0,
     defaultNotFoundComponent: () => (
