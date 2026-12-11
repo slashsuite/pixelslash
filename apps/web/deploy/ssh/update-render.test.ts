@@ -1,7 +1,7 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { RENDER_UNIT, bunxBody, cleanup, deploy, pack, serve, setup } from "./update-harness";
+import { RENDER_UNIT, cleanup, deploy, pack, serve, setup } from "./update-harness";
 
 afterEach(cleanup);
 
@@ -39,7 +39,10 @@ describe("update.sh and the bundle renderer", () => {
     const s = setup();
     writeFileSync(join(s.legacyWeb, ".dev.vars.e2e"), "RENDER_URL=http://127.0.0.1:3100/jobs\n");
     const failing = 'if [[ " $* " == *"render-browser.ts install "* ]]; then exit 1; fi';
-    writeFileSync(join(s.stubs, "bun"), `#!/usr/bin/env bash\necho "bun $* @ $PWD" >>"$STUB_LOG"\n${failing}\n`);
+    writeFileSync(
+      join(s.stubs, "bun"),
+      `#!/usr/bin/env bash\necho "bun $* @ $PWD" >>"$STUB_LOG"\n${failing}\n`,
+    );
     const { status, stderr, commands } = deploy(s, pack("aaaaaaa", { render: true }));
     expect({ status, stderr }).toMatchObject({ status: 0 });
     expect(stderr).toContain("pixelslash-render was not installed");
@@ -54,7 +57,10 @@ describe("update.sh and the bundle renderer", () => {
     const s = setup();
     writeFileSync(join(s.legacyWeb, ".dev.vars.e2e"), "RENDER_URL=http://127.0.0.1:3100/jobs\n");
     const failing = 'if [[ " $* " == *"render-browser.ts check "* ]]; then exit 1; fi';
-    writeFileSync(join(s.stubs, "bun"), `#!/usr/bin/env bash\necho "bun $* @ $PWD" >>"$STUB_LOG"\n${failing}\n`);
+    writeFileSync(
+      join(s.stubs, "bun"),
+      `#!/usr/bin/env bash\necho "bun $* @ $PWD" >>"$STUB_LOG"\n${failing}\n`,
+    );
     const { status, stderr, commands } = deploy(s, pack("aaaaaaa", { render: true }));
     expect({ status, stderr }).toMatchObject({ status: 0 });
     expect(stderr).toContain("pixelslash-render was not installed");
