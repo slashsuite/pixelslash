@@ -1,6 +1,6 @@
 # PixelSlash facts
 
-Checked against main at 2680af62 on 2026-12-11.
+Checked against main at 93448192 on 2026-12-11.
 
 ## What it is
 PixelSlash shows what changed on a web page between two versions of it, Main and Branch, as a report you open in a browser, and can send those shots to a review app where a person accepts or rejects each change. It is in alpha, and the command line tool is at version 0.11.1.
@@ -43,8 +43,10 @@ PixelSlash shows what changed on a web page between two versions of it, Main and
 - `org-export`: an owner can download an organization's projects, builds, review decisions, flaky shots and review settings as one JSON file, from the organizations page or `GET /api/v1/orgs/:id/export` with a personal token; the file holds no images.
 - `plan-limits`: the review app can hold each organization to a plan's limits on builds a day, changed shots a month and shots per build, and refuses an upload over one with a message that says which limit and when it resets; plans are off unless the server's operator defines them.
 - `api-v1`: the review app has an HTTP API under `/api/v1`, which may still change while PixelSlash is in alpha.
+- `price`: the CLI, self-hosting and the hosted review app at pixelslash.dev cost nothing today, and no feature sits behind a paid plan.
 
 ## Planned
+- `paid-hosting`: paid hosting of the review app is planned, with no date.
 
 ## Licence
 - `licence`: Elastic-2.0, the Elastic License 2.0: anyone may read the source, run it, self-host it and change it, but not offer it to others as a hosted service.
