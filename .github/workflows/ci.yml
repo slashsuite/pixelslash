@@ -21,7 +21,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # A scheduled run gets its own group: it shares main's ref, and it must never replace a push run waiting there.
+  group: ci-${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'schedule' && '-schedule' || '' }}
   # Only a pull request run is cancelled by a newer push. A push to main writes the moon cache, so once
   # it starts it runs to the end (a main run still waiting is replaced by a newer push).
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
