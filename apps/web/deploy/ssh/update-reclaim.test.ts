@@ -1,14 +1,14 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { cleanup, deploy, pack, setup } from "./update-harness";
+import { DEPLOY_TIMEOUT, cleanup, deploy, pack, setup } from "./update-harness";
 
 /** `expect.any(String)`, typed as what it is checked against. */
 const aString: unknown = expect.any(String);
 
 afterEach(cleanup);
 
-describe("update.sh frees the old checkout's disk", () => {
+describe("update.sh frees the old checkout's disk", { timeout: DEPLOY_TIMEOUT }, () => {
   test("its installed packages and Miniflare's trace store go; the D1 and R2 state stay", () => {
     const s = setup();
     const checkout = join(s.home, "pixelslash");
