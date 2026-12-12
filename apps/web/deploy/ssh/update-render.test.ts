@@ -1,14 +1,14 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { RENDER_UNIT, cleanup, deploy, pack, serve, setup } from "./update-harness";
+import { DEPLOY_TIMEOUT, RENDER_UNIT, cleanup, deploy, pack, serve, setup } from "./update-harness";
 
 afterEach(cleanup);
 
 const renderLines = (commands: string[]) =>
   commands.filter((line) => /pixelslash-render|render-browser/.test(line));
 
-describe("update.sh and the bundle renderer", () => {
+describe("update.sh and the bundle renderer", { timeout: DEPLOY_TIMEOUT }, () => {
   test("a CT whose secrets name a renderer gets its Chromium and its unit, started after the web app", () => {
     const s = setup();
     writeFileSync(

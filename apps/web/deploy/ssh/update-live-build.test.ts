@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import {
   type Setup,
+  DEPLOY_TIMEOUT,
   cleanup,
   current,
   deploy,
@@ -27,7 +28,7 @@ const nothingChanged = (s: Setup) => {
   expect(releaseNames(s)).toEqual(["aaaaaaa"]);
 };
 
-describe("a build in flight (PS-228)", () => {
+describe("a build in flight (PS-228)", { timeout: DEPLOY_TIMEOUT }, () => {
   test("a build processing now blocks the deploy, and nothing changes", () => {
     const s = serving();
     s.build("b-live", "processing", 2 * MIN);
