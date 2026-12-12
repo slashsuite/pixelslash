@@ -140,7 +140,7 @@ export function pack(
 /**
  * A release already serving, as a deploy leaves it (its files unpacked under `releases`, `current`
  * pointing at it), without running update.sh. For a test about the deploy AFTER it: a deploy spawns
- * a long chain of small processes, whose wall time a loaded host stretches past the test's 5 s.
+ * a long chain of small processes (see DEPLOY_TIMEOUT).
  */
 export function serve(s: Setup, sha: string, opts: Parameters<typeof pack>[1] = {}) {
   const rel = join(s.releases, sha);
@@ -154,9 +154,10 @@ export function serve(s: Setup, sha: string, opts: Parameters<typeof pack>[1] = 
 
 /**
  * The time limit for a test that runs deploy(). One deploy is a long chain of short processes
- * (bash, tar, the stubs, a bun per D1 query), all inside one spawnSync that blocks the
- * worker; a loaded CI runner stretches that chain far past Vitest's 5 s default, which once failed
- * a one-deploy test there. Every describe that deploys takes this as its floor.
+ * (bash, tar, the stubs, a bun per D1 query), all inside one spawnSync that blocks the worker, so
+ * any stall of that chain counts against the test. A one-deploy test once ran past 5 s, Vitest's
+ * default, on a CI runner, where the same test took 1 s on a retry and 0.3 s on a green run.
+ * Every describe that deploys takes this as its floor.
  */
 export const DEPLOY_TIMEOUT = 20_000;
 
