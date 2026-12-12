@@ -152,6 +152,14 @@ export function serve(s: Setup, sha: string, opts: Parameters<typeof pack>[1] = 
   symlinkSync(rel, join(s.releases, "current"));
 }
 
+/**
+ * The time limit for a test that runs deploy(). One deploy is a long chain of short processes
+ * (bash, tar, the stubs, a bun per D1 query), all inside one spawnSync that blocks the
+ * worker; a loaded CI runner stretches that chain far past Vitest's 5 s default, which once failed
+ * a one-deploy test there. Every describe that deploys takes this as its floor.
+ */
+export const DEPLOY_TIMEOUT = 20_000;
+
 export function deploy(s: Setup, tarball: string, env: Record<string, string> = {}) {
   writeFileSync(s.log, "");
   const harness = [
