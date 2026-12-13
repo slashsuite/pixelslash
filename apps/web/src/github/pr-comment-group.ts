@@ -43,8 +43,8 @@ export function groupBuild(members: GroupMember[]): Pick<SyncedBuild, "status" |
     if (status === "ceiling") {
       if (stopped.length === 0) continue;
       const left = stopped.reduce((n, m) => n + leftAtCeiling(m.build.error), 0);
-      const names = stopped.map((m) => m.name).join(", ");
-      return { status: "errored", error: `${CEILING} ${names} (${left} left)`, counts };
+      // Only the count: a member's name is never shown here and could hold "(N left)" itself.
+      return { status: "errored", error: `${CEILING} (${left} left)`, counts };
     }
     const hit = counted.find((m) => m.build.status === status && !stillDiffing(m.build));
     if (hit)

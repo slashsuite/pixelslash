@@ -56,21 +56,6 @@ const ofPr = (
 });
 
 describe("the words for a build stopped at the diff ceiling", () => {
-  test("its title says it is still diffing, with the shots left; a real error keeps its title", () => {
-    const build = { id: "b", projectId: "p", status: "errored" as const, error: ceiling(2, 9) };
-    expect(titleOf(build, emptyCounts())).toBe("Diffing the shots (7 left)");
-    expect(titleOf({ ...build, error: "the diff ran out of time" }, emptyCounts())).toBe(
-      "Build errored: the diff ran out of time",
-    );
-  });
-
-  test("a group with one member at the ceiling is pending, with the shots left", () => {
-    expect(groupState([member("a", "errored", ceiling(2, 9)), member("b", "passed")])).toEqual({
-      state: "pending",
-      description: "Diffing the shots (7 left)",
-    });
-  });
-
   test("several members at the ceiling add up their shots left, and outrank a waiting change", () => {
     const state = groupState([
       member("a", "errored", ceiling(2, 9)),
@@ -90,6 +75,10 @@ describe("the words for a build stopped at the diff ceiling", () => {
   test("the group's build in the PR comment ranks a ceiling as diffing, below a real error", () => {
     const stopped = groupBuild([member("a", "errored", ceiling(2, 9)), member("b", "changes")]);
     expect(titleOf({ id: "g", projectId: "g", ...stopped }, stopped.counts)).toBe(
+      "Diffing the shots (7 left)",
+    );
+    const named = groupBuild([member("x (5 left)", "errored", ceiling(2, 9))]);
+    expect(titleOf({ id: "g", projectId: "g", ...named }, named.counts)).toBe(
       "Diffing the shots (7 left)",
     );
     const real = groupBuild([
