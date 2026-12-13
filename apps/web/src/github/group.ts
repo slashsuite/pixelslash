@@ -1,5 +1,6 @@
 import { type GroupMember, commitGroup } from "#/db/commit-group";
 import type { Db } from "#/db/db";
+import { diffingTitle, leftAtCeiling, stillDiffing } from "#/diff/budget";
 import { commitReviewUrl, plural, titleOf } from "./build-text";
 import type { StatusBody } from "./check-run";
 
@@ -15,9 +16,12 @@ export type GroupState = {
   description: string;
 };
 
-const failed = (m: GroupMember) => m.build?.status === "errored" || m.build?.status === "failed";
+/** A member stopped at the diff ceiling is resumed, so it counts as diffing, not as failed. */
+const atCeiling = (m: GroupMember) => m.build !== null && stillDiffing(m.build);
+const failed = (m: GroupMember) =>
+  (m.build?.status === "errored" && !atCeiling(m)) || m.build?.status === "failed";
 const diffing = (m: GroupMember) =>
-  m.build?.status === "uploading" || m.build?.status === "processing";
+  m.build?.status === "uploading" || m.build?.status === "processing" || atCeiling(m);
 const waiting = (m: GroupMember) => m.build?.status === "changes";
 
 /** Where the group's changes wait: "in 3 subprojects", "in web and 2 subprojects". */
@@ -42,7 +46,10 @@ export function groupState(members: GroupMember[]): GroupState {
           ? `${first.name}: ${titleOf(first.build, first.counts)}`
           : `${plural(failing.length, "build")} failed: ${failing.map((m) => m.name).join(", ")}`,
     };
-  if (counted.some(diffing)) return { state: "pending", description: "Diffing the shots" };
+  if (counted.some(diffing)) {
+    const left = counted.reduce((n, m) => n + leftAtCeiling(m.build?.error ?? null), 0);
+    return { state: "pending", description: diffingTitle(left) };
+  }
   const open = counted.filter(waiting);
   if (open.length > 0) {
     const total = open.reduce((n, m) => n + m.counts.toReview, 0);

@@ -4,6 +4,7 @@ import type { Db } from "#/db/db";
 import { type BuildCounts, countBuilds, emptyCounts } from "#/db/build-counts";
 import { builds, projects } from "#/db/schema";
 import { info, warn } from "#/lib/log";
+import { stillDiffing } from "#/diff/budget";
 import { reportError } from "#/server/sentry";
 import { GithubError, type GithubApp, type RepoName, isRepoName } from "./app";
 import { type SyncedBuild, detailsUrlOf, titleOf } from "./build-text";
@@ -56,7 +57,8 @@ type CheckRunBody = {
 /**
  * What the status says for a build: `in_progress` while it is diffed and while a change awaits
  * review (the title says how many), so a waiting change reads as pending, not as failed CI;
- * `failure` when a shot is rejected or the build errored (the title names the error); `success`
+ * `failure` when a shot is rejected or the build errored (the title names the error), except a
+ * build stopped at the diff ceiling, which is still diffing until the next finalise; `success`
  * when every change is accepted or nothing changed. New shots wait for review like changes do
  * (PS-284). The counts and the waiting shots are in the PR comment and on the build page.
  */
@@ -66,7 +68,10 @@ function checkRunOf(
   detailsUrl: string | undefined,
 ): CheckRunBody {
   const done =
-    build.status !== "uploading" && build.status !== "processing" && build.status !== "changes";
+    build.status !== "uploading" &&
+    build.status !== "processing" &&
+    build.status !== "changes" &&
+    !stillDiffing(build);
   return {
     name: build.checkName,
     ...(detailsUrl && { details_url: detailsUrl }),

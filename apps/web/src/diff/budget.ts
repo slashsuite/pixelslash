@@ -55,6 +55,17 @@ export function leftAtCeiling(error: string | null): number {
 }
 
 /**
+ * The one rule every GitHub surface reads a ceiling by: a build stored as `errored` with a ceiling's
+ * error is still diffing, since the next finalise resumes it. Pending, never a failure.
+ */
+export const stillDiffing = (build: { status: string; error: string | null }) =>
+  build.status === "errored" && stoppedAtCeiling(build.error);
+
+/** "Diffing the shots", with the shots a ceiling left when there are any. */
+export const diffingTitle = (left: number) =>
+  left > 0 ? `Diffing the shots (${left} left)` : "Diffing the shots";
+
+/**
  * This run stopped before the Worker's limit with shots left. Not a failure to start over from:
  * what was measured is kept, and the next finalise measures only the rest (ob 1645). Its count
  * includes shots a changed baseline sends back, which a count of rows with no result would miss.

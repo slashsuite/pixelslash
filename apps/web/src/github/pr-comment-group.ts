@@ -1,5 +1,6 @@
 import { type BuildCounts, sumCounts } from "#/db/build-counts";
 import type { GroupMember } from "#/db/commit-group";
+import { CEILING, leftAtCeiling, stillDiffing } from "#/diff/budget";
 import { type SyncedBuild, detailsUrlOf } from "./build-text";
 
 /*
@@ -27,16 +28,25 @@ export const memberLines = (publicUrl: string | undefined, members: GroupMember[
 
 /**
  * What the group adds up to as one build: the worst status first (errored, rejected, diffing,
- * waiting), then passed, over the counted members' summed counts.
+ * waiting), then passed, over the counted members' summed counts. A member stopped at the diff
+ * ceiling is diffing, not errored: the group then reads as a ceiling whose shots left are the sum of
+ * its members', so `titleOf` and the comment read it as still diffing too.
  */
 export function groupBuild(members: GroupMember[]): Pick<SyncedBuild, "status" | "error"> & {
   counts: BuildCounts;
 } {
   const counted = members.flatMap((m) => (m.build ? [{ ...m, build: m.build }] : []));
   const counts = sumCounts(counted.map((m) => m.counts));
-  const order = ["errored", "failed", "uploading", "processing", "changes"] as const;
+  const order = ["errored", "failed", "ceiling", "uploading", "processing", "changes"] as const;
+  const stopped = counted.filter((m) => stillDiffing(m.build));
   for (const status of order) {
-    const hit = counted.find((m) => m.build.status === status);
+    if (status === "ceiling") {
+      if (stopped.length === 0) continue;
+      const left = stopped.reduce((n, m) => n + leftAtCeiling(m.build.error), 0);
+      const names = stopped.map((m) => m.name).join(", ");
+      return { status: "errored", error: `${CEILING} ${names} (${left} left)`, counts };
+    }
+    const hit = counted.find((m) => m.build.status === status && !stillDiffing(m.build));
     if (hit)
       return {
         status,
