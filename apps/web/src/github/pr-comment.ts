@@ -8,6 +8,7 @@ import { type GithubApp, GithubError, type RepoName, field } from "./app";
 import { type SyncedBuild, countsTable, plural, titleOf } from "./build-text";
 import { type PrKey, commentingCount, headOf, projectBuilds } from "./pr-comment-builds";
 import type { MemberLine } from "./pr-comment-group";
+import { writeUntilSettled } from "./settle";
 
 /*
  * The PixelSlash comment on a pull request (PS-82): one per PR for all of an org's projects on the
@@ -260,15 +261,6 @@ async function put({ db, client, repo }: Target, pr: PrKey, body: string): Promi
 }
 
 /**
- * The most times one sync writes the comment, a guard rather than a budget. Two projects' syncs can
- * each read the PR, then write in the other order, so the older body lands last; each sync reads
- * the PR again after its write and writes again until what it wrote is what it reads, a newer head
- * included. A sync stops early only when the PR keeps changing under it this many times, and then
- * each of those changes is a decision or a build whose own sync writes after it.
- */
-const WRITES = 10;
-
-/**
  * Create or edit the PR's comment for a build that has a verdict. Nothing for a build with no PR,
  * a project that turned the comment off (for a subproject, its parent), a build still being diffed, or one
  * that is not on the PR's head: an older build deciding late does not overwrite the newest. A
@@ -286,16 +278,10 @@ export async function syncPrComment(
   const pr: PrKey = { orgId: build.orgId, repo: repo.toLowerCase(), prNumber };
   if ((await headOf(db, pr)) !== build.commitSha) return;
 
-  /**
-   * Write `body`, then read it again: a body that moved meanwhile is written again, at most
-   * `WRITES` writes in all. Nothing to write (null) ends it.
-   */
-  const writeUntilSettled = async (body: string | null, write: number): Promise<void> => {
-    if (body === null || write >= WRITES) return;
-    await put({ db, client, repo }, pr, body);
-    const now = await bodyOf(deps, pr, repo);
-    if (now === body) return;
-    await writeUntilSettled(now, write + 1);
-  };
-  await writeUntilSettled(await bodyOf(deps, pr, repo), 0);
+  // Written again while the PR moves under the write (`writeUntilSettled`), a newer head included.
+  await writeUntilSettled(
+    () => bodyOf(deps, pr, repo),
+    (body) => put({ db, client, repo }, pr, body),
+    (a, b) => a === b,
+  );
 }
