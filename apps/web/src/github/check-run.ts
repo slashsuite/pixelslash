@@ -10,6 +10,7 @@ import { type SyncedBuild, detailsUrlOf, titleOf } from "./build-text";
 import { hasSubprojects } from "#/db/commit-group";
 import { groupStatus } from "./group";
 import { syncPrComment } from "./pr-comment";
+import { writeUntilSettled } from "./settle";
 
 /*
  * The "PixelSlash" commit status on a build's commit (PS-23, PS-235): a new status each time the
@@ -177,13 +178,35 @@ async function bodyOf(deps: CheckRunDeps, row: BuildRow): Promise<CheckRunBody> 
   return checkRunOf(row, counts, detailsUrlOf(deps.publicUrl, row));
 }
 
-/** A commit status is a new entry on the commit, newest wins: there is no id to keep. */
-async function syncStatus(deps: CheckRunDeps, client: GithubApp, row: BuildRow): Promise<void> {
+/** The build's commit status as it stands now; null when the build is gone or has no repo now. */
+async function statusNow(deps: CheckRunDeps, buildId: string): Promise<StatusBody | null> {
+  const row = await loadBuild(deps.db, buildId);
+  if (!row) return null;
   // With subprojects, one status for the project and all of them, from each one's newest build.
-  const status = (await hasSubprojects(deps.db, row.topProjectId))
-    ? await groupStatus(deps, row)
+  return (await hasSubprojects(deps.db, row.topProjectId))
+    ? groupStatus(deps, row)
     : statusOf(await bodyOf(deps, row));
-  await client.request(row.repo, "POST", `/repos/${row.repo}/statuses/${row.commitSha}`, status);
+}
+
+const sameStatus = (a: StatusBody, b: StatusBody) =>
+  a.state === b.state &&
+  a.context === b.context &&
+  a.description === b.description &&
+  a.target_url === b.target_url;
+
+/**
+ * A commit status is a new entry on the commit, newest wins: there is no id to keep. So a sync
+ * whose post reaches GitHub after a newer sync's (sibling builds decided at once) would leave its
+ * older state on the commit: it reads the state again after each post and posts again while it
+ * moved (`writeUntilSettled`). The row's commit and repo stay the ones this sync started with.
+ */
+async function syncStatus(deps: CheckRunDeps, client: GithubApp, row: BuildRow): Promise<void> {
+  const path = `/repos/${row.repo}/statuses/${row.commitSha}`;
+  await writeUntilSettled(
+    () => statusNow(deps, row.id),
+    (status) => client.request(row.repo, "POST", path, status),
+    sameStatus,
+  );
 }
 
 /** What the check run a build was given before the status says as it is put to rest. */
