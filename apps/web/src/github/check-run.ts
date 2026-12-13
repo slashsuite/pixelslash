@@ -178,11 +178,8 @@ async function bodyOf(deps: CheckRunDeps, row: BuildRow): Promise<CheckRunBody> 
   return checkRunOf(row, counts, detailsUrlOf(deps.publicUrl, row));
 }
 
-/** The build's commit status as it stands now; null when the build is gone or has no repo now. */
-async function statusNow(deps: CheckRunDeps, buildId: string): Promise<StatusBody | null> {
-  const row = await loadBuild(deps.db, buildId);
-  if (!row) return null;
-  // With subprojects, one status for the project and all of them, from each one's newest build.
+/** The build's commit status: with subprojects, one for the project and all of them. */
+async function statusFor(deps: CheckRunDeps, row: BuildRow): Promise<StatusBody> {
   return (await hasSubprojects(deps.db, row.topProjectId))
     ? groupStatus(deps, row)
     : statusOf(await bodyOf(deps, row));
@@ -198,15 +195,25 @@ const sameStatus = (a: StatusBody, b: StatusBody) =>
  * A commit status is a new entry on the commit, newest wins: there is no id to keep. So a sync
  * whose post reaches GitHub after a newer sync's (sibling builds decided at once) would leave its
  * older state on the commit: it reads the state again after each post and posts again while it
- * moved (`writeUntilSettled`). The row's commit and repo stay the ones this sync started with.
+ * moved (`writeUntilSettled`). The first read is from `row`, loaded just before; a read after a
+ * post takes the build's verdict again and keeps the commit, repo and context this sync started with.
  */
 async function syncStatus(deps: CheckRunDeps, client: GithubApp, row: BuildRow): Promise<void> {
   const path = `/repos/${row.repo}/statuses/${row.commitSha}`;
-  await writeUntilSettled(
-    () => statusNow(deps, row.id),
-    (status) => client.request(row.repo, "POST", path, status),
-    sameStatus,
-  );
+  let posted = false;
+  const read = async () => {
+    if (!posted) return statusFor(deps, row);
+    const [now] = await deps.db
+      .select({ status: builds.status, error: builds.error })
+      .from(builds)
+      .where(eq(builds.id, row.id));
+    return now ? statusFor(deps, { ...row, ...now }) : null;
+  };
+  const post = async (status: StatusBody) => {
+    posted = true;
+    await client.request(row.repo, "POST", path, status);
+  };
+  await writeUntilSettled(read, post, sameStatus);
 }
 
 /** What the check run a build was given before the status says as it is put to rest. */

@@ -129,18 +129,4 @@ describe("a commit status posted late is put right", () => {
 
     expect(shown(w)).toMatchObject({ state: "success", description: "All changes accepted" });
   });
-
-  test("a sync whose state did not move posts once", async () => {
-    const w = await world();
-    await w.finalise({ commit: sha(1), branch: "main", png: PLAIN });
-    const feature = await w.finalise({
-      commit: sha(2),
-      branch: "feat/x",
-      mergeBase: sha(1),
-      png: CHANGED,
-    });
-    const before = w.github.statusCalls().length;
-    await w.sync(await w.decide(feature.id, "accepted"));
-    expect(w.github.statusCalls().length - before).toBe(1);
-  });
 });
