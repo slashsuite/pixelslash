@@ -79,6 +79,11 @@ jobs:
       # on a push. A push whose CI run has not appeared in 10 minutes (CI disabled, say) fails, and a manual
       # run with none fails at once: a commit inside a push of several never had a run of its own. Five
       # GitHub errors in a row fail.
+      # The run is looked up twice: the runs list filtered by head_sha, then, when that returns nothing, the
+      # newest 20 CI push runs on main with no head_sha filter, matched on head_sha here. Once (2026-12-02)
+      # the filtered list missed an existing run for the whole 10 minutes while the run was already done;
+      # the second read does not use that filter. Only a miss on both counts. Best effort: a lag in
+      # GitHub's own lists cannot be forced.
       - name: Wait for CI on that commit
         id: wait
         env:
@@ -116,8 +121,16 @@ jobs:
                 exit 0
               fi
             fi
-            if ! run="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push&branch=main&per_page=1" \
+            runs="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&branch=main"
+            if ! run="$(gh api "$runs&head_sha=$SHA&per_page=1" \
               --jq '.workflow_runs[0] | select(.) | "\(.id) \(.status) \(.html_url)"')"; then
+              errors=$((errors + 1))
+              echo "the runs API did not answer; asking again"
+              sleep 30
+              continue
+            fi
+            if [ -z "$run" ] && ! run="$(gh api "$runs&per_page=20" --jq \
+              '[.workflow_runs[] | select(.head_sha == env.SHA)] | sort_by(.created_at) | last | select(.) | "\(.id) \(.status) \(.html_url)"')"; then
               errors=$((errors + 1))
               echo "the runs API did not answer; asking again"
               sleep 30
