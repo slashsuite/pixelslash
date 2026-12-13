@@ -4,6 +4,7 @@ import type { Db } from "#/db/db";
 import type { AiSummary } from "#/db/diff-json";
 import type { ChangedShot } from "#/db/open-shots";
 import { prComments } from "#/db/schema-pr-comments";
+import { stillDiffing } from "#/diff/budget";
 import { type GithubApp, GithubError, type RepoName, field } from "./app";
 import { type SyncedBuild, countsTable, plural, titleOf } from "./build-text";
 import { type PrKey, commentingCount, headOf, projectBuilds } from "./pr-comment-builds";
@@ -92,8 +93,11 @@ export type ProjectBuild = {
   members?: MemberLine[];
 };
 
+/** Still diffing: uploading, processing, or stopped at the diff ceiling until the next finalise. */
 const diffing = ({ build }: ProjectBuild) =>
-  build.status === "uploading" || build.status === "processing";
+  build.status === "uploading" || build.status === "processing" || stillDiffing(build);
+/** Errored for a real reason: a ceiling stop is diffing, not this. */
+const errored = (p: ProjectBuild) => p.build.status === "errored" && !diffing(p);
 /** Nothing to show beyond a name: passed with no change (`titleOf`'s "No visual changes"). */
 const unchanged = ({ build, counts }: ProjectBuild) =>
   build.status === "passed" && counts.changed === 0;
@@ -105,21 +109,21 @@ function overallTitle(all: ProjectBuild[]): string {
   const of = (n: number) =>
     n === all.length ? plural(n, "project") : `${n} of ${all.length} projects`;
   // Only a build with a verdict is counted: an errored or re-diffing one may hold a partial count.
-  const decided = all.filter((p) => !diffing(p) && p.build.status !== "errored");
+  const decided = all.filter((p) => !diffing(p) && !errored(p));
   const counted = (pick: (counts: BuildCounts) => number, what: string) => {
     const total = sum(decided, pick);
     const showing = decided.filter((p) => pick(p.counts) > 0).length;
     return total > 0 ? [`${plural(total, "change")} ${what} in ${of(showing)}`] : [];
   };
-  const errored = all.filter((p) => p.build.status === "errored").length;
+  const failing = all.filter(errored).length;
   const parts = [
     ...counted((c) => c.toReview, "to review"),
     ...counted((c) => c.rejected, "rejected"),
-    ...(errored > 0 ? [`${of(errored)} errored`] : []),
+    ...(failing > 0 ? [`${of(failing)} errored`] : []),
   ];
   if (parts.length > 0) return parts.join("; ");
-  const stillDiffing = all.filter(diffing).length;
-  if (stillDiffing > 0) return `Diffing the shots of ${of(stillDiffing)}`;
+  const unfinished = all.filter(diffing).length;
+  if (unfinished > 0) return `Diffing the shots of ${of(unfinished)}`;
   if (all.every(unchanged)) return `No visual changes in ${of(all.length)}`;
   return `All changes accepted in ${of(all.filter((p) => !unchanged(p)).length)}`;
 }
@@ -134,14 +138,14 @@ function memberLine(m: MemberLine): string {
 
 /** A group's totals and a line per member; the summaries and shots are on each build's page. */
 const groupLines = (p: ProjectBuild, members: MemberLine[]): string[] => [
-  ...(p.build.status === "errored" || diffing(p) ? [] : [...countsTable(p.counts), ""]),
+  ...(errored(p) || diffing(p) ? [] : [...countsTable(p.counts), ""]),
   ...members.map(memberLine),
 ];
 
 /** A project's summary, counts and shots; an errored or still diffing build shows its title only. */
 function detailLines(p: ProjectBuild): string[] {
   if (p.members) return groupLines(p, p.members);
-  if (p.build.status === "errored" || diffing(p)) return [];
+  if (errored(p) || diffing(p)) return [];
   return [
     ...summaryLines(p.summary, p.summaryPending),
     "",
@@ -183,14 +187,14 @@ function commentOf(all: ProjectBuild[], headSha: string, alone: boolean): string
       [""],
     ),
   );
-  const stillDiffing = all.filter(diffing);
+  const unfinished = all.filter(diffing);
   const noChange = all.filter(unchanged);
   return [
     COMMENT_MARKER,
     `### PixelSlash: ${plain(overallTitle(all))}`,
     "",
     ...sections,
-    ...(stillDiffing.length > 0 ? [`Still diffing: ${names(stillDiffing)}.`, ""] : []),
+    ...(unfinished.length > 0 ? [`Still diffing: ${names(unfinished)}.`, ""] : []),
     ...(noChange.length > 0 ? [`No visual changes: ${names(noChange)}.`, ""] : []),
     `Builds of ${sha}`,
   ].join("\n");
