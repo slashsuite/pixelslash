@@ -63,6 +63,7 @@ async function upload(
     flaky?: string;
     /** `recaptureConcurrency` given to the upload; unset passes none. */
     concurrency?: number;
+    onRecapture?: () => Promise<void>;
     /** More changed shots (`more0`, `more1`, ...) that never flicker. */
     more?: number;
   } = {},
@@ -91,7 +92,7 @@ async function upload(
     asked.push(e.name);
     busy++;
     peak = Math.max(peak, busy);
-    await Bun.sleep(5);
+    await (opts.onRecapture?.() ?? Bun.sleep(5));
     busy--;
     const bytes = e.name === "flicker" ? flickers.shift() : png(4);
     if (!bytes) throw new Error("re-captured too often");
@@ -138,7 +139,25 @@ describe("a changed shot is captured again, and a flaky one says so (ob 1737)", 
   });
 
   test("with a concurrency of 3, up to 3 re-captures are in flight and more than 1 are", async () => {
-    const { asked, peak, result } = await upload({ more: 6, concurrency: 3 });
+    const full = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    let entered = 0;
+    const pending = upload({
+      more: 6,
+      concurrency: 3,
+      onRecapture() {
+        if (++entered === 3) full.resolve();
+        return release.promise;
+      },
+    });
+    // Each shot requests two retries together. The fourth must queue behind the first three.
+    try {
+      await Promise.race([full.promise, pending]);
+      expect(entered).toBe(3);
+    } finally {
+      release.resolve();
+    }
+    const { asked, peak, result } = await pending;
     expect(asked).toHaveLength(2 * 8);
     expect(peak()).toBe(3);
     expect(result.flaky.map((f) => f.entry.name)).toEqual(["flicker"]);
