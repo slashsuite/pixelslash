@@ -50,7 +50,10 @@ test("Next reuses one loader after both panes decode and leaves images to naviga
   provision,
 }) => {
   await page.addInitScript(() => {
-    const decode = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "decode")?.value;
+    const descriptor: TypedPropertyDescriptor<() => Promise<void>> | undefined =
+      Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "decode");
+    const decode = descriptor?.value;
+    if (!decode) throw new Error("Missing image decode");
     const released = new Promise<void>((resolve) =>
       window.addEventListener("release-images", () => resolve()),
     );
