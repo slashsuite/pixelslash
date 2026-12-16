@@ -7,11 +7,15 @@ export function useWalk(projectId: string, buildId: string) {
   return useCallback(
     (id: string | null) => {
       if (!id) return;
-      void navigate({
-        to: "/projects/$projectId/builds/$buildId/snapshots/$snapshotId",
-        params: { projectId, buildId, snapshotId: id },
-      });
+      void navigate(shotLocation(projectId, buildId, id));
     },
     [navigate, projectId, buildId],
   );
+}
+
+export function shotLocation(projectId: string, buildId: string, snapshotId: string) {
+  return {
+    to: "/projects/$projectId/builds/$buildId/snapshots/$snapshotId",
+    params: { projectId, buildId, snapshotId },
+  } as const;
 }
