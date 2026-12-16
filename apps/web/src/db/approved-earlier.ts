@@ -212,9 +212,13 @@ export async function decidedOf(db: Db, build: Build, open: Open[]): Promise<Set
  * another branch, a pending or rejected change, a row diffed before the baseline was recorded.
  * Nothing at all on the default branch, whose shots are the baseline.
  */
-export async function approvedEarlier(db: Db, build: Build): Promise<Map<string, ApprovedEarlier>> {
+export async function approvedEarlier(
+  db: Db,
+  build: Build,
+  knownDefaultBranch?: string,
+): Promise<Map<string, ApprovedEarlier>> {
   const found = new Map<string, ApprovedEarlier>();
-  const defaultBranch = await defaultBranchOf(db, build.projectId);
+  const defaultBranch = knownDefaultBranch ?? (await defaultBranchOf(db, build.projectId));
   if (defaultBranch === undefined || build.branch === defaultBranch) return found;
   const { waiting, mainKeys } = await firstHop(db, build.id);
   const settled: Array<{ id: string; link: Link }> = [];

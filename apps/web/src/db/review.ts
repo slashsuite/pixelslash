@@ -1,3 +1,4 @@
+import { readThree } from "./read-three";
 import type { A11yDiff } from "@slashsuite/pixelslash-engine/a11y-entry";
 import type { Composition } from "@slashsuite/pixelslash-engine/composition-entry";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
@@ -217,19 +218,30 @@ function viewColumns() {
  * One build and its shots, scoped to the project: another project's build is the same 404 as a
  * missing one. Only the fields the screens draw are selected; blobs are not read here.
  */
-export async function buildView(db: Db, projectId: string, buildId: string): Promise<BuildView> {
+export async function buildView(
+  db: Db,
+  projectId: string,
+  buildId: string,
+  comparison?: { defaultBranch: string },
+): Promise<BuildView> {
   const [build] = await db
     .select()
     .from(builds)
     .where(and(eq(builds.id, buildId), eq(builds.projectId, projectId)));
   if (!build) throw new NotFoundError("build");
-  const rows = await db
+  const shots = db
     .select(viewColumns())
     .from(buildShots)
     .leftJoin(users, eq(users.id, buildShots.reviewedBy))
     .where(eq(buildShots.buildId, buildId));
-  const approved = await approvedEarlier(db, build);
-  const rootOf = await carriedRoots(db, buildId);
+  // Commit review already fans out over builds. Only a single comparison has all three slots.
+  const [rows, approved, rootOf] = comparison
+    ? await readThree(
+        shots,
+        approvedEarlier(db, build, comparison.defaultBranch),
+        carriedRoots(db, buildId),
+      )
+    : ([await shots, await approvedEarlier(db, build), await carriedRoots(db, buildId)] as const);
   const a11yDiffs = await a11yDiffsOf(db, rows);
   const now = Date.now();
   const ordered = rows

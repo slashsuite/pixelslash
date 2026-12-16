@@ -1,6 +1,6 @@
+import { readThree, value } from "#/db/read-three";
 import { isNotFound, isRedirect, notFound } from "@tanstack/react-router";
 import { baselineBuildOf } from "#/db/baseline-build";
-import { snapshotDiffOptions } from "#/db/builds";
 import { changeSetOf, positionInSet } from "#/db/change-set";
 import type { Db } from "#/db/db";
 import { snapshotFlags } from "#/db/flags";
@@ -10,13 +10,12 @@ import { isMarker } from "#/db/markers";
 import { getProjectWithOrg } from "#/db/orgs";
 import { snapshotIgnoreBoxes, snapshotOverrides } from "#/db/override-export";
 import { buildView } from "#/db/review";
-import { twinsOfBuild } from "#/db/twins";
+import { twinsForShot } from "#/db/twins";
 import { currentShotId } from "#/db/unchanged-shots";
 import type { User } from "#/db/users";
 import { info } from "#/lib/log";
 import { type PartTimer, timeIf } from "./server-timing";
 import { walkAround } from "#/lib/review-walk";
-import { twinEntryOf } from "#/lib/twins";
 import { signFlakeOrNull } from "./flake-images";
 import { imageUrls } from "./image-urls";
 import { or404 } from "./input";
@@ -24,8 +23,8 @@ import { snapshotMetrics } from "./snapshot-metrics";
 
 export type SnapshotPageInput = { projectId: string; buildId: string; snapshotId: string };
 
-// Worker clocks advance at I/O, so CPU-only work can read zero. Stages run
-// sequentially today. totalMs includes gaps and counts any future overlap once.
+// Worker clocks advance at I/O, so CPU-only work can read zero. Each stage measures
+// its own elapsed time. totalMs counts overlapping waits once.
 export async function loadSnapshotPage(
   db: Db,
   requireViewer: () => Promise<User>,
@@ -74,7 +73,7 @@ export async function snapshotPageFor(
     or404(getProjectWithOrg(db, user.id, data.projectId)),
   );
   const view = await timeIf(timer, "buildView", () =>
-    or404(buildView(db, project.id, data.buildId)),
+    or404(buildView(db, project.id, data.buildId, { defaultBranch: project.defaultBranch })),
   );
   // An entry's id still opens its shot once the shot has a row of its own.
   const walk = walkAround(
@@ -89,60 +88,70 @@ export async function snapshotPageFor(
     );
     return timeIf(timer, "signFlakeOrNull", async () => signFlakeOrNull(project.orgId, flake));
   }
-  const twins = await timeIf(timer, "twins", () => twinsOfBuild(db, view.build.id));
-  const changeSet = await timeIf(timer, "changeSet", () =>
-    changeSetOf(db, project.id, view.build.id),
+  const [twins, changeSet, images] = await readThree(
+    timeIf(timer, "twins", () => twinsForShot(db, view, snapshot)),
+    timeIf(timer, "changeSet", () => changeSetOf(db, project.id, view.build.id)),
+    timeIf(timer, "imageUrls", () =>
+      imageUrls(project.orgId, {
+        main: snapshot.baselineKey,
+        branch: isMarker(snapshot) ? null : snapshot.imageKey,
+        diff: snapshot.diffKey,
+        mainBaseline: snapshot.mainBaselineKey,
+      }),
+    ),
   );
-  const images = await timeIf(timer, "imageUrls", () =>
-    imageUrls(project.orgId, {
-      main: snapshot.baselineKey,
-      branch: isMarker(snapshot) ? null : snapshot.imageKey,
-      diff: snapshot.diffKey,
-      mainBaseline: snapshot.mainBaselineKey,
-    }),
-  );
-  return {
-    org,
-    project,
-    build: view.build,
-    snapshot,
-    /** The build behind the left pane's image, so the viewer names it and does not say "Main". */
-    baselineBuild: await timeIf(timer, "baseline", () =>
+  const [baselineBuild, metrics, diffOptions] = await readThree(
+    timeIf(timer, "baseline", () =>
       baselineBuildOf(db, {
         projectId: project.id,
         snapshotId: snapshot.id,
         defaultBranch: project.defaultBranch,
       }),
     ),
-    /** This shot's twins on the other platforms (PS-295); null when no other platform is in play. */
-    twins: twinEntryOf(twins, snapshot.id),
-    images,
-    metrics: await timeIf(timer, "metrics", () =>
-      snapshotMetrics(project.orgId, snapshot.metricsKey),
-    ),
-    /** The options the config asked for (ob 1494); `snapshot.resolvedDiff` holds what was measured. */
-    diffOptions: await timeIf(timer, "options", () => snapshotDiffOptions(db, snapshot.id)),
-    /** The review-UI overrides on this shot's test and variant (ob 1495), each with its snippet. */
-    overrides: await timeIf(timer, "overrides", () =>
-      snapshotOverrides(db, user.id, project.id, snapshot),
-    ),
-    /** The review-UI ignore boxes on this shot's test and variant (ob 1499), and the source of its own. */
-    ignoreBoxes: await timeIf(timer, "snapshotIgnoreBoxes", () =>
+    timeIf(timer, "metrics", () => snapshotMetrics(project.orgId, snapshot.metricsKey)),
+    timeIf(timer, "options", async () => snapshot.diffOptions),
+  );
+  const [overrides, ignoreBoxes, uploadedIgnore] = await readThree(
+    timeIf(timer, "overrides", () => snapshotOverrides(db, user.id, project.id, snapshot)),
+    timeIf(timer, "snapshotIgnoreBoxes", () =>
       snapshotIgnoreBoxes(db, user.id, project.id, snapshot),
     ),
-    uploadedIgnore: await timeIf(timer, "uploadedIgnoreSource", () =>
-      uploadedIgnoreSource(db, snapshot.id),
-    ),
-    /** Every reviewer's detection flag on this shot (ob 1721); the viewer's own is `mine`. */
-    flags: await timeIf(timer, "flags", () =>
+    timeIf(timer, "uploadedIgnoreSource", () => uploadedIgnoreSource(db, snapshot.id)),
+  );
+  const [flagResult, flakeResult] = await Promise.allSettled([
+    timeIf(timer, "flags", () =>
       snapshotFlags(db, {
         userId: user.id,
         projectId: project.id,
         snapshotId: snapshot.id,
       }),
     ),
+    loadFlake(),
+  ]);
+  const flags = value(flagResult);
+  const flake = value(flakeResult);
+  return {
+    org,
+    project,
+    build: view.build,
+    snapshot,
+    /** The build behind the left pane's image, so the viewer names it and does not say "Main". */
+    baselineBuild,
+    /** This shot's twins on the other platforms (PS-295); null when no other platform is in play. */
+    twins,
+    images,
+    metrics,
+    /** The options the config asked for (ob 1494); `snapshot.resolvedDiff` holds what was measured. */
+    diffOptions,
+    /** The review-UI overrides on this shot's test and variant (ob 1495), each with its snippet. */
+    overrides,
+    /** The review-UI ignore boxes on this shot's test and variant (ob 1499), and the source of its own. */
+    ignoreBoxes,
+    uploadedIgnore,
+    /** Every reviewer's detection flag on this shot (ob 1721); the viewer's own is `mine`. */
+    flags,
     /** The flaky-shot record the shot is labelled with (ob 1724), its evidence's images signed. */
-    flake: await loadFlake(),
+    flake,
     /** The j/k order is the build's order, so a walk visits every shot once. */
     position,
     total,

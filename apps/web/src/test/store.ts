@@ -63,7 +63,10 @@ function sqlParams(params: readonly unknown[]): SQLInputValue[] {
  * `beforeQuery` sees each statement before it runs and may run SQL of its own, to put a write
  * between a read and the write that follows it.
  */
-export function testDb(beforeQuery?: (query: string, exec: (sql: string) => void) => void) {
+export function testDb(
+  beforeQuery?: (query: string, exec: (sql: string) => void) => void,
+  beforeStatement?: (query: string) => Promise<void>,
+) {
   const sqlite = migratedSqlite();
   const one = (query: string, params: SQLInputValue[], method: string) => {
     beforeQuery?.(query, (sql) => sqlite.exec(sql));
@@ -78,7 +81,10 @@ export function testDb(beforeQuery?: (query: string, exec: (sql: string) => void
     return { rows: method === "get" ? (rows[0] ?? []) : rows };
   };
   return drizzle(
-    async (query, params, method) => one(query, sqlParams(params), method),
+    async (query, params, method) => {
+      if (beforeStatement) await beforeStatement(query);
+      return one(query, sqlParams(params), method);
+    },
     // A batch is one transaction, as D1's is: a statement that throws undoes the ones before it.
     async (queries) => {
       sqlite.exec("BEGIN");

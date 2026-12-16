@@ -1,3 +1,7 @@
+import { seededStore, testDb } from "#/test/store";
+import { world } from "./twins-test-support";
+import { twinsForShot, twinsOfBuild } from "./twins";
+import { twinEntryOf } from "#/lib/twins";
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { describe, expect, test } from "vitest";
 import { context, sha, upload } from "#/diff/test-builds";
@@ -307,4 +311,84 @@ describe("a decision needs a member of the project's org", () => {
       decideAll(ctx.db, { projectId: "no-such-project", buildId: feature.id, userId: ctx.userId }),
     ).rejects.toThrow(missing.message);
   });
+});
+
+test("a missing or foreign build stops at the project-scoped build lookup", async () => {
+  const statements: string[] = [];
+  const ctx = await context((query) => statements.push(query));
+  const build = await upload(ctx, {
+    branch: "main",
+    commit: sha(1),
+    shots: [{ name: "home", png: shot() }],
+  });
+  for (const [projectId, buildId] of [
+    [ctx.projectId, "missing"],
+    ["other", build.id],
+  ] as const) {
+    statements.length = 0;
+    await expect(buildView(ctx.db, projectId, buildId)).rejects.toThrow(NotFoundError);
+    expect(statements).toHaveLength(1);
+  }
+});
+
+test("comparison order, metadata and twins match the whole build including missing platforms", async () => {
+  const { db, web, build } = await world();
+  await build(web, 1, [{ platform: "ios", name: "other", state: "accepted" }]);
+  const id = await build(web, 2, [
+    { platform: "linux", metrics: true, by: true },
+    { platform: "android" },
+    { platform: "linux", name: "removed", diff: "removed" },
+    { platform: "linux", name: "other" },
+  ]);
+  const full = await buildView(db, web, id);
+  const view = await buildView(db, web, id, { defaultBranch: "main" });
+  expect(view).toEqual(full);
+  const twins = await twinsOfBuild(db, id);
+  await inOrder(view.snapshots, async (row) => {
+    expect(await twinsForShot(db, view, row)).toEqual(twinEntryOf(twins, row.id));
+    return true;
+  });
+});
+
+test("comparison waits for the build before starting three independent reads", async () => {
+  const lookup = Promise.withResolvers<void>();
+  const allowBuild = Promise.withResolvers<void>();
+  const three = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let measuring = false;
+  let calls = 0;
+  let active = 0;
+  let peak = 0;
+  const db = testDb(undefined, async () => {
+    if (!measuring) return;
+    calls++;
+    active++;
+    peak = Math.max(peak, active);
+    if (calls === 1) {
+      lookup.resolve();
+      await allowBuild.promise;
+    } else {
+      if (active === 3) three.resolve();
+      await release.promise;
+    }
+    active--;
+  });
+  const { project } = await seededStore({ db });
+  const id = await createBuild(db, project.id, {
+    commitSha: sha(1),
+    branch: "feature",
+    mergeBaseSha: null,
+    ancestorShas: [],
+    prNumber: null,
+  });
+  measuring = true;
+  const page = buildView(db, project.id, id, { defaultBranch: "main" });
+  await lookup.promise;
+  expect(calls).toBe(1);
+  allowBuild.resolve();
+  await three.promise;
+  expect(calls).toBe(4);
+  release.resolve();
+  expect((await page).snapshots).toEqual([]);
+  expect(peak).toBe(3);
 });

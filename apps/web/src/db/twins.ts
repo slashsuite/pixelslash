@@ -11,6 +11,8 @@ import {
   noTwins,
 } from "#/lib/twins";
 import { type Db, NotFoundError } from "./db";
+import type { BuildView, SnapshotView } from "./review";
+import { isMarker } from "./markers";
 import { getProject } from "./orgs";
 import { builds, projects } from "./schema";
 import { causeOf, staleIndex, staleOf, staleScope } from "./stale";
@@ -107,14 +109,19 @@ async function addCommitSides(db: Db, ctx: Context, sides: Sides): Promise<void>
 }
 
 /** Adds the current baselines, for the platforms still without a side: a platform that has any is in play. */
-async function addBaselineSides(db: Db, ctx: Context, mine: Held[], sides: Sides): Promise<void> {
+async function addBaselineSides(
+  db: Db,
+  ctx: Context,
+  names: string[],
+  sides: Sides,
+): Promise<void> {
   const projectIds = ctx.twinProject ? [ctx.own.id, ctx.twinProject.id] : [ctx.own.id];
   const open = PLATFORMS.filter((p) => !sides.has(p));
   const found = (
     await baselinesOf(db, {
       projectIds,
       platforms: open,
-      names: mine.map((s) => s.name),
+      names,
       exceptBuild: ctx.build.id,
     })
   ).map((raw) => held(raw, ctx.projectName));
@@ -129,7 +136,12 @@ async function addBaselineSides(db: Db, ctx: Context, mine: Held[], sides: Sides
 }
 
 /** Per platform, where its shots come from. The build wins, then the twin project's same-commit build, then baselines. */
-async function sidesOf(db: Db, ctx: Context, mine: Held[]): Promise<Sides> {
+async function sidesOf(
+  db: Db,
+  ctx: Context,
+  mine: Held[],
+  names = mine.map((s) => s.name),
+): Promise<Sides> {
   const sides: Sides = new Map();
   for (const platform of PLATFORMS) {
     const shots = onPlatform(mine, platform);
@@ -137,7 +149,7 @@ async function sidesOf(db: Db, ctx: Context, mine: Held[]): Promise<Sides> {
       sides.set(platform, { source: { kind: "build", commitSha: null }, shots });
   }
   await addCommitSides(db, ctx, sides);
-  await addBaselineSides(db, ctx, mine, sides);
+  await addBaselineSides(db, ctx, names, sides);
   return sides;
 }
 
@@ -229,6 +241,42 @@ export async function twinsOfBuild(
     linked: entries.filter((e) => e.missing.length === 0),
     unlinked: entries.filter((e) => e.missing.length > 0),
   };
+}
+
+/** Keep all platforms for side precedence, but look up baselines only for the open shot.
+ * hasBaselines still detects platforms with no match for this name. */
+export async function twinsForShot(
+  db: Db,
+  view: BuildView,
+  snapshot: SnapshotView,
+): Promise<TwinEntry | null> {
+  if (isMarker(snapshot)) return null;
+  const ctx = await contextOf(db, view.build.id, true);
+  const mine = view.snapshots
+    .filter((row) => !isMarker(row))
+    .map((row) =>
+      held(
+        {
+          id: row.id,
+          name: row.name,
+          theme: row.theme,
+          stored: row.platform,
+          browser: row.browser,
+          viewport: row.viewport,
+          metricsKey: row.metricsKey,
+          buildId: ctx.build.id,
+          projectId: ctx.own.id,
+        },
+        ctx.projectName,
+      ),
+    );
+  const shot = mine.find((row) => row.snapshotId === snapshot.id);
+  if (!shot) return null;
+  const sides = await sidesOf(db, ctx, mine, [shot.name]);
+  const inPlay = PLATFORMS.filter((p) => sides.has(p));
+  if (inPlay.length < 2) return null;
+  const stale = staleIndex(await staleOf(db, await staleScope(db, ctx.own.id, true)));
+  return entryOf(shot, inPlay, byKeyOf(sides), stale);
 }
 
 /**
