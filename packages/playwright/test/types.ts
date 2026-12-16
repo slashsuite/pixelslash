@@ -19,3 +19,4 @@ export type Check4 = Assert<
   Fits<keyof shipped.SnapshotEntry, keyof Awaited<ReturnType<typeof source.snapshot>>>
 >;
 export type Check5 = Assert<Fits<typeof source.keepNativeRaf, typeof shipped.keepNativeRaf>>;
+export type Check6 = Assert<Fits<typeof source.step, typeof shipped.step>>;

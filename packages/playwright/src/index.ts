@@ -24,7 +24,7 @@ import {
 import type { Browser, Page } from "playwright";
 
 /** Add as an init script before pausing the page clock, so the settle keeps real frames. */
-export { keepNativeRaf } from "@slashsuite/pixelslash-engine/playwright";
+export { keepNativeRaf, step } from "@slashsuite/pixelslash-engine/playwright";
 
 export type SnapshotOptions = {
   /** Selectors the diff skips. Measured at the shot as boxes in image px; the pixels stay. */

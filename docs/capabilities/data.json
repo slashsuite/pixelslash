@@ -122,7 +122,7 @@
       "label": "First-class Playwright helper",
       "ps": {
         "v": "p",
-        "note": "snapshot(page, name, { ignore, redact }) settles, shoots and measures ignore boxes in image px; chromium only; runs under plain `npx playwright test` on Node (the gate runs it there; a CI check runs the tests with no bun on PATH, then uploads with Bun); on npm",
+        "note": "Local walkthroughs use step(page, name) for PNG comparisons and side-by-side video seeking. snapshot(page, name, { ignore, redact }) settles, shoots and measures ignore boxes in image px; chromium only; runs under plain `npx playwright test` on Node (the gate runs it there; a CI check runs the tests with no bun on PATH, then uploads with Bun); on npm",
         "commit": "cad8b76"
       },
       "t": {
