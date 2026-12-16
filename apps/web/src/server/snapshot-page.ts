@@ -62,13 +62,7 @@ export async function loadSnapshotPage(
   }
 }
 
-/** The shot page's data as the viewer asked it, on `db`: split from the server function so a test can run it. It is its own module so the client bundle, where the compiler drops the handler, never reaches `./env`. */
-export async function snapshotPageFor(
-  db: Db,
-  user: User,
-  data: SnapshotPageInput,
-  timer?: PartTimer,
-) {
+async function comparisonFor(db: Db, user: User, data: SnapshotPageInput, timer?: PartTimer) {
   const { project, org } = await timeIf(timer, "project", () =>
     or404(getProjectWithOrg(db, user.id, data.projectId)),
   );
@@ -81,6 +75,17 @@ export async function snapshotPageFor(
     await timeIf(timer, "currentShotId", () => currentShotId(db, data.snapshotId)),
   );
   if (!walk) throw notFound();
+  return { project, org, view, walk };
+}
+
+/** The shot page's data as the viewer asked it, on `db`: split from the server function so a test can run it. It is its own module so the client bundle, where the compiler drops the handler, never reaches `./env`. */
+export async function snapshotPageFor(
+  db: Db,
+  user: User,
+  data: SnapshotPageInput,
+  timer?: PartTimer,
+) {
+  const { project, org, view, walk } = await comparisonFor(db, user, data, timer);
   const { shot: snapshot, position, total, previousId, nextId } = walk;
   async function loadFlake() {
     const flake = await timeIf(timer, "projectFlake", () =>

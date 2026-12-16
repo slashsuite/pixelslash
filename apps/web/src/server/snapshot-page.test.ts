@@ -1,3 +1,5 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
+import type { PartTimer } from "./server-timing";
 import { collapse, mainThenFeature } from "#/db/unchanged-shots-kit";
 import { materialise } from "#/db/unchanged-shots";
 import { redirect, isNotFound } from "@tanstack/react-router";
@@ -84,7 +86,8 @@ test("concurrent comparison requests log only their own elapsed time and complet
       stagesMs: { auth: 2, project: 2, buildView: 2, currentShotId: 2 },
     }),
   );
-  expect(vi.mocked(info).mock.calls.map(([line]) => JSON.parse(line))).toContainEqual({
+  const duration: unknown = expect.any(Number);
+  expect(vi.mocked(info).mock.calls.map(([line]): unknown => JSON.parse(line))).toContainEqual({
     event: "snapshot_page_timing",
     status: "ok",
     totalMs: 33,
@@ -93,18 +96,18 @@ test("concurrent comparison requests log only their own elapsed time and complet
       project: 1,
       buildView: 1,
       currentShotId: 1,
-      twins: expect.any(Number),
-      changeSet: expect.any(Number),
-      imageUrls: expect.any(Number),
-      baseline: expect.any(Number),
-      metrics: expect.any(Number),
-      options: expect.any(Number),
-      overrides: expect.any(Number),
-      snapshotIgnoreBoxes: expect.any(Number),
-      uploadedIgnoreSource: expect.any(Number),
-      flags: expect.any(Number),
-      projectFlake: expect.any(Number),
-      signFlakeOrNull: expect.any(Number),
+      twins: duration,
+      changeSet: duration,
+      imageUrls: duration,
+      baseline: duration,
+      metrics: duration,
+      options: duration,
+      overrides: duration,
+      snapshotIgnoreBoxes: duration,
+      uploadedIgnoreSource: duration,
+      flags: duration,
+      projectFlake: duration,
+      signFlakeOrNull: duration,
     },
   });
 });
@@ -185,25 +188,28 @@ test("a failing image stage records its duration and stops before baseline looku
 
 test("project, build and shot checks finish before any comparison reads", async () => {
   const { ctx, user, data } = await comparison();
-  for (const [viewer, input, expected] of [
-    [{ ...user, id: "outsider" }, data, ["project"]],
-    [user, { ...data, buildId: "missing" }, ["project", "buildView"]],
-    [user, { ...data, snapshotId: "missing" }, ["project", "buildView", "currentShotId"]],
-  ] as const) {
-    const started: string[] = [];
-    const error = await snapshotPageFor(ctx.db, viewer, input, {
-      async time(part, fn) {
-        started.push(part);
-        return fn();
-      },
-    }).catch((cause: unknown) => cause);
-    expect(isNotFound(error)).toBe(true);
-    expect(started).toEqual(expected);
-  }
+  await inOrder(
+    [
+      [{ ...user, id: "outsider" }, data, ["project"]],
+      [user, { ...data, buildId: "missing" }, ["project", "buildView"]],
+      [user, { ...data, snapshotId: "missing" }, ["project", "buildView", "currentShotId"]],
+    ] as const,
+    async ([viewer, input, expected]) => {
+      const started: string[] = [];
+      const error = await snapshotPageFor(ctx.db, viewer, input, {
+        async time(part, fn) {
+          started.push(part);
+          return fn();
+        },
+      }).catch((cause: unknown) => cause);
+      expect(isNotFound(error)).toBe(true);
+      expect(started).toEqual(expected);
+      return true;
+    },
+  );
 });
 
-test("three independent reads can start together only after the shot resolves", async () => {
-  const { ctx, user, data } = await comparison();
+function stageBarrier() {
   const shotStarted = Promise.withResolvers<void>();
   const releaseShot = Promise.withResolvers<void>();
   const threeStarted = Promise.withResolvers<void>();
@@ -211,7 +217,7 @@ test("three independent reads can start together only after the shot resolves", 
   const started: string[] = [];
   let active = 0;
   let peak = 0;
-  const page = snapshotPageFor(ctx.db, user, data, {
+  const timer: PartTimer = {
     async time(part, fn) {
       started.push(part);
       active++;
@@ -228,7 +234,15 @@ test("three independent reads can start together only after the shot resolves", 
         active--;
       }
     },
-  });
+  };
+  return { timer, shotStarted, releaseShot, threeStarted, releaseReads, started, peak: () => peak };
+}
+
+test("three independent reads can start together only after the shot resolves", async () => {
+  const { ctx, user, data } = await comparison();
+  const { timer, shotStarted, releaseShot, threeStarted, releaseReads, started, peak } =
+    stageBarrier();
+  const page = snapshotPageFor(ctx.db, user, data, timer);
   await shotStarted.promise;
   expect(started).toEqual(["project", "buildView", "currentShotId"]);
   releaseShot.resolve();
@@ -236,7 +250,7 @@ test("three independent reads can start together only after the shot resolves", 
   expect(started.slice(3)).toEqual(["twins", "changeSet", "imageUrls"]);
   releaseReads.resolve();
   await page;
-  expect(peak).toBe(3);
+  expect(peak()).toBe(3);
 });
 
 test("an old entry id opens its materialised shot in the same review order", async () => {
