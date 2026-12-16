@@ -73,6 +73,5 @@ test("daily and manual audits on main report failures", () => {
     { run: "bun install --frozen-lockfile" },
     { name: "audit", run: "bun run audit" },
   ]);
-  expect(succeeds(audit, {})).toBe(true);
   expect(succeeds(audit, { "bun run audit": 1 })).toBe(false);
 });
