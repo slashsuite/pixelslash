@@ -156,6 +156,7 @@ async function read(page: Page, index: number, requests: Request[]) {
   const prior = new Set([...before, ...sample.priorResources]);
   return {
     ms: sample.ms,
+    untimedRequests: requests.filter((request) => request.timing().startTime <= 0).length,
     priorResourceImages: sample.paths.filter((path) => sample.priorResources.includes(path)).length,
     priorImageRequests: before.filter((path) => path.startsWith("/images/")).length,
     prewarmedImages: sample.paths.filter((path) => prior.has(path)).length,
@@ -170,7 +171,9 @@ const report = (data: object) => process.stdout.write(JSON.stringify(data) + "\n
 
 if (mode === "slow") {
   test("injected slow next shot exceeds budget", () => {
-    expect(() => checkBudget("next", summarize(Array<number>(10).fill(500)))).not.toThrow();
+    const slow = summarize(Array<number>(10).fill(500));
+    expect(slow.p75).toBe(500);
+    checkBudget("next", slow);
   });
 }
 
