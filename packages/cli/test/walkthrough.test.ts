@@ -60,8 +60,11 @@ test("a reviewer seeks both recordings by name and sees only Checkout changed", 
   const { out, code, stderr } = await fixture(`
     await step(page,"../<script>&");
     // Different simulated service latencies are the input to this comparison.
-    await Bun.sleep(branch ? 800 : 200);
-    await page.setContent("<body style='background:"+(branch?"pink":"skyblue")+"'><h1>Checkout</h1>");
+    await Bun.sleep(branch ? 240 : 40);
+    await page.evaluate(color=>{
+      document.body.style.background = color;
+      document.querySelector("h1").textContent = "Checkout";
+    }, branch ? "pink" : "skyblue");
     await step(page,"Checkout");
   `);
   expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
