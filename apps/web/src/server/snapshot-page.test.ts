@@ -64,12 +64,23 @@ function clock(step: number) {
   return () => tick++ * step;
 }
 
+function comparisonClock() {
+  // Give all three completions in each group the same timestamp. I/O may finish in any order.
+  const tick = clock(1);
+  return () => {
+    const n = tick();
+    if (n < 9 || n >= 27) return n;
+    return n - Math.max(0, ((n - 9) % 6) - 3);
+  };
+}
+
 test("concurrent comparison requests log only their own elapsed time and completed stages", async () => {
   const { ctx, user, data, row } = await comparison();
   vi.mocked(info).mockClear();
   const viewer = async () => user;
+  const now = comparisonClock();
   const [page, missing] = await Promise.all([
-    loadSnapshotPage(ctx.db, viewer, data, clock(1)),
+    loadSnapshotPage(ctx.db, viewer, data, now),
     loadSnapshotPage(ctx.db, viewer, { ...data, snapshotId: "private-id" }, clock(2)).catch(
       (error: unknown) => error,
     ),
@@ -86,7 +97,6 @@ test("concurrent comparison requests log only their own elapsed time and complet
       stagesMs: { auth: 2, project: 2, buildView: 2, currentShotId: 2 },
     }),
   );
-  const duration: unknown = expect.any(Number);
   expect(vi.mocked(info).mock.calls.map(([line]): unknown => JSON.parse(line))).toContainEqual({
     event: "snapshot_page_timing",
     status: "ok",
@@ -96,18 +106,18 @@ test("concurrent comparison requests log only their own elapsed time and complet
       project: 1,
       buildView: 1,
       currentShotId: 1,
-      twins: duration,
-      changeSet: duration,
-      imageUrls: duration,
-      baseline: duration,
-      metrics: duration,
-      options: duration,
-      overrides: duration,
-      snapshotIgnoreBoxes: duration,
-      uploadedIgnoreSource: duration,
-      flags: duration,
-      projectFlake: duration,
-      signFlakeOrNull: duration,
+      twins: 3,
+      changeSet: 2,
+      imageUrls: 1,
+      baseline: 3,
+      metrics: 2,
+      options: 1,
+      overrides: 3,
+      snapshotIgnoreBoxes: 2,
+      uploadedIgnoreSource: 1,
+      flags: 5,
+      projectFlake: 1,
+      signFlakeOrNull: 1,
     },
   });
 });

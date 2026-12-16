@@ -67,31 +67,32 @@ async function contextOf(db: Db, buildId: string, crossProject: boolean): Promis
     .from(builds)
     .where(eq(builds.id, buildId));
   if (!build) throw new NotFoundError("build");
-  return projectContext(db, build, crossProject);
-}
-
-async function projectContext(
-  db: Db,
-  build: Context["build"],
-  crossProject: boolean,
-): Promise<Context> {
   const [own] = await db
     .select({
       id: projects.id,
       name: projects.name,
       orgId: projects.orgId,
-      twin: projects.twinProjectId,
+      twinProjectId: projects.twinProjectId,
     })
     .from(projects)
     .where(eq(projects.id, build.projectId));
   if (!own) throw new NotFoundError("project");
+  return projectContext(db, build, own, crossProject);
+}
+
+async function projectContext(
+  db: Db,
+  build: Context["build"],
+  own: Pick<typeof projects.$inferSelect, "id" | "name" | "orgId" | "twinProjectId">,
+  crossProject: boolean,
+): Promise<Context> {
   const [linked] =
-    crossProject && own.twin
+    crossProject && own.twinProjectId
       ? await db
           .select({ id: projects.id, name: projects.name })
           .from(projects)
           // A link to another org's project is never honoured, whatever the row says.
-          .where(and(eq(projects.id, own.twin), eq(projects.orgId, own.orgId)))
+          .where(and(eq(projects.id, own.twinProjectId), eq(projects.orgId, own.orgId)))
       : [];
   const twinProject = linked ?? null;
   const names = new Map([[own.id, own.name]]);
@@ -255,11 +256,12 @@ export async function twinsOfBuild(
  * hasBaselines still detects platforms with no match for this name. */
 export async function twinsForShot(
   db: Db,
+  project: typeof projects.$inferSelect,
   view: BuildView,
   snapshot: SnapshotView,
 ): Promise<TwinEntry | null> {
   if (isMarker(snapshot)) return null;
-  const ctx = await projectContext(db, view.build, true);
+  const ctx = await projectContext(db, view.build, project, true);
   const mine = view.snapshots
     .filter((row) => !isMarker(row))
     .map((row) =>

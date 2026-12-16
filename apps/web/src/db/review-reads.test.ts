@@ -1,4 +1,5 @@
 import { seededStore, testDb } from "#/test/store";
+import { getProject } from "./project-read";
 import { world } from "./twins-test-support";
 import { twinsForShot, twinsOfBuild } from "./twins";
 import { twinEntryOf } from "#/lib/twins";
@@ -35,7 +36,8 @@ test("a missing or foreign build stops at the project-scoped build lookup", asyn
 });
 
 test("comparison order, metadata and twins match the whole build including missing platforms", async () => {
-  const { db, web, build } = await world();
+  const { db, web, build, userId } = await world();
+  const project = await getProject(db, userId, web);
   await build(web, 1, [{ platform: "ios", name: "other", state: "accepted" }]);
   const id = await build(web, 2, [
     { platform: "linux", metrics: true, by: true },
@@ -48,7 +50,7 @@ test("comparison order, metadata and twins match the whole build including missi
   expect(view).toEqual(full);
   const twins = await twinsOfBuild(db, id);
   await inOrder(view.snapshots, async (row) => {
-    expect(await twinsForShot(db, view, row)).toEqual(twinEntryOf(twins, row.id));
+    expect(await twinsForShot(db, project, view, row)).toEqual(twinEntryOf(twins, row.id));
     return true;
   });
 });

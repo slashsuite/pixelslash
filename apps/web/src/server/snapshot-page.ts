@@ -94,7 +94,7 @@ export async function snapshotPageFor(
     return timeIf(timer, "signFlakeOrNull", async () => signFlakeOrNull(project.orgId, flake));
   }
   const [twins, changeSet, images] = await readThree(
-    timeIf(timer, "twins", () => twinsForShot(db, view, snapshot)),
+    timeIf(timer, "twins", () => twinsForShot(db, project, view, snapshot)),
     timeIf(timer, "changeSet", () => changeSetOf(db, project.id, view.build.id)),
     timeIf(timer, "imageUrls", () =>
       imageUrls(project.orgId, {
