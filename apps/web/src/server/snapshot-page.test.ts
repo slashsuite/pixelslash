@@ -109,38 +109,36 @@ test("concurrent comparison requests log only their own elapsed time and complet
   );
 });
 
-test("auth redirects and unexpected failures propagate unchanged without leaking details", async () => {
+test.each([
+  ["auth_rejected", redirect({ to: "/" })],
+  [
+    "error",
+    new Error("SELECT token FROM users https://example.org/?token=secret person@example.org"),
+  ],
+] as const)("%s propagates unchanged without leaking details", async (status, failure) => {
   const ctx = await context();
   const data = { projectId: ctx.projectId, buildId: "private", snapshotId: "private" };
-  for (const [status, failure] of [
-    ["auth_rejected", redirect({ to: "/" })],
+  vi.mocked(info).mockClear();
+  await expect(
+    loadSnapshotPage(
+      ctx.db,
+      async () => {
+        throw failure;
+      },
+      data,
+      clock(0),
+    ),
+  ).rejects.toBe(failure);
+  expect(vi.mocked(info).mock.calls).toEqual([
     [
-      "error",
-      new Error("SELECT token FROM users https://example.org/?token=secret person@example.org"),
+      JSON.stringify({
+        event: "snapshot_page_timing",
+        status,
+        totalMs: 0,
+        stagesMs: { auth: 0 },
+      }),
     ],
-  ] as const) {
-    vi.mocked(info).mockClear();
-    await expect(
-      loadSnapshotPage(
-        ctx.db,
-        async () => {
-          throw failure;
-        },
-        data,
-        clock(0),
-      ),
-    ).rejects.toBe(failure);
-    expect(vi.mocked(info).mock.calls).toEqual([
-      [
-        JSON.stringify({
-          event: "snapshot_page_timing",
-          status,
-          totalMs: 0,
-          stagesMs: { auth: 0 },
-        }),
-      ],
-    ]);
-  }
+  ]);
 });
 
 async function comparison() {
