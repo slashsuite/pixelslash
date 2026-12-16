@@ -238,6 +238,10 @@ function ViewerStage({
   );
 }
 
+function prefetchTarget(data: ShotPage, busy: boolean, error: string | null) {
+  return busy || error || data.snapshot.aiPending ? null : data.nextId;
+}
+
 function SnapshotPage() {
   const data = Route.useLoaderData();
   const { project, build, snapshot, previousId, nextId, names } = data;
@@ -272,7 +276,7 @@ function SnapshotPage() {
     project.id,
     build.id,
     snapshot.id,
-    busy || error || snapshot.aiPending ? null : nextId,
+    prefetchTarget(data, busy, error),
   );
   const parts = { data, comparison, flag, ignore };
   const crumbs = <ShotCrumbs data={data} />;
