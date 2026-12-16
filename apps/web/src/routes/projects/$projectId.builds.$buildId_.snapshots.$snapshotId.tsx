@@ -23,7 +23,7 @@ import { useComparison } from "#/components/use-comparison";
 import { type CommitRef, type DecisionState, useDecision } from "#/lib/use-decision";
 import { useRefreshWhile } from "#/lib/use-refresh-while";
 import { useReviewKeys } from "#/lib/use-review-keys";
-import { useNextShotPrefetch } from "#/lib/use-next-shot-prefetch";
+import { SHOT_PRELOAD_MS, useNextShotPrefetch } from "#/lib/use-next-shot-prefetch";
 import { useWalk } from "#/lib/use-walk";
 import { usePanelFold } from "#/lib/use-panel-fold";
 import { getSnapshotPage, reviewShot } from "#/server/fns";
@@ -34,20 +34,17 @@ type ShotPage = Awaited<ReturnType<typeof getSnapshotPage>>;
 export const Route = createFileRoute("/projects/$projectId/builds/$buildId_/snapshots/$snapshotId")(
   {
     // Remote changes without a local invalidation can be unseen for up to 15 seconds.
-    preloadStaleTime: 15_000,
-    preloadGcTime: 15_000,
-    loader: {
-      staleReloadMode: "blocking",
-      handler: ({ params, abortController }) =>
-        getSnapshotPage({
-          signal: abortController.signal,
-          data: {
-            projectId: params.projectId,
-            buildId: params.buildId,
-            snapshotId: params.snapshotId,
-          },
-        }),
-    },
+    preloadStaleTime: SHOT_PRELOAD_MS,
+    preloadGcTime: SHOT_PRELOAD_MS,
+    loader: ({ params, abortController }) =>
+      getSnapshotPage({
+        signal: abortController.signal,
+        data: {
+          projectId: params.projectId,
+          buildId: params.buildId,
+          snapshotId: params.snapshotId,
+        },
+      }),
     head: ({ loaderData }) => titled(loaderData?.snapshot.name, loaderData?.project.name),
     component: SnapshotPage,
   },

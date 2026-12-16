@@ -78,9 +78,14 @@ test("Next reuses one loader after both panes decode and leaves images to naviga
   const id = new URL(page.url()).pathname.split("/").at(-1);
   expect(warmed.url()).toContain(id);
   expect(requests.filter((r) => r.url() === warmed.url())).toHaveLength(1);
+  const revisited = page.waitForEvent(
+    "requestfinished",
+    (request) => request.url() === warmed.url(),
+  );
   await page.goBack();
   await expect(page.getByTestId("position")).toHaveText("shot 1 of 3");
   await page.goForward();
+  await revisited;
   await expect(page.getByTestId("position")).toHaveText("shot 2 of 3");
   expect(requests.filter((r) => r.url() === warmed.url())).toHaveLength(2);
 });
