@@ -33,16 +33,22 @@ async function record(browser: Browser, script: Script, baseURL: string, dir: st
     const start = performance.now();
     const video = page.video();
     if (!video) throw new Error("No recording available");
+    let pending: string | undefined;
     bindSteps(page, async (name) => {
       if (typeof name !== "string" || !name.trim()) throw new Error("Step names must be nonempty");
-      if (steps.some((s) => s.name === name)) throw new Error(`Duplicate step: ${name}`);
+      if (pending === name || steps.some((s) => s.name === name))
+        throw new Error(`Duplicate step: ${name}`);
+      if (pending) throw new Error(`Await step ${pending} before starting ${name}`);
+      pending = name;
       await settleCapture(page);
       const seconds = (performance.now() - start) / 1000;
       const png = `${steps.length + 1}.png`;
       await page.screenshot({ path: join(dir, png), animations: "disabled", caret: "hide" });
       steps.push({ name, seconds, png });
+      pending = undefined;
     });
     await script({ page, baseURL, step });
+    if (pending) throw new Error(`Unfinished step: ${pending}`);
     await context.close();
     await video.saveAs(join(dir, "video.webm"));
     await rm(raw, { recursive: true });
@@ -60,21 +66,24 @@ function escapeLabel(name: string) {
   return name.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
-async function report(out: string, main: Checkpoint[], branch: Checkpoint[]) {
+function pair(main: Checkpoint[], branch: Checkpoint[]) {
   if (!main.length && !branch.length) throw new Error("No steps recorded");
-  for (const [i, a] of main.entries()) {
+  const pairs = main.map((a, i) => {
     const b = branch[i];
     if (a.name !== b?.name)
       throw new Error(
         `Missing or out-of-order step on Branch at ${i + 1}: expected ${a.name}, got ${b?.name ?? "(none)"}`,
       );
-  }
+    return { a, b };
+  });
   const extra = branch[main.length];
   if (extra) throw new Error(`Missing step on Main: ${extra.name}`);
+  return pairs;
+}
+
+async function report(out: string, pairs: ReturnType<typeof pair>) {
   const rows: string[] = [];
-  await inOrder(main, async (a, i) => {
-    const b = branch[i];
-    if (!b) throw new Error("Missing step");
+  await inOrder(pairs, async ({ a, b }) => {
     const left = "main/" + a.png;
     const right = "branch/" + b.png;
     const diff = diffPngs(await readFile(join(out, left)), await readFile(join(out, right)));
@@ -136,6 +145,7 @@ export async function runWalkthrough(argv: string[], io: Io): Promise<number> {
   } catch (error) {
     throw new UsageError(`Need a fresh output directory: ${String(error)}`);
   }
+  let pairs: ReturnType<typeof pair>;
   try {
     const module: unknown = await import(pathToFileURL(resolve(spec)).href);
     if (!isScriptModule(module)) throw new Error("Expected a default walkthrough function");
@@ -144,7 +154,7 @@ export async function runWalkthrough(argv: string[], io: Io): Promise<number> {
     try {
       const main = await record(browser, script, live, join(out, "main"));
       const branch = await record(browser, script, local, join(out, "branch"));
-      await report(out, main, branch);
+      pairs = pair(main, branch);
     } finally {
       await browser.close();
     }
@@ -152,6 +162,12 @@ export async function runWalkthrough(argv: string[], io: Io): Promise<number> {
     await rm(out, { recursive: true, force: true });
     io.stderr.write(`walkthrough: ${String(error)}\n`);
     return 1;
+  }
+  try {
+    await report(out, pairs);
+  } catch (error) {
+    await rm(out, { recursive: true, force: true });
+    throw error;
   }
   io.stdout.write(`report: ${pathToFileURL(join(out, "report.html")).href}\n`);
   return 0;

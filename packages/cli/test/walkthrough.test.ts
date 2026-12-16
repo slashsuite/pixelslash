@@ -45,6 +45,7 @@ test("walkthrough requires both URLs and preserves existing directories", async 
 test.each([
   ['await step(page,"  ")', "nonempty"],
   ['await step(page,"Cart"); await step(page,"Cart")', "Duplicate step"],
+  ['await Promise.all([step(page,"Cart"),step(page,"Cart")])', "Duplicate step"],
   ['if(!branch) await step(page,"Cart")', "Branch"],
   ['if(branch) await step(page,"Cart")', "Main"],
   ['throw new Error("fixture failed")', "fixture failed"],
@@ -61,7 +62,6 @@ describe("a recorded cart walkthrough", () => {
   beforeAll(async () => {
     result = await fixture(`
     await step(page,"../<script>&");
-    // Different simulated service latencies are the input to this comparison.
     await Bun.sleep(branch ? 240 : 40);
     await page.evaluate(color=>{
       document.body.style.background = color;
