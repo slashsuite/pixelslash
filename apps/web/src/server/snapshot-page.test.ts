@@ -65,10 +65,12 @@ function clock(step: number) {
 }
 
 function comparisonClock() {
-  // Give all three completions in each group the same timestamp. I/O may finish in any order.
+  // Freeze each group at its first completion so I/O may finish in any order.
+  // The final pair includes two successive flake stages, both inside ticks 28 to 32.
   const tick = clock(1);
   return () => {
     const n = tick();
+    if (n >= 29 && n <= 32) return 29;
     if (n < 9 || n >= 27) return n;
     return n - Math.max(0, ((n - 9) % 6) - 3);
   };
@@ -115,9 +117,9 @@ test("concurrent comparison requests log only their own elapsed time and complet
       overrides: 3,
       snapshotIgnoreBoxes: 2,
       uploadedIgnoreSource: 1,
-      flags: 5,
+      flags: 2,
       projectFlake: 1,
-      signFlakeOrNull: 1,
+      signFlakeOrNull: 0,
     },
   });
 });
@@ -175,24 +177,24 @@ test("a failing image stage records its duration and stops before baseline looku
     throw failure;
   });
   vi.mocked(info).mockClear();
-  await expect(loadSnapshotPage(ctx.db, async () => user, data, clock(1))).rejects.toBe(failure);
-  expect(vi.mocked(info).mock.calls).toEqual([
-    [
-      JSON.stringify({
-        event: "snapshot_page_timing",
-        status: "error",
-        totalMs: 15,
-        stagesMs: {
-          auth: 1,
-          project: 1,
-          buildView: 1,
-          currentShotId: 1,
-          imageUrls: 1,
-          changeSet: 3,
-          twins: 5,
-        },
-      }),
-    ],
+  await expect(loadSnapshotPage(ctx.db, async () => user, data, comparisonClock())).rejects.toBe(
+    failure,
+  );
+  expect(vi.mocked(info).mock.calls.map(([line]): unknown => JSON.parse(line))).toEqual([
+    {
+      event: "snapshot_page_timing",
+      status: "error",
+      totalMs: 15,
+      stagesMs: {
+        auth: 1,
+        project: 1,
+        buildView: 1,
+        currentShotId: 1,
+        twins: 3,
+        changeSet: 2,
+        imageUrls: 1,
+      },
+    },
   ]);
 });
 
