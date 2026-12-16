@@ -24,9 +24,8 @@ import { snapshotMetrics } from "./snapshot-metrics";
 
 export type SnapshotPageInput = { projectId: string; buildId: string; snapshotId: string };
 
-// Only literal stage names from the loader reach this request-local collector.
-// Worker clocks advance at I/O, so CPU-only work can read zero. totalMs measures
-// elapsed time independently of stage durations, which can overlap.
+// Worker clocks advance at I/O, so CPU-only work can read zero. Stages run
+// sequentially today. totalMs includes gaps and counts any future overlap once.
 export async function loadSnapshotPage(
   db: Db,
   requireViewer: () => Promise<User>,

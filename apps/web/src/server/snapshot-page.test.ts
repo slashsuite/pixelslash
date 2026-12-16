@@ -18,6 +18,8 @@ const held = vi.hoisted(() => ({
   sign: vi.fn(() => "test-signing-secret"),
 }));
 
+vi.mock("#/lib/log", () => ({ info: vi.fn(), warn: vi.fn() }));
+
 vi.mock("#/server/env", () => ({
   blobStore: () => held.store,
   imageSigningSecret: held.sign,
@@ -52,8 +54,6 @@ test("the shot page hands on the metrics uploaded with a shot, and null for a sh
   expect(metrics.root).toBe("button");
   expect((await page(2, { name: "plain", png: shot() })).metrics).toBeNull();
 });
-
-vi.mock("#/lib/log", () => ({ info: vi.fn(), warn: vi.fn() }));
 
 function clock(step: number) {
   let tick = 0;
