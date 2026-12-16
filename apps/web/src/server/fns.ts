@@ -27,7 +27,7 @@ import {
 } from "./env";
 import { buildPageFor } from "./build-page";
 import { serverUrl } from "./server-url";
-import { snapshotPageFor } from "./snapshot-page";
+import { loadSnapshotPage } from "./snapshot-page";
 import { field, or404 } from "./input";
 import { acceptBuildAs, reviewShotAs } from "./review-fns";
 import { requireViewer, viewer } from "./session";
@@ -185,7 +185,7 @@ export const getSnapshotPage = createServerFn()
     buildId: field(d, "buildId"),
     snapshotId: field(d, "snapshotId"),
   }))
-  .handler(async ({ data }) => snapshotPageFor(database(), await requireViewer(), data));
+  .handler(async ({ data }) => loadSnapshotPage(database(), requireViewer, data));
 
 export const reviewShot = createServerFn({ method: "POST" })
   .validator((d: unknown) => {
