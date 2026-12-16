@@ -11,9 +11,10 @@ function snapshot(request: Request) {
   );
 }
 
+const shots = (png: Buffer) => ["first", "second", "third"].map((name) => ({ name, png }));
+
 async function walk(page: Page, provision: Provision) {
   const { token, projectId, orgId } = await provision();
-  const shots = (png: Buffer) => ["first", "second", "third"].map((name) => ({ name, png }));
   await uploadBuild(token, { branch: "main", commitSha: SHA_MAIN }, shots(WHITE));
   const build = await uploadBuild(
     token,
@@ -49,12 +50,12 @@ test("Next reuses one loader after both panes decode and leaves images to naviga
   provision,
 }) => {
   await page.addInitScript(() => {
-    const decode = HTMLImageElement.prototype.decode;
+    const decode = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "decode")?.value;
     const released = new Promise<void>((resolve) =>
       window.addEventListener("release-images", () => resolve()),
     );
     HTMLImageElement.prototype.decode = async function () {
-      await decode.call(this);
+      await Reflect.apply(decode, this, []);
       document.documentElement.dataset.decoded = String(
         Number(document.documentElement.dataset.decoded ?? 0) + 1,
       );

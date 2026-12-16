@@ -5,8 +5,8 @@ import { shotLocation } from "./use-walk";
 const root = getRouteApi("__root__");
 
 function allowed() {
-  const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
-  return document.visibilityState === "visible" && !connection?.saveData;
+  const browser: Navigator & { connection?: { saveData?: boolean } } = navigator;
+  return document.visibilityState === "visible" && !browser.connection?.saveData;
 }
 
 /** Only a mounted viewer can start a walk. A preloaded loader never mounts one. */
@@ -30,9 +30,9 @@ export function useNextShotPrefetch(
       !allowed() ||
       typeof window.requestIdleCallback !== "function"
     )
-      return;
+      return undefined;
     const images = Array.from(node.querySelectorAll("img"));
-    if (!images.length) return;
+    if (!images.length) return undefined;
     const sources = images.map((image) => image.src);
     const target = shotLocation(projectId, buildId, next);
     const path = router.buildLocation(target).pathname;
