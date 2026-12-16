@@ -272,7 +272,7 @@ function SnapshotPage() {
     project.id,
     build.id,
     snapshot.id,
-    busy || error ? null : nextId,
+    busy || error || snapshot.aiPending ? null : nextId,
   );
   const parts = { data, comparison, flag, ignore };
   const crumbs = <ShotCrumbs data={data} />;

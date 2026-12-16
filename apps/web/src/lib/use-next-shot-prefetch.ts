@@ -47,14 +47,6 @@ export function useNextShotPrefetch(
       if (toLocation.pathname !== path) stop();
       else stopped = true; // Let navigation take over an existing loader.
     });
-    function signOut(event: SubmitEvent) {
-      if (
-        event.target instanceof HTMLFormElement &&
-        event.target.getAttribute("action") === "/auth/sign-out"
-      )
-        stop();
-    }
-    document.addEventListener("submit", signOut, true);
     window.addEventListener("pagehide", stop);
     void Promise.all(images.map((image) => image.decode())).then(
       () => {
@@ -76,7 +68,6 @@ export function useNextShotPrefetch(
     );
     return () => {
       unsubscribe();
-      document.removeEventListener("submit", signOut, true);
       window.removeEventListener("pagehide", stop);
       stop();
     };

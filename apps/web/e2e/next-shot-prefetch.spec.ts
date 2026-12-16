@@ -73,6 +73,7 @@ test("Next reuses one loader after both panes decode and leaves images to naviga
   await page.evaluate(() => window.dispatchEvent(new Event("release-images")));
   const warmed = await loaded;
   expect(images).toHaveLength(before);
+  await page.clock.setFixedTime(new Date(Date.now() + 10_000));
   await next(page);
   const id = new URL(page.url()).pathname.split("/").at(-1);
   expect(warmed.url()).toContain(id);
@@ -81,14 +82,29 @@ test("Next reuses one loader after both panes decode and leaves images to naviga
   await expect(page.getByTestId("position")).toHaveText("shot 1 of 3");
   await page.goForward();
   await expect(page.getByTestId("position")).toHaveText("shot 2 of 3");
+  expect(requests.filter((r) => r.url() === warmed.url())).toHaveLength(2);
 });
 
 test("Save-Data leaves the next comparison cold", async ({ page, provision }) => {
-  await page.addInitScript(() =>
-    Object.defineProperty(navigator, "connection", { value: { saveData: true } }),
-  );
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "connection", {
+      value: {
+        get saveData() {
+          document.documentElement.dataset.checked = "yes";
+          return true;
+        },
+      },
+    });
+    HTMLImageElement.prototype.decode = () => {
+      document.documentElement.dataset.decoded = "yes";
+      return Promise.resolve();
+    };
+  });
   const { requests } = await walk(page, provision);
-  await page.evaluate(() => new Promise<void>((resolve) => requestIdleCallback(() => resolve())));
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.dataset.checked))
+    .toBe("yes");
+  expect(await page.evaluate(() => document.documentElement.dataset.decoded)).toBeUndefined();
   expect(requests).toHaveLength(0);
   await next(page);
   expect(requests).toHaveLength(1);
@@ -102,9 +118,16 @@ test("expired preloads recheck membership before showing the next shot", async (
   const { requests, orgId } = await walk(page, provision);
   const warmed = await loaded;
   sql(`DELETE FROM members WHERE org_id = '${orgId}'`);
-  await page.clock.setFixedTime(new Date(Date.now() + 31_000));
+  await page.clock.setFixedTime(new Date(Date.now() + 16_000));
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      if (document.body.innerText.includes("shot 2 of 3"))
+        document.documentElement.dataset.stale = "yes";
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
   await page.keyboard.press("j");
   await expect(page.getByText("Page not found")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.dataset.stale)).toBeUndefined();
   expect(requests.filter((r) => r.url() === warmed.url())).toHaveLength(2);
 });
 
