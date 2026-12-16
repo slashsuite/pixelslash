@@ -45,8 +45,9 @@ function succeeds(job: Job, exits: Record<string, number>) {
   return !failed || job["continue-on-error"] === true;
 }
 
+const runs = (job: Job) => commands(job).map((step) => step.run);
+
 test("gate.json runs what CI's gate job runs, in the same order", () => {
-  const runs = (job: Job) => commands(job).map((step) => step.run);
   expect(runs(local)).toEqual(runs(gate));
   expect(runs(gate).join("\n")).not.toMatch(/\baudit\b/);
 });
@@ -59,7 +60,7 @@ for (const [name, job] of Object.entries({ local, gate })) {
       "cargo deny --manifest-path engines/wasm/Cargo.toml --locked check",
       "cargo deny --manifest-path engines/wasm/native/Cargo.toml --locked check",
     ]) {
-      expect(succeeds(job, { [run]: 1 }), run).toBe(false);
+      expect(succeeds(job, { [run]: 1 })).toBe(false);
     }
   });
 }
