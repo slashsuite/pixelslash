@@ -67,6 +67,14 @@ async function contextOf(db: Db, buildId: string, crossProject: boolean): Promis
     .from(builds)
     .where(eq(builds.id, buildId));
   if (!build) throw new NotFoundError("build");
+  return projectContext(db, build, crossProject);
+}
+
+async function projectContext(
+  db: Db,
+  build: Context["build"],
+  crossProject: boolean,
+): Promise<Context> {
   const [own] = await db
     .select({
       id: projects.id,
@@ -251,7 +259,7 @@ export async function twinsForShot(
   snapshot: SnapshotView,
 ): Promise<TwinEntry | null> {
   if (isMarker(snapshot)) return null;
-  const ctx = await contextOf(db, view.build.id, true);
+  const ctx = await projectContext(db, view.build, true);
   const mine = view.snapshots
     .filter((row) => !isMarker(row))
     .map((row) =>

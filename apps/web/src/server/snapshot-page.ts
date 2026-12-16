@@ -1,4 +1,4 @@
-import { readThree, value } from "#/db/read-three";
+import { readThree, readPair } from "#/db/read-group";
 import { isNotFound, isRedirect, notFound } from "@tanstack/react-router";
 import { baselineBuildOf } from "#/db/baseline-build";
 import { changeSetOf, positionInSet } from "#/db/change-set";
@@ -123,7 +123,7 @@ export async function snapshotPageFor(
     ),
     timeIf(timer, "uploadedIgnoreSource", () => uploadedIgnoreSource(db, snapshot.id)),
   );
-  const [flagResult, flakeResult] = await Promise.allSettled([
+  const [flags, flake] = await readPair(
     timeIf(timer, "flags", () =>
       snapshotFlags(db, {
         userId: user.id,
@@ -132,9 +132,7 @@ export async function snapshotPageFor(
       }),
     ),
     loadFlake(),
-  ]);
-  const flags = value(flagResult);
-  const flake = value(flakeResult);
+  );
   return {
     org,
     project,

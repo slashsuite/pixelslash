@@ -4,7 +4,7 @@ import { type builds, users } from "./schema";
 import { cacheHit } from "./cache-hit";
 import { approvedEarlier } from "./approved-earlier";
 import { carriedRoots } from "./carried";
-import { readThree } from "./read-three";
+import { readThree } from "./read-group";
 import type { Db } from "./db";
 
 /** The columns of each shot the build page draws, the reviewer's login among them. */
