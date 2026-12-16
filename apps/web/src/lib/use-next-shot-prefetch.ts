@@ -43,7 +43,9 @@ export function useNextShotPrefetch(
     function stop() {
       stopped = true;
       if (idle !== undefined) window.cancelIdleCallback(idle);
-      router.clearCache({ filter: (match) => match.pathname === path });
+      router.clearCache({
+        filter: (match) => match.pathname === path && (match.preload || match.status === "pending"),
+      });
     }
     const unsubscribe = router.subscribe("onBeforeLoad", ({ toLocation }) => {
       if (toLocation.pathname !== path) stop();
