@@ -46,6 +46,9 @@ describe("the review model reads", () => {
     const { ctx, feature } = await twoBuilds();
     expect(feature.status).toBe("changes");
     const view = await buildView(ctx.db, ctx.projectId, feature.id);
+    expect(await buildView(ctx.db, ctx.projectId, feature.id, { defaultBranch: "main" })).toEqual(
+      view,
+    );
     expect(view.snapshots.map((s) => `${s.name}:${s.diffStatus}:${s.reviewState}`)).toEqual([
       "about:changed:pending",
       "pricing:new:pending",

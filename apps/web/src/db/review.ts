@@ -1,18 +1,17 @@
+import { reviewReads } from "./review-reads";
 import type { A11yDiff } from "@slashsuite/pixelslash-engine/a11y-entry";
 import type { Composition } from "@slashsuite/pixelslash-engine/composition-entry";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { nextToReviewId } from "#/lib/build-tabs";
 import { SNAPSHOT_GROUPS, reviewGroupOf } from "#/lib/snapshot-groups";
 import { STALE_FAILURE, explaining } from "#/ai/explain-pending";
-import { type ApprovedEarlier, approvedEarlier } from "./approved-earlier";
-import { cacheHit } from "./cache-hit";
+import type { ApprovedEarlier } from "./approved-earlier";
 import { notSkippedFlaky } from "./markers";
 import { a11yDiffsOf } from "./review-a11y";
 import { type Verdict, VERDICT_STATUSES, verdictOf } from "./verdict";
 import {
   type CarriedRoot,
   type Decision,
-  carriedRoots,
   decideGroup,
   groupOfShot,
   groupsOfBuild,
@@ -39,9 +38,8 @@ import {
   type ReviewState,
   builds,
   snapshots,
-  users,
 } from "./schema";
-import { buildShots, unchangedShots } from "./schema-unchanged-shots";
+import { unchangedShots } from "./schema-unchanged-shots";
 import { refreshBuilds, refreshDecided } from "./refresh-decided";
 import { rejectBehind } from "./rejected-behind";
 import { materialise } from "./unchanged-shots";
@@ -165,71 +163,22 @@ export function scaleOf(fingerprint: string): number | null {
   }
 }
 
-/** The columns of each shot the build page draws, the reviewer's login among them. */
-function viewColumns() {
-  return {
-    id: buildShots.id,
-    name: buildShots.name,
-    platform: buildShots.platform,
-    browser: buildShots.browser,
-    envFingerprint: buildShots.envFingerprint,
-    viewport: buildShots.viewport,
-    theme: buildShots.theme,
-    tags: buildShots.tags,
-    diffStatus: buildShots.diffStatus,
-    reviewState: buildShots.reviewState,
-    reviewedAt: buildShots.reviewedAt,
-    reviewer: users.login,
-    diffOptions: buildShots.diffOptions,
-    resolvedDiff: buildShots.resolvedDiff,
-    ignore: buildShots.ignore,
-    imageKey: buildShots.imageKey,
-    imageSize: buildShots.imageSize,
-    metricsKey: buildShots.metricsKey,
-    baselineKey: buildShots.baselineKey,
-    diffKey: buildShots.diffKey,
-    diffResult: buildShots.diffResult,
-    rebaselineNeeded: buildShots.rebaselineNeeded,
-    carriedFrom: buildShots.carriedFrom,
-    staleOf: buildShots.staleOf,
-    measuredBy: buildShots.measuredBy,
-    engineVersion: buildShots.engineVersion,
-    diffMs: buildShots.diffMs,
-    cacheHit: cacheHit(buildShots),
-    diffError: buildShots.diffError,
-    flakeId: buildShots.flakeId,
-    flakyPolicy: buildShots.flakyPolicy,
-    mainBaselineKey: buildShots.mainBaselineKey,
-    mainDiffStatus: buildShots.mainDiffStatus,
-    mainDiffResult: buildShots.mainDiffResult,
-    changeNote: buildShots.changeNote,
-    composition: buildShots.composition,
-    a11y: buildShots.a11y,
-    baselineSnapshotId: buildShots.baselineSnapshotId,
-    aiReview: buildShots.aiReview,
-    aiQueuedAt: buildShots.aiQueuedAt,
-    aiError: buildShots.aiError,
-    createdAt: buildShots.createdAt,
-  };
-}
-
 /**
  * One build and its shots, scoped to the project: another project's build is the same 404 as a
  * missing one. Only the fields the screens draw are selected; blobs are not read here.
  */
-export async function buildView(db: Db, projectId: string, buildId: string): Promise<BuildView> {
+export async function buildView(
+  db: Db,
+  projectId: string,
+  buildId: string,
+  comparison?: { defaultBranch: string },
+): Promise<BuildView> {
   const [build] = await db
     .select()
     .from(builds)
     .where(and(eq(builds.id, buildId), eq(builds.projectId, projectId)));
   if (!build) throw new NotFoundError("build");
-  const rows = await db
-    .select(viewColumns())
-    .from(buildShots)
-    .leftJoin(users, eq(users.id, buildShots.reviewedBy))
-    .where(eq(buildShots.buildId, buildId));
-  const approved = await approvedEarlier(db, build);
-  const rootOf = await carriedRoots(db, buildId);
+  const [rows, approved, rootOf] = await reviewReads(db, build, comparison);
   const a11yDiffs = await a11yDiffsOf(db, rows);
   const now = Date.now();
   const ordered = rows
