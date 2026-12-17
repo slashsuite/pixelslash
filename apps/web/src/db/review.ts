@@ -172,14 +172,10 @@ export async function buildView(
   db: Db,
   projectId: string,
   buildId: string,
-  comparison?: { defaultBranch: string },
-  timer?: PartTimer,
+  ...[comparison, timer]: [comparison?: { defaultBranch: string }, timer?: PartTimer]
 ): Promise<BuildView> {
-  timer?.count?.("shots", 0);
-  timer?.count?.("a11yScanned", 0);
-  timer?.count?.("a11yQueries", 0);
-  timer?.count?.("approvalQueries", 0);
-  timer?.count?.("approvalHops", 0);
+  for (const name of ["shots", "a11yScanned", "a11yQueries", "approvalQueries", "approvalHops"])
+    timer?.count?.(name, 0);
   const [build] = await timeIf(timer, "buildView.build", () =>
     db
       .select()

@@ -81,7 +81,12 @@ type Link = Awaited<ReturnType<typeof readLinks>>[number];
 const approves = (link: Link) =>
   (link.diffStatus === "changed" || link.diffStatus === "new") && link.reviewState === "accepted";
 
-export async function defaultBranchOf(db: Db, projectId: string): Promise<string | undefined> {
+export async function defaultBranchOf(
+  db: Db,
+  projectId: string,
+  timer?: PartTimer,
+): Promise<string | undefined> {
+  timer?.count?.("approvalQueries", 1);
   const [project] = await db
     .select({ defaultBranch: effectiveDefaultBranch() })
     .from(projects)
@@ -134,7 +139,8 @@ export async function pixelsOf(
  * a row-less shot waits on its base, the build its pixels came from; the links after it are rows.
  * A masked match (`maskedMatch`) may not be the pixels its baseline was approved with: it waits on nothing.
  */
-async function firstHop(db: Db, buildId: string) {
+async function firstHop(db: Db, buildId: string, timer?: PartTimer) {
+  timer?.count?.("approvalQueries", 1);
   const rows = await db
     .select({
       id: buildShots.id,
@@ -169,7 +175,13 @@ type ChainRule = {
  * a link that `settles` ends the walk for the shots on it (the rule's `settle` is told), one that `passes`
  * hands them to its own baseline, any other ends it with nothing.
  */
-async function walkChain(db: Db, build: Build, start: Waiting, rule: ChainRule, timer?: PartTimer) {
+async function walkChain(
+  db: Db,
+  build: Build,
+  start: Waiting,
+  rule: ChainRule & { timer?: PartTimer | undefined },
+) {
+  const { timer } = rule;
   /** Hop `n` of the walk: read the links the shots wait on, settle or pass them on, then hop again. */
   const hop = async (waiting: Waiting, n: number): Promise<void> => {
     if (n >= MAX_HOPS || waiting.size === 0) return;
@@ -227,11 +239,10 @@ export async function approvedEarlier(
   timer?: PartTimer,
 ): Promise<Map<string, ApprovedEarlier>> {
   const found = new Map<string, ApprovedEarlier>();
-  if (knownDefaultBranch === undefined) timer?.count?.("approvalQueries", 1);
-  const defaultBranch = knownDefaultBranch ?? (await defaultBranchOf(db, build.projectId));
+
+  const defaultBranch = knownDefaultBranch ?? (await defaultBranchOf(db, build.projectId, timer));
   if (defaultBranch === undefined || build.branch === defaultBranch) return found;
-  timer?.count?.("approvalQueries", 1);
-  const { waiting, mainKeys } = await firstHop(db, build.id);
+  const { waiting, mainKeys } = await firstHop(db, build.id, timer);
   const settled: Array<{ id: string; link: Link }> = [];
   const settle = (link: Link, ids: string[]) => {
     for (const id of ids) settled.push({ id, link });
@@ -241,7 +252,7 @@ export async function approvedEarlier(
     passes: (link) => link.diffStatus === "unchanged" && !maskedMatch(link),
     settle,
   };
-  await walkChain(db, build, waiting, rule, timer);
+  await walkChain(db, build, waiting, { ...rule, timer });
   // Shots whose main image key differs from the approving shot's: their pixels are compared.
   const mainKeysOf = ({ id, link }: (typeof settled)[number]) => ({
     current: mainKeys.get(id) ?? null,
