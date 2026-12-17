@@ -1,3 +1,4 @@
+import { Button } from "@slashsuite/ui-react";
 import { useState, useEffect, useMemo } from "react";
 import { getSnapshotMetrics, type getSnapshotPage } from "#/server/fns";
 import { MetricsPanel } from "./metrics-panel";
@@ -37,9 +38,9 @@ export function useLayoutMetrics({ project, build, snapshot }: ShotPage) {
   if (!request || result?.request !== request) return null;
   if (result.metrics === "failed")
     return (
-      <button type="button" className="text-sm underline" onClick={() => retry((n) => n + 1)}>
+      <Button type="button" variant="ghost" size="sm" onClick={() => retry((n) => n + 1)}>
         Retry layout metrics
-      </button>
+      </Button>
     );
   return <MetricsPanel metrics={result.metrics} />;
 }
