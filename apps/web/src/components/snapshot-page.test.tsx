@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import * as sentry from "#/lib/sentry-browser";
 import * as fns from "#/server/fns";
 import { eq } from "drizzle-orm";
 import { afterEach, expect, test, vi } from "vitest";
@@ -176,4 +177,77 @@ test("layout metrics ignore late results after returning to a shot and retry onl
   expect(screen.queryByRole("button", { name: "Retry layout metrics" })).toBeNull();
   await against("build");
   expect(screen.getAllByTestId("ignore-box")).toHaveLength(2);
+});
+
+async function advance(action: "Next" | "j" | "Accept", empty = false) {
+  const { data, user, router, unmount } = await hidden();
+  const end = vi.fn();
+  const start = vi.spyOn(sentry, "startNextShotSpan").mockReturnValue(end);
+  vi.spyOn(router, "navigate").mockResolvedValue(undefined);
+  vi.spyOn(router, "invalidate").mockResolvedValue(undefined);
+  const next = { projectId: data.project.id, buildId: data.build.id, snapshotId: "second" };
+  vi.spyOn(fns, "reviewShot").mockResolvedValue({
+    next,
+    status: "changes",
+    buildStatus: "changes",
+    commit: null,
+  });
+  const refresh = () => user.click(screen.getByRole("button", { name: "Side panel" }));
+  vi.mocked(Route.useLoaderData).mockReturnValue({ ...data, nextId: "second" });
+  await refresh();
+  if (action === "j") await user.keyboard("j");
+  else
+    await user.click(
+      screen.getByRole("button", { name: action === "Next" ? "Next shot" : "Accept" }),
+    );
+  expect(start).toHaveBeenCalledExactlyOnceWith(false);
+  expect(end).not.toHaveBeenCalled();
+  const first = Promise.withResolvers<void>();
+  const last = Promise.withResolvers<void>();
+  const decode = vi
+    .spyOn(HTMLImageElement.prototype, "decode")
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValue(last.promise);
+  vi.mocked(Route.useLoaderData).mockReturnValue({
+    ...data,
+    snapshot: { ...data.snapshot, id: "second" },
+    images: empty
+      ? { ...data.images, main: null, mainBaseline: null, branch: null, diff: null }
+      : data.images,
+  });
+  await refresh();
+  return { first, last, end, decode, unmount };
+}
+
+test.each(["Next", "j", "Accept"] as const)(
+  "%s waits for both destination images",
+  async (action) => {
+    const { first, last, end, decode } = await advance(action);
+    expect(decode).toHaveBeenCalledTimes(2);
+    first.resolve();
+    await first.promise;
+    expect(end).not.toHaveBeenCalled();
+    last.resolve();
+    await vi.waitFor(() => expect(end).toHaveBeenCalledExactlyOnceWith("ok", 2));
+  },
+);
+
+test("Next reports a failed decode", async () => {
+  const { first, end } = await advance("Next");
+  first.reject(new Error("decode"));
+  await vi.waitFor(() => expect(end).toHaveBeenCalledExactlyOnceWith("internal_error", 2));
+});
+
+test("leaving the viewer cancels Next even if both images later decode", async () => {
+  const { first, last, end, unmount } = await advance("Next");
+  unmount();
+  first.resolve();
+  last.resolve();
+  await Promise.all([first.promise, last.promise]);
+  expect(end).toHaveBeenCalledExactlyOnceWith("cancelled", 2);
+});
+
+test("a destination with no images ends Next immediately", async () => {
+  const { end } = await advance("Next", true);
+  expect(end).toHaveBeenCalledExactlyOnceWith("ok", 0);
 });

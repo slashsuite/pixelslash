@@ -24,8 +24,8 @@ import { useComparison } from "#/components/use-comparison";
 import { type CommitRef, type DecisionState, useDecision } from "#/lib/use-decision";
 import { useRefreshWhile } from "#/lib/use-refresh-while";
 import { useReviewKeys } from "#/lib/use-review-keys";
-import { SHOT_PRELOAD_MS, useNextShotPrefetch } from "#/lib/use-next-shot-prefetch";
-import { useWalk } from "#/lib/use-walk";
+import { SHOT_PRELOAD_MS, traceNext, useNextShotPrefetch } from "#/lib/use-next-shot-prefetch";
+import { shotLocation } from "#/lib/use-walk";
 import { usePanelFold } from "#/lib/use-panel-fold";
 import { getSnapshotPage, reviewShot } from "#/server/fns";
 import { titled } from "#/lib/page-title";
@@ -60,12 +60,12 @@ function useShotDecision(data: ShotPage, reviewable: boolean) {
   const router = useRouter();
   const invalidate = useCallback(() => router.invalidate(), [router]);
   const go = useCallback(
-    (shot: ShotRef) =>
-      navigate({
-        to: "/projects/$projectId/builds/$buildId/snapshots/$snapshotId",
-        params: shot,
-      }),
-    [navigate],
+    (shot: ShotRef) => {
+      const target = shotLocation(shot.projectId, shot.buildId, shot.snapshotId);
+      traceNext(router, router.buildLocation(target).pathname, false);
+      return navigate(target);
+    },
+    [navigate, router],
   );
   const review = useCallback(
     (state: DecisionState) =>
@@ -202,7 +202,7 @@ function ViewerStage({
   flag: ReturnType<typeof useFlagDraft>;
   ignore: ReturnType<typeof useIgnoreDraft>;
   panel: PanelToggle | null;
-  viewer: ReturnType<typeof useNextShotPrefetch>;
+  viewer: ReturnType<typeof useNextShotPrefetch>["viewer"];
 }) {
   const { snapshot, images } = data;
   const { view, bases, shown, ignored } = comparison;
@@ -238,10 +238,6 @@ function ViewerStage({
   );
 }
 
-function prefetchTarget(data: ShotPage, busy: boolean, error: string | null) {
-  return busy || error || data.snapshot.aiPending ? null : data.nextId;
-}
-
 function SnapshotPage() {
   const data = Route.useLoaderData();
   const { project, build, snapshot, previousId, nextId, names } = data;
@@ -259,7 +255,10 @@ function SnapshotPage() {
   const label = useMemo(() => shotLabeller(names)(snapshot.name), [names, snapshot.name]);
   useRefreshWhile(snapshot.aiPending);
 
-  const go = useWalk(project.id, build.id);
+  const { viewer, go } = useNextShotPrefetch(project.id, build.id, snapshot.id, {
+    nextId,
+    enabled: !busy && !error && !snapshot.aiPending,
+  });
   const openHelp = useCallback(() => setHelp(true), []);
   useReviewKeys({
     canDecide: reviewable,
@@ -272,12 +271,6 @@ function SnapshotPage() {
     blocked: focusDecideNote,
   });
 
-  const viewer = useNextShotPrefetch(
-    project.id,
-    build.id,
-    snapshot.id,
-    prefetchTarget(data, busy, error),
-  );
   const metrics = useLayoutMetrics(data);
   const parts = { data, comparison, flag, ignore };
   const crumbs = <ShotCrumbs data={data} />;

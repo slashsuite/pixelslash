@@ -389,13 +389,14 @@ place. A restore goes into a new database (`apps/web/README.md`, "Backups and re
    one). The brief goes to that one call and no other. It never sends a whole shot, and no other server-side call
    carries pixels. Tokens (Figma, CI upload) come from env or a token file,
    never git; a project's model key is entered in its settings and stored by
-   the server. One more sink, and only when its DSN is set: **errors, never
+   the server. One more sink, and only when its DSN is set: **errors and browser performance traces, never
    shots, go to the Sentry project the DSN names** (`SENTRY_DSN` on the
    server and in the browser, `PIXELSLASH_SENTRY_DSN` for the CLI). An error
    report is a message, a stack, the release and the environment; every
-   report passes `scrubEvent` (`packages/engine/src/sentry-scrub.ts`), which
+   report and browser span passes `scrubEvent` (`packages/engine/src/sentry-scrub.ts`), which
    drops request bodies, cookies, query strings, auth headers, tokens and
-   image or blob data, and nothing attaches a PNG. With no DSN there is no
+   image or blob data, and nothing attaches a PNG. Browser tracing strips URL queries and
+   fragments and propagates trace headers only to the same origin. With no DSN there is no
    SDK init and no outbound request. *Amended 2026-10-19: was "Local only";
    the hosted review app needs uploads. Amended 2026-10-23: the project's own
    model (ob 1473, 1668); a project without one uses its org's (ob 1789).

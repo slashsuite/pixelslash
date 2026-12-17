@@ -35,6 +35,7 @@ vi.mock<Record<string, unknown>>(import("#/server/fns"), async (actual) => ({
   reviewShot: () => Promise.reject(new Error("build is errored")),
 }));
 vi.mock("#/lib/sentry-browser", () => ({
+  startNextShotSpan: () => () => undefined,
   reportBrowserError: (e: unknown) => held.reported.push(e),
 }));
 

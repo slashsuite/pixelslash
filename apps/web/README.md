@@ -109,8 +109,11 @@ never told a DSN (so the reporter's chunk is never fetched) and no request goes 
 failure that becomes a 5xx (failed uploads and finalizes), and a failed shot or build diff. In the browser (`@sentry/react`): an uncaught error and an
 error that reaches a route's error component. Server-function errors are turned into a response by
 TanStack Start before the Worker's wrapper sees them, so they are not reported on the server: one
-that breaks a page reaches the browser's error component and is reported there. Tracing is off
-(`tracesSampleRate` 0), there is no session replay, no profiling and no breadcrumbs.
+that breaks a page reaches the browser's error component and is reported there. The browser samples all
+traces and propagates trace headers only to the same origin. Filter `ui.review.next` by
+`prefetched=true` and successful status to measure warm Next from click or keypress through
+image decode. Accept starts timing after the decision succeeds and always counts as cold.
+Browser traces drop URL queries and fragments. There is no session replay, profiling or breadcrumbs.
 
 **Why `@sentry/cloudflare`.** It is the SDK for the runtime (workerd, here under Miniflare), and
 Sentry's TanStack Start docs use it with `withSentry` on Workers. `@sentry/tanstackstart-react` is
