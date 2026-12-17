@@ -1,19 +1,23 @@
 const key = "pixelslash:chunk-reload";
-let reloading = false;
-
-export function reloadPending() {
-  return reloading || queued !== undefined;
-}
-
 let writes = 0;
-let queued: string | undefined;
+let queued: { url: string; result: ReturnType<typeof Promise.withResolvers<boolean>> } | undefined;
+let startedAt: number | undefined;
+const cooldown = 30_000;
+
+// Vite can resolve a cancelled import with undefined. Its route error should
+// wait for the same outcome, including a storage refusal after a slow save.
+export function pendingReload() {
+  if (queued) return queued.result.promise;
+  if (startedAt !== undefined && Date.now() - startedAt < cooldown) return Promise.resolve(true);
+  return undefined;
+}
 
 function settled() {
   writes--;
   if (!writes && queued) {
-    const url = queued;
+    const { url, result } = queued;
     queued = undefined;
-    reloadOnce(url);
+    result.resolve(reloadOnce(url));
   }
 }
 
@@ -36,22 +40,23 @@ export function isStaleChunkError(error: unknown) {
 export function reloadOnce(url: string) {
   try {
     const last = sessionStorage.getItem(key);
-    if (last !== null && Date.now() - Number(last) < 30_000) return false;
+    if (last !== null && Date.now() - Number(last) < cooldown) return false;
     if (writes) {
-      queued = url;
+      if (queued) queued.url = url;
+      else queued = { url, result: Promise.withResolvers<boolean>() };
       return true;
     }
     sessionStorage.setItem(key, String(Date.now()));
   } catch {
     return false;
   }
-  reloading = true;
+  startedAt = Date.now();
   window.location.assign(url);
   return true;
 }
 
 export function handlePreloadError(event: Event, pending: boolean, url: string) {
-  if (!pending) return;
+  if (!pending || !isStaleChunkError(event)) return;
   // lazyRouteComponent otherwise reloads independently on render, including
   // hydration of the replacement document where the router is already idle.
   if ("payload" in event && event.payload instanceof Error && isStaleChunkError(event.payload)) {

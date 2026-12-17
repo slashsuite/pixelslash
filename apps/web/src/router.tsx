@@ -12,7 +12,7 @@ import {
   handlePreloadError,
   isStaleChunkError,
   reloadOnce,
-  reloadPending,
+  pendingReload,
 } from "#/lib/stale-chunk";
 import { routeTree } from "./routeTree.gen";
 
@@ -41,11 +41,19 @@ function RouteError({ error, reset }: ErrorComponentProps) {
   const stale = isStaleChunkError(error);
   const [failed, setFailed] = useState<unknown>();
   useEffect(() => {
-    if (reloadPending() || (stale && reloadOnce(target(router)))) return;
-    reportBrowserError(error);
-    if (stale) queueMicrotask(() => setFailed(error));
+    if (!stale && !pendingReload()) {
+      reportBrowserError(error);
+      return;
+    }
+    if (!pendingReload() && stale) reloadOnce(target(router));
+    const outcome = pendingReload() ?? Promise.resolve(false);
+    void outcome.then((reloading) => {
+      if (reloading) return;
+      reportBrowserError(error);
+      setFailed(error);
+    });
   }, [error, router, stale]);
-  if (reloadPending() || (stale && failed !== error)) return null;
+  if ((pendingReload() || stale) && failed !== error) return null;
   return (
     <Page>
       <ErrorPage onRetry={reset} />

@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { handlePreloadError, holdReloads, isStaleChunkError, reloadOnce } from "./stale-chunk";
+import {
+  handlePreloadError,
+  holdReloads,
+  pendingReload,
+  isStaleChunkError,
+  reloadOnce,
+} from "./stale-chunk";
 
 const url = "https://example.org/shot";
 const assign = vi.fn();
@@ -74,4 +80,17 @@ it("waits for all decisions, including rejected writes", async () => {
   second.reject(new Error("refused"));
   await expect(second.promise).rejects.toThrow("refused");
   expect(assign).toHaveBeenCalledExactlyOnceWith(url);
+});
+
+it("releases the error page if storage fails after a queued save", async () => {
+  const write = Promise.withResolvers<void>();
+  void holdReloads(write.promise);
+  expect(reloadOnce(url)).toBe(true);
+  const outcome = pendingReload();
+  vi.spyOn(sessionStorage, "setItem").mockImplementation(() => {
+    throw new Error("full");
+  });
+  write.resolve();
+  await expect(outcome).resolves.toBe(false);
+  expect(assign).not.toHaveBeenCalled();
 });
