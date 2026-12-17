@@ -701,6 +701,47 @@ The **parity view** shows one shot key (name + theme) of a build on web, android
 - **The read.** `GET /api/v1/builds/:id/parity?name=…&theme=…` (both required; 404 when the build holds no shot under the key) answers `{ name, theme, columns, metrics, web_url }`. A `columns` item is `{ kind: "missing", platform, line }` or `{ kind: "shot", platform, device, viewport, label, snapshot_id, build_id, project_id, project_name, source, source_label, commit_sha, scale, size, physical_size, image_url, has_metrics, stale, stale_cause, similarity }`, where `similarity` is `null` on a web column and otherwise `{ against_snapshot_id, score, text }` (`score` is `null` when unscored). `image_url` is signed and expires. `metrics` is `{ manifest, notice, pairs, raw_columns, raw }`: `manifest` is false (no manifest applied) with the `notice` line; each of `pairs` is `{ a, b, status, lacks, mismatches, declared, tolerance }` with `status` `clean`, `drift` or `not_measured`; `raw_columns` and `raw` are the per-part numbers. A CI token reads its own project only, as on the build read.
 - **From your agent:** `get_parity_view` ([the tools](#your-coding-agent-pixelslash-mcp)) returns the same read. There is no CLI command for it.
 
+## Comparing a walkthrough
+
+```bash
+pixelslash install-browser chromium
+pixelslash walkthrough cart.ts --live http://localhost:4100 --local http://localhost:4200 --out cart-review
+```
+
+Use Playwright's Chromium and FFmpeg video encoder (installed with the browser).
+Start both apps first. The output directory must be new and defaults to
+`pixelslash-walkthrough`. Run only trusted local scripts. Bun imports the file
+with your account's file, environment and network access.
+
+```ts
+export default async function ({ page, baseURL, step }) {
+  await page.clock.setFixedTime(new Date("2026-01-01T12:00:00Z"));
+  await page.goto(baseURL);
+  await step(page, "Cart");
+  await page.getByRole("button", { name: "Checkout" }).click();
+  await step(page, "Checkout");
+}
+```
+
+The function runs twice, first on Main and then on Branch, in separate
+1280 by 720 Chromium contexts. Seed the same cart before each run, stub
+services with `page.route` and wait for visible outcomes before each checkpoint.
+Keep mutable state inside the function. Await each `step(page, name)` in order.
+The supplied helper is also exported by `@slashsuite/pixelslash-playwright`.
+Names must be nonblank, unique and identical in order across runs.
+
+Open `report.html` locally. Select a step to pause both videos near its settled
+viewport PNG. Each manifest records seconds from page creation using the host's
+monotonic clock, independent of the page clock. Video positions are approximate.
+Only checkpoint PNGs are pixel-diffed. Review motion between checkpoints by eye.
+Changes exit 0, recording or script failures and step mismatches exit 1, and
+invalid arguments exit 2.
+
+Keep the directory together when moving it. PixelSlash uploads nothing.
+WebM recordings include everything visible between steps, including transient
+personal data. Use synthetic accounts and inspect recordings before sharing.
+Delete the directory to remove the local report, recordings and checkpoints.
+
 ## Comparing two snapshot dirs
 
 `pixelslash compare` is pair mode for two `capture` outputs: Main's shot dir against Branch's, on this machine, with no design system and no server.

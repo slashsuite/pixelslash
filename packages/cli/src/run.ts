@@ -42,6 +42,7 @@ import { PARITY_USAGE, runParity } from "./parity.ts";
 import { CAPTURE_USAGE, runCapture } from "./capture.ts";
 import { CHECK_USAGE, runCheck } from "./check.ts";
 import { COMPARE_USAGE, runCompare } from "./compare.ts";
+import { WALKTHROUGH_USAGE, runWalkthrough } from "./walkthrough.ts";
 import {
   INTERNAL_EXIT,
   crashLines,
@@ -184,6 +185,7 @@ const COMMANDS: Record<string, Command> = {
   init: { usage: INIT_USAGE, run: runInit },
   capture: { usage: CAPTURE_USAGE, stage: "capture", run: runCapture },
   compare: { usage: COMPARE_USAGE, stage: "compare", run: (argv, io) => runCompare(argv, io) },
+  walkthrough: { usage: WALKTHROUGH_USAGE, stage: "compare", run: runWalkthrough },
   import: { usage: IMPORT_USAGE, run: (argv, io) => runImport(argv, io) },
   upload: { usage: UPLOAD_USAGE, stage: "upload", run: runUpload },
   check: { usage: CHECK_USAGE, run: runCheck },

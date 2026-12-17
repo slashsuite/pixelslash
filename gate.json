@@ -15,13 +15,6 @@
       }
     },
     {
-      "name": "audit",
-      "run": "bun run audit",
-      "env": {
-        "MOON_BASE": "origin/main"
-      }
-    },
-    {
       "name": "deny-wasm",
       "run": "cargo deny --manifest-path engines/wasm/Cargo.toml --locked check",
       "env": {

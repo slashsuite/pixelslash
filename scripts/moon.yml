@@ -26,3 +26,4 @@ tasks:
       - "/docs/personas/**/*"
       - "/gate.json"
       - "/.github/workflows/ci.yml"
+      - "/.github/workflows/audit.yml"
