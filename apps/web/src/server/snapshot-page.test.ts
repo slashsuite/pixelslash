@@ -1,6 +1,8 @@
 import * as storage from "./snapshot-metrics";
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import {
+  METRICS,
+  approvalQueriesWithoutComparison,
   clock,
   scannedApprovalChain,
   mainCounts,
@@ -37,15 +39,6 @@ vi.mock("#/server/env", () => ({
   blobStore: () => held.store,
   imageSigningSecret: held.sign,
 }));
-
-const METRICS = {
-  version: "1.3",
-  root: "button",
-  parts: {
-    button: { box: { x: 0, y: 0, w: 96, h: 40 } },
-    "button.label": { box: { x: 40, y: 10, w: 40, h: 20 }, font: { size: 14, weight: 600 } },
-  },
-};
 
 test("the deferred read returns uploaded metrics or null for an unmeasured shot", async () => {
   const { ctx, user, data } = await comparison();
@@ -134,9 +127,11 @@ test("comparison counts scanned shots and two hops back to an earlier approval",
     shots: 2,
     a11yScanned: 2,
     a11yQueries: 1,
-    approvalQueries: 3,
+    approvalQueries: 4,
     approvalHops: 2,
   });
+  // Without the comparison's known default branch, one more SELECT resolves it.
+  expect(await approvalQueriesWithoutComparison(ctx, current.id)).toBe(5);
 });
 
 test.each([

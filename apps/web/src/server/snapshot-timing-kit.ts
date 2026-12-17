@@ -1,6 +1,6 @@
-import { acceptAllSnapshots } from "#/db/review";
+import { acceptAllSnapshots, buildView } from "#/db/review";
 import { snapshots } from "#/db/schema";
-import { context, rows, sha, upload } from "#/diff/test-builds";
+import { type Ctx, context, rows, sha, upload } from "#/diff/test-builds";
 import { shot } from "#/diff/test-shots";
 import { must } from "#/test/must";
 import { eq } from "drizzle-orm";
@@ -95,12 +95,37 @@ export async function scannedApprovalChain() {
     buildId: first.id,
     userId: ctx.userId,
   });
+  // Distinct legacy main keys require a pixel lookup after the approval settles.
+  await ctx.db
+    .update(snapshots)
+    .set({ mainBaselineKey: "builds/old/main.png" })
+    .where(eq(snapshots.buildId, first.id));
   await feature(2);
   const current = await feature(3);
   await ctx.db
     .update(snapshots)
-    .set({ a11y: { violations: [] } })
+    .set({ mainBaselineKey: "builds/recent/main.png", a11y: { violations: [] } })
     .where(eq(snapshots.buildId, current.id));
   const row = must((await rows(ctx, current))[0]);
   return { ctx, first, current, row };
+}
+
+export const METRICS = {
+  version: "1.3",
+  root: "button",
+  parts: {
+    button: { box: { x: 0, y: 0, w: 96, h: 40 } },
+    "button.label": { box: { x: 40, y: 10, w: 40, h: 20 }, font: { size: 14, weight: 600 } },
+  },
+};
+
+export async function approvalQueriesWithoutComparison(ctx: Ctx, buildId: string) {
+  let queries = 0;
+  await buildView(ctx.db, ctx.projectId, buildId, undefined, {
+    time: (_part, fn) => fn(),
+    count(name, n) {
+      if (name === "approvalQueries") queries += n;
+    },
+  });
+  return queries;
 }
