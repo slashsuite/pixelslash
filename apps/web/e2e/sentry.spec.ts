@@ -52,7 +52,7 @@ test("a browser error reaches Sentry with release and environment, and no cookie
   }
 });
 
-const shots = (png: Buffer) => ["first", "second"].map((name) => ({ name, png }));
+const shots = (png: Buffer) => ["first", "second", "third"].map((name) => ({ name, png }));
 function reviewLink(href: string | null) {
   if (!href) throw new Error("Missing review link");
   return href;
@@ -73,29 +73,45 @@ test("review Next reports image readiness without signed image queries", async (
   const href = reviewLink(
     await page.getByRole("link", { name: "Review next" }).getAttribute("href"),
   );
+  const before = (await envelopes()).length;
+  const preload = page.waitForEvent(
+    "requestfinished",
+    (request) => request.url().includes("_serverFn") && request.url().includes("snapshotId"),
+  );
   const signed = page.waitForRequest(
     (request) => request.url().includes("/images/orgs/") && request.url().includes("sig="),
   );
   await open(page, href);
   await signed;
+  await preload;
   await expect
     .poll(async () =>
       (await envelopes()).some((text) => text.includes(href) && text.includes("pageload")),
     )
     .toBe(true);
-  const before = (await envelopes()).length;
   await page.getByRole("button", { name: "Next shot" }).click();
-  await expect(page.getByTestId("position")).toHaveText("shot 2 of 2");
+  await expect(page.getByTestId("position")).toHaveText("shot 2 of 3");
   await expect
     .poll(async () =>
       (await envelopes()).slice(before).find((text) => text.includes("ui.review.next")),
     )
     .toContain("review next");
-  const sent = (await envelopes())
-    .slice(before)
-    .filter((text) => text.includes("ui.review.next"))
-    .join("\n");
-  expect(sent).toContain("image_count");
-  expect(sent).toMatch(/"prefetched":\{[^}]*"value":true/);
-  expect(sent).not.toMatch(/\?|(?:exp|sig)=/);
+  const warm = (await envelopes()).slice(before).find((text) => text.includes("ui.review.next"));
+  expect(warm).toContain('"image_count":2');
+  expect(warm).toContain('"prefetched":true');
+  expect(warm).toContain('"status":"ok"');
+  const accepted = (await envelopes()).length;
+  await page.getByRole("button", { name: "Accept", exact: true }).click();
+  await expect(page.getByTestId("position")).toHaveText("shot 3 of 3");
+  await expect
+    .poll(async () =>
+      (await envelopes()).slice(accepted).find((text) => text.includes("ui.review.next")),
+    )
+    .toContain('"prefetched":false');
+  const sent = (await envelopes()).slice(before);
+  expect(
+    sent.filter((text) => text.includes("ui.review.next") && text.includes('"status":"ok"')),
+  ).toHaveLength(2);
+  expect(sent.join("\n")).toContain("/images/orgs/");
+  expect(sent.join("\n")).not.toMatch(/\?|(?:exp|sig)=/);
 });

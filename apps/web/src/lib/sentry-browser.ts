@@ -35,7 +35,9 @@ export function startBrowserSentry(config: SentryConfig | null): void {
         tracePropagationTargets: [
           new RegExp("^" + window.location.origin.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "/"),
         ],
-        beforeSendSpan: (span) => scrubEvent(stripQueries(span)),
+        // Streaming ignores beforeSendTransaction and maps cancelled to ok.
+        traceLifecycle: "static",
+        beforeSendSpan: Sentry.withStaticSpan((span) => scrubEvent(stripQueries(span))),
         beforeSendTransaction: (event) => scrubEvent(stripQueries(event)),
         maxBreadcrumbs: 0,
         beforeSend: scrubEvent,
@@ -61,7 +63,10 @@ function stripQueries<T extends object>(value: T): T {
     if (/^(?:(?:http|url)\.(?:query|fragment)|request\.query_string|query_string)$/i.test(key)) {
       Reflect.deleteProperty(value, key);
     } else if (typeof item === "string") {
-      Reflect.set(value, key, item.split(/[?#]/, 1)[0]);
+      // Keep CSS selectors such as button#next in interaction descriptions.
+      if (item.includes("/") || item.includes("?") || /url|uri/i.test(key)) {
+        Reflect.set(value, key, item.replace(/[?#]\S*/g, ""));
+      }
     } else if (item && typeof item === "object") {
       stripQueries(item);
     }

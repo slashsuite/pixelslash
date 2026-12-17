@@ -10,6 +10,7 @@ type Options = {
   beforeSendTransaction: (event: object) => object;
 };
 const sdk = vi.hoisted(() => ({
+  withStaticSpan: (callback: unknown) => callback,
   init: vi.fn<(options: Options) => void>(),
   browserTracingIntegration: () => "tracing",
   startInactiveSpan: vi.fn(),
@@ -24,6 +25,7 @@ test("browser tracing stays dormant until loaded and keeps error privacy setting
   const options = must(sdk.init.mock.calls[0]?.[0]);
   expect(options).toMatchObject({
     integrations: ["tracing"],
+    traceLifecycle: "static",
     tracesSampleRate: 1,
     maxBreadcrumbs: 0,
     beforeSend: scrubEvent,
@@ -58,6 +60,8 @@ test("browser tracing stays dormant until loaded and keeps error privacy setting
     description: "GET https://example.org/image",
     data: { url: "https://example.org/image" },
   };
+  const interaction = { description: "body > button#next" };
+  expect(options.beforeSendSpan({ ...interaction })).toEqual(interaction);
   expect(options.beforeSendSpan(span())).toEqual(clean);
   expect(
     options.beforeSendTransaction({ transaction: url, spans: [span()], user: { id: 1 } }),
