@@ -8,12 +8,10 @@ import {
   TextLink,
   Text,
 } from "@slashsuite/ui-react";
-import type { Metrics } from "@slashsuite/pixelslash-engine/metrics-entry";
 import { hrefTo } from "#/lib/href";
 import type { ReactNode } from "react";
 import { IDENTICAL_NOTE } from "../../../../packages/engine/src/identical-note.ts";
 import { WEB_SERVER_PLATFORM } from "../../../../packages/engine/src/native.ts";
-import { MetricsPanel } from "#/components/metrics-panel";
 import { Options } from "#/components/diff-options-list";
 import { Provenance } from "#/components/provenance";
 import { TwinsRow } from "#/components/twins";
@@ -288,8 +286,8 @@ export function SidePanel({
   options: DiffOptions;
   reviewable: boolean;
   status: string;
-  /** The layout metrics file (PS-294); null when the shot has none, and then nothing is shown. */
-  metrics?: Metrics | null;
+  /** Layout metrics (PS-294) or the retry button, empty while pending or absent. */
+  metrics?: ReactNode;
   /** This shot's twins on the other platforms (PS-295); null or absent when none is in play. */
   twins?: TwinEntry | null;
   /** Re-run, mark flaky, thresholds and ignore areas: collapsed under Tools; null when none apply. */
@@ -321,7 +319,7 @@ export function SidePanel({
             <Options snapshot={snapshot} options={options} />
           </Stack>
         </Disclosure>
-        <MetricsPanel metrics={metrics ?? null} />
+        {metrics}
         {tools && (
           <Disclosure
             summary={

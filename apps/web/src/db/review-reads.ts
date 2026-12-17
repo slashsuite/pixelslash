@@ -1,6 +1,8 @@
-import { eq } from "drizzle-orm";
+import { visibleProject } from "./project-read";
+import { shotById } from "./unchanged-shots";
+import { and, eq } from "drizzle-orm";
 import { buildShots } from "./schema-unchanged-shots";
-import { type builds, users } from "./schema";
+import { builds, users, projects, members, orgs } from "./schema";
 import { cacheHit } from "./cache-hit";
 import { approvedEarlier } from "./approved-earlier";
 import { carriedRoots } from "./carried";
@@ -74,4 +76,27 @@ export async function reviewReads(
         carriedRoots(db, buildId),
       )
     : ([await shots, await approvedEarlier(db, build), await carriedRoots(db, buildId)] as const);
+}
+
+// Resolve membership and the exact displayed shot together, without loading the build's other shots.
+export async function visibleMetrics(
+  db: Db,
+  userId: string,
+  input: { projectId: string; buildId: string; snapshotId: string },
+) {
+  const [row] = await db
+    .select({ orgId: orgs.id, key: buildShots.metricsKey })
+    .from(buildShots)
+    .innerJoin(builds, eq(builds.id, buildShots.buildId))
+    .innerJoin(projects, eq(projects.id, builds.projectId))
+    .innerJoin(orgs, eq(orgs.id, projects.orgId))
+    .innerJoin(members, eq(members.orgId, projects.orgId))
+    .where(
+      and(
+        visibleProject(userId, input.projectId),
+        eq(builds.id, input.buildId),
+        shotById(input.snapshotId),
+      ),
+    );
+  return row;
 }

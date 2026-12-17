@@ -25,6 +25,10 @@ export class SubprojectDepthError extends Error {
   }
 }
 
+/** For reads joining the project's org and its members, including deferred shot data. */
+export const visibleProject = (userId: string, projectId: string) =>
+  and(eq(projects.id, projectId), eq(members.userId, userId), isNull(orgs.deletedAt));
+
 /**
  * A project the user can see, or NotFoundError: another org's project, or a deleted org's, does not
  * exist to them.
@@ -34,8 +38,8 @@ export async function getProject(db: Db, userId: string, projectId: string): Pro
     .select({ project: projects })
     .from(projects)
     .innerJoin(orgs, eq(orgs.id, projects.orgId))
-    .innerJoin(members, and(eq(members.orgId, projects.orgId), eq(members.userId, userId)))
-    .where(and(eq(projects.id, projectId), isNull(orgs.deletedAt)));
+    .innerJoin(members, eq(members.orgId, projects.orgId))
+    .where(visibleProject(userId, projectId));
   if (!row) throw new NotFoundError("project");
   return effectiveProject(db, row.project);
 }
@@ -53,8 +57,8 @@ export async function getProjectWithOrg(
     .select({ project: projects, org: { id: orgs.id, name: orgs.name } })
     .from(projects)
     .innerJoin(orgs, eq(orgs.id, projects.orgId))
-    .innerJoin(members, and(eq(members.orgId, projects.orgId), eq(members.userId, userId)))
-    .where(and(eq(projects.id, projectId), isNull(orgs.deletedAt)));
+    .innerJoin(members, eq(members.orgId, projects.orgId))
+    .where(visibleProject(userId, projectId));
   if (!row) throw new NotFoundError("project");
   const project = await effectiveProject(db, row.project);
   return { project: { ...project, parent: await parentOf(db, project) }, org: row.org };

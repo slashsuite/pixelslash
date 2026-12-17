@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import * as fns from "#/server/fns";
 import { eq } from "drizzle-orm";
 import { afterEach, expect, test, vi } from "vitest";
 import { users } from "#/db/schema";
@@ -8,7 +9,7 @@ import { Route } from "#/routes/projects/$projectId.builds.$buildId_.snapshots.$
 import { snapshotPageFor } from "#/server/snapshot-page";
 import { keyValues } from "#/test/key-values";
 import { must } from "#/test/must";
-import { render, screen } from "#/test/render";
+import { act, render, screen } from "#/test/render";
 
 /**
  * The shot page with two comparisons: the hatch, the edge warning and the panel's Measured blocks
@@ -61,6 +62,7 @@ async function open(main: Shot | null, previous: Shot, latest: Shot, diffError?:
   await page.user.click(screen.getByRole("button", { name: "Side panel" }));
   return {
     ...page,
+    data,
     against: (side: "main" | "build") =>
       page.user.click(screen.getByRole("radio", { name: new RegExp(`^Against ${side}`) })),
   };
@@ -125,4 +127,53 @@ test("the edge warning is for a change the comparison on screen measured", async
   expect(screen.queryByTestId("ignore-edge-warning")).toBeNull();
   await against("build");
   expect(screen.getByTestId("ignore-edge-warning")).toBeTruthy();
+});
+
+const pending = () => Promise.withResolvers<Awaited<ReturnType<typeof fns.getSnapshotMetrics>>>();
+
+test("layout metrics ignore late results after returning to a shot and retry only the current failure", async () => {
+  const metrics = {
+    version: "1.3" as const,
+    root: "button",
+    parts: { button: { box: { x: 0, y: 0, w: 20, h: 20 } } },
+  };
+  const first = pending(),
+    second = pending(),
+    back = pending();
+  const read = vi
+    .spyOn(fns, "getSnapshotMetrics")
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValueOnce(second.promise)
+    .mockReturnValueOnce(back.promise)
+    .mockResolvedValueOnce(null);
+  const original = { name: "home", png: white };
+  const { data, user, against } = await open(
+    original,
+    { ...original, ignore: [WHOLE] },
+    { name: "home", png: red, metrics },
+  );
+  await against("build");
+  expect(screen.getAllByTestId("ignore-box")).toHaveLength(2);
+  expect(screen.queryByText(/Layout metrics/)).toBeNull();
+  const switchTo = async (id: string) => {
+    vi.mocked(Route.useLoaderData).mockReturnValue({ ...data, snapshot: { ...data.snapshot, id } });
+    await user.click(screen.getByRole("button", { name: "Side panel" }));
+  };
+  await switchTo("second");
+  await switchTo(data.snapshot.id);
+  expect(read).toHaveBeenCalledTimes(3);
+  await act(async () => {
+    back.reject(new Error("offline"));
+  });
+  const retry = screen.getByRole("button", { name: "Retry layout metrics" });
+  await act(async () => {
+    first.resolve(metrics);
+    second.resolve(metrics);
+  });
+  expect(screen.queryByText(/Layout metrics/)).toBeNull();
+  await user.click(retry);
+  expect(read).toHaveBeenCalledTimes(4);
+  expect(screen.queryByRole("button", { name: "Retry layout metrics" })).toBeNull();
+  await against("build");
+  expect(screen.getAllByTestId("ignore-box")).toHaveLength(2);
 });

@@ -1,3 +1,4 @@
+import { visibleMetrics } from "#/db/review-reads";
 import { readThree, readPair } from "#/db/read-group";
 import { isNotFound, isRedirect, notFound } from "@tanstack/react-router";
 import { baselineBuildOf } from "#/db/baseline-build";
@@ -105,7 +106,7 @@ export async function snapshotPageFor(
       }),
     ),
   );
-  const [baselineBuild, metrics, diffOptions] = await readThree(
+  const [baselineBuild, diffOptions] = await readPair(
     timeIf(timer, "baseline", () =>
       baselineBuildOf(db, {
         projectId: project.id,
@@ -113,7 +114,6 @@ export async function snapshotPageFor(
         defaultBranch: project.defaultBranch,
       }),
     ),
-    timeIf(timer, "metrics", () => snapshotMetrics(project.orgId, snapshot.metricsKey)),
     timeIf(timer, "options", async () => snapshot.diffOptions),
   );
   const [overrides, ignoreBoxes, uploadedIgnore] = await readThree(
@@ -143,7 +143,6 @@ export async function snapshotPageFor(
     /** This shot's twins on the other platforms (PS-295); null when no other platform is in play. */
     twins,
     images,
-    metrics,
     /** The options the config asked for (ob 1494); `snapshot.resolvedDiff` holds what was measured. */
     diffOptions,
     /** The review-UI overrides on this shot's test and variant (ob 1495), each with its snippet. */
@@ -170,4 +169,25 @@ export async function snapshotPageFor(
      */
     review: positionInSet(changeSet, view.snapshots, snapshot.id),
   };
+}
+
+export async function loadSnapshotMetrics(
+  db: Db,
+  requireViewer: () => Promise<User>,
+  data: SnapshotPageInput,
+) {
+  try {
+    const user = await requireViewer();
+    const row = await visibleMetrics(db, user.id, data);
+    if (!row?.key) return null;
+    const metrics = await snapshotMetrics(row.orgId, row.key);
+    if (!metrics) return null;
+    // Membership or the session may have expired while storage was pending.
+    await requireViewer();
+    const current = await visibleMetrics(db, user.id, data);
+    return current?.orgId === row.orgId && current.key === row.key ? metrics : null;
+  } catch (error) {
+    if (isRedirect(error)) return null;
+    throw error;
+  }
 }
