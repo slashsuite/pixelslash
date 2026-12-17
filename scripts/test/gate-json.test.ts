@@ -2,39 +2,76 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 
-// gate.json at the root lists the steps a local gate runs. It must run what CI's `gate` job runs, in the
-// same order, so a change to one without the other fails here. Machine setup is not a gate step.
-const machineSetup = new Set(["rustup toolchain install"]);
-
 const root = join(import.meta.dirname, "../..");
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+type Job = Record<string, unknown>;
 
-function ciRuns(): string[] {
-  const ci: unknown = Bun.YAML.parse(readFileSync(join(root, ".github/workflows/ci.yml"), "utf8"));
-  const jobs = isRecord(ci) ? ci.jobs : undefined;
-  const gate = isRecord(jobs) ? jobs.gate : undefined;
-  if (!isRecord(gate)) throw new Error("ci.yml has no gate job");
-  const runs = list(gate.steps).filter(
-    (s): s is Record<string, unknown> & { run: string } =>
-      isRecord(s) && typeof s.run === "string" && !machineSetup.has(s.run.trim()),
-  );
-  // gate.json runs every step from the root, so a CI step with its own directory would not match.
-  const elsewhere = runs.filter((s) => s["working-directory"] !== undefined).map((s) => s.run);
-  expect(elsewhere).toEqual([]);
-  return runs.map((s) => s.run.trim());
+function isRecord(value: unknown): value is Job {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function gateRuns(): string[] {
-  const gate: unknown = JSON.parse(readFileSync(join(root, "gate.json"), "utf8"));
-  return list(isRecord(gate) ? gate.steps : undefined).map((s) =>
-    isRecord(s) && typeof s.run === "string" ? s.run : "",
-  );
+function record(value: unknown): Job {
+  if (!isRecord(value)) {
+    throw new Error("Expected a mapping");
+  }
+  return value;
 }
+
+function workflow(name: string) {
+  return record(Bun.YAML.parse(readFileSync(join(root, ".github/workflows", name), "utf8")));
+}
+
+const reporting = workflow("audit.yml");
+const local = record(JSON.parse(readFileSync(join(root, "gate.json"), "utf8")));
+const gate = record(record(workflow("ci.yml").jobs).gate);
+const audit = record(record(reporting.jobs).audit);
+
+// Action steps and machine setup are outside the local gate.
+function commands(job: Job) {
+  if (!Array.isArray(job.steps)) throw new Error("Missing steps");
+  return job.steps.map(record).flatMap((step) => {
+    const run = typeof step.run === "string" ? step.run.trim() : undefined;
+    if (!run || run === "rustup toolchain install") return [];
+    expect(step["working-directory"]).toBeUndefined();
+    expect(step.if).toBeUndefined();
+    return [{ run, step }];
+  });
+}
+
+// Stub command exits without running the workflows or contacting the registry.
+function succeeds(job: Job, exits: Record<string, number>) {
+  const failed = commands(job).some(
+    ({ run, step }) => (exits[run] ?? 0) !== 0 && !step["continue-on-error"],
+  );
+  return !failed || job["continue-on-error"] === true;
+}
+
+const runs = (job: Job) => commands(job).map((step) => step.run);
 
 test("gate.json runs what CI's gate job runs, in the same order", () => {
-  const ci = ciRuns();
-  expect(ci.length).toBeGreaterThan(0);
-  expect(gateRuns()).toEqual(ci);
+  expect(runs(local)).toEqual(runs(gate));
+  expect(runs(gate).join("\n")).not.toMatch(/\baudit\b/);
+});
+
+for (const [name, job] of Object.entries({ local, gate })) {
+  test(`${name} ignores npm advisories but blocks on tests and both Rust checks`, () => {
+    expect(succeeds(job, { "bun run audit": 1 })).toBe(true);
+    for (const run of [
+      "bun run test",
+      "cargo deny --manifest-path engines/wasm/Cargo.toml --locked check",
+      "cargo deny --manifest-path engines/wasm/native/Cargo.toml --locked check",
+    ]) {
+      expect(succeeds(job, { [run]: 1 })).toBe(false);
+    }
+  });
+}
+
+test("daily and manual audits on main report failures", () => {
+  expect(reporting.on).toEqual({ schedule: [{ cron: "37 5 * * *" }], workflow_dispatch: null });
+  expect(reporting.permissions).toEqual({ contents: "read" });
+  expect(audit.if).toBe("github.ref == 'refs/heads/main'");
+  expect(commands(audit).map(({ step }) => step)).toEqual([
+    { run: "bun install --frozen-lockfile" },
+    { name: "audit", run: "bun run audit" },
+  ]);
+  expect(succeeds(audit, { "bun run audit": 1 })).toBe(false);
 });

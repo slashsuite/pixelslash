@@ -10,3 +10,19 @@ export { measureMetrics } from "./metrics-walk.ts";
 export { MASK_COLOR, maskLocators, measureIgnore, toImageRects } from "./page-areas.ts";
 export type { SnapshotEntry, SnapshotManifest } from "./snapshot.ts";
 export { unmatchedTally } from "./unmatched.ts";
+
+import type { Page } from "playwright";
+
+// The CLI and the independently bundled helper must find the same recorder on this page.
+const recorder = Symbol.for("pixelslash.walkthrough");
+type RecordingPage = Page & { [recorder]?: (name: string) => Promise<void> };
+
+export function bindSteps(page: RecordingPage, record: (name: string) => Promise<void>): void {
+  page[recorder] = record;
+}
+
+export async function step(page: RecordingPage, name: string): Promise<void> {
+  const record = page[recorder];
+  if (!record) throw new Error("step requires the page supplied by pixelslash walkthrough");
+  await record(name);
+}

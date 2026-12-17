@@ -23,6 +23,7 @@ import { useComparison } from "#/components/use-comparison";
 import { type CommitRef, type DecisionState, useDecision } from "#/lib/use-decision";
 import { useRefreshWhile } from "#/lib/use-refresh-while";
 import { useReviewKeys } from "#/lib/use-review-keys";
+import { SHOT_PRELOAD_MS, useNextShotPrefetch } from "#/lib/use-next-shot-prefetch";
 import { useWalk } from "#/lib/use-walk";
 import { usePanelFold } from "#/lib/use-panel-fold";
 import { getSnapshotPage, reviewShot } from "#/server/fns";
@@ -32,8 +33,12 @@ type ShotPage = Awaited<ReturnType<typeof getSnapshotPage>>;
 
 export const Route = createFileRoute("/projects/$projectId/builds/$buildId_/snapshots/$snapshotId")(
   {
-    loader: ({ params }) =>
+    // Remote changes without a local invalidation can be unseen for up to 15 seconds.
+    preloadStaleTime: SHOT_PRELOAD_MS,
+    preloadGcTime: SHOT_PRELOAD_MS,
+    loader: ({ params, abortController }) =>
       getSnapshotPage({
+        signal: abortController.signal,
         data: {
           projectId: params.projectId,
           buildId: params.buildId,
@@ -182,6 +187,7 @@ function ShotCrumbs({ data }: { data: ShotPage }) {
  * viewer scrolls the page once to it (`OpenOnChange`), and the explanation is a scroll up.
  */
 function ViewerStage({
+  viewer,
   data,
   comparison,
   flag,
@@ -193,6 +199,7 @@ function ViewerStage({
   flag: ReturnType<typeof useFlagDraft>;
   ignore: ReturnType<typeof useIgnoreDraft>;
   panel: PanelToggle | null;
+  viewer: ReturnType<typeof useNextShotPrefetch>;
 }) {
   const { snapshot, images } = data;
   const { view, bases, shown, ignored } = comparison;
@@ -202,28 +209,34 @@ function ViewerStage({
       <CompositionFocus>
         <AiExplanation snapshot={snapshot} />
         <RegionNotesProvider notes={snapshot.aiReview?.regions ?? []}>
-          <SnapshotViewer
-            snapshotId={snapshot.id}
-            bases={bases}
-            name={snapshot.name}
-            mainUrl={images.main}
-            branchUrl={images.branch}
-            diffUrl={images.diff}
-            result={snapshot.diffResult}
-            removed={snapshot.diffStatus === "removed"}
-            composition={snapshot.composition}
-            marks={flag.marks}
-            onDraw={flag.onDraw ?? ignore.onDraw}
-            ignored={ignored}
-            view={view}
-            panel={panel}
-          />
+          <div ref={viewer} className="contents">
+            <SnapshotViewer
+              snapshotId={snapshot.id}
+              bases={bases}
+              name={snapshot.name}
+              mainUrl={images.main}
+              branchUrl={images.branch}
+              diffUrl={images.diff}
+              result={snapshot.diffResult}
+              removed={snapshot.diffStatus === "removed"}
+              composition={snapshot.composition}
+              marks={flag.marks}
+              onDraw={flag.onDraw ?? ignore.onDraw}
+              ignored={ignored}
+              view={view}
+              panel={panel}
+            />
+          </div>
         </RegionNotesProvider>
         <CompositionPanel composition={snapshot.composition} />
         <A11yPanel diff={snapshot.a11yDiff} />
       </CompositionFocus>
     </Stack>
   );
+}
+
+function prefetchTarget(data: ShotPage, busy: boolean, error: string | null) {
+  return busy || error || data.snapshot.aiPending ? null : data.nextId;
 }
 
 function SnapshotPage() {
@@ -256,6 +269,12 @@ function SnapshotPage() {
     blocked: focusDecideNote,
   });
 
+  const viewer = useNextShotPrefetch(
+    project.id,
+    build.id,
+    snapshot.id,
+    prefetchTarget(data, busy, error),
+  );
   const parts = { data, comparison, flag, ignore };
   const crumbs = <ShotCrumbs data={data} />;
   const actions = {
@@ -293,7 +312,7 @@ function SnapshotPage() {
         asideLabel="Review panel"
         aside={folded ? null : <SideColumn {...parts} reviewable={reviewable} />}
       >
-        <ViewerStage {...parts} panel={toggle} />
+        <ViewerStage viewer={viewer} {...parts} panel={toggle} />
       </FullBleedLayout>
       {help && <ShortcutHelp onClose={() => setHelp(false)} />}
     </Page>

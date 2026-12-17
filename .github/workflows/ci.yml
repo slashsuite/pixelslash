@@ -10,7 +10,7 @@ on:
   pull_request:
   push:
     branches: [main]
-  # Daily, so a new npm advisory on main fails the audit step without waiting for the next pull request.
+  # Keep daily coverage of the full gate. npm advisories run separately in audit.yml.
   schedule:
     - cron: "17 5 * * *"
   workflow_dispatch:
@@ -63,8 +63,6 @@ jobs:
       # read-only token (pull_request_target, workflow_run, a comment). Needs no install.
       - run: bun scripts/check-workflows.ts .github/workflows/*.yml
       - run: bun install --frozen-lockfile
-      # The npm advisories for every installed package.
-      - run: bun run audit
       # Run from packages/engine: the browser must match the `playwright` capture launches.
       - name: Install the Playwright browser
         uses: ./.github/actions/playwright

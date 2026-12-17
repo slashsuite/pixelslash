@@ -47,3 +47,6 @@ export type SnapshotEntry = {
  * `manifest.json`, which `pixelslash upload` takes as it is.
  */
 export function snapshot(page: Page, name: string, opts?: SnapshotOptions): Promise<SnapshotEntry>;
+
+/** Record a named checkpoint on the page supplied by pixelslash walkthrough. */
+export function step(page: Page, name: string): Promise<void>;
