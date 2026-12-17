@@ -181,8 +181,8 @@ export async function loadSnapshotMetrics(
     const row = await visibleMetrics(db, user.id, data);
     if (!row?.key) return null;
     const metrics = await snapshotMetrics(row.orgId, row.key);
-    // Membership or the session may have expired while storage was pending.
     if (!metrics) return null;
+    // Membership or the session may have expired while storage was pending.
     await requireViewer();
     const current = await visibleMetrics(db, user.id, data);
     return current?.orgId === row.orgId && current.key === row.key ? metrics : null;
