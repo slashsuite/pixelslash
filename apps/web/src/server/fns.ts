@@ -27,7 +27,7 @@ import {
 } from "./env";
 import { buildPageFor } from "./build-page";
 import { serverUrl } from "./server-url";
-import { loadSnapshotPage } from "./snapshot-page";
+import { loadSnapshotPage, loadSnapshotMetrics } from "./snapshot-page";
 import { field, or404 } from "./input";
 import { acceptBuildAs, reviewShotAs } from "./review-fns";
 import { requireViewer, viewer } from "./session";
@@ -179,12 +179,18 @@ export const getBuildPage = createServerFn()
   .validator((d: unknown) => ({ projectId: field(d, "projectId"), buildId: field(d, "buildId") }))
   .handler(async ({ data }) => buildPageFor(database(), await requireViewer(), data));
 
+const snapshotInput = (d: unknown) => ({
+  projectId: field(d, "projectId"),
+  buildId: field(d, "buildId"),
+  snapshotId: field(d, "snapshotId"),
+});
+
+export const getSnapshotMetrics = createServerFn({ method: "POST" })
+  .validator(snapshotInput)
+  .handler(async ({ data }) => loadSnapshotMetrics(database(), requireViewer, data));
+
 export const getSnapshotPage = createServerFn()
-  .validator((d: unknown) => ({
-    projectId: field(d, "projectId"),
-    buildId: field(d, "buildId"),
-    snapshotId: field(d, "snapshotId"),
-  }))
+  .validator(snapshotInput)
   .handler(async ({ data }) => loadSnapshotPage(database(), requireViewer, data));
 
 export const reviewShot = createServerFn({ method: "POST" })

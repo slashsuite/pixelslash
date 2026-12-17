@@ -1,3 +1,4 @@
+import { useLayoutMetrics } from "#/components/use-layout-metrics";
 import { Breadcrumbs, FullBleedLayout, Stack } from "@slashsuite/ui-react";
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { useCallback, useMemo, useState } from "react";
@@ -127,6 +128,7 @@ function Flake({ data }: { data: ShotPage }) {
 
 /** The right-hand column: the side panel, the flag and an open flaky shot on top, the rest under Tools. */
 function SideColumn({
+  metrics,
   data,
   comparison,
   flag,
@@ -137,6 +139,7 @@ function SideColumn({
   comparison: ReturnType<typeof useComparison>;
   flag: ReturnType<typeof useFlagDraft>;
   ignore: ReturnType<typeof useIgnoreDraft>;
+  metrics: ReturnType<typeof useLayoutMetrics>;
   reviewable: boolean;
 }) {
   const { project, build, snapshot } = data;
@@ -150,7 +153,7 @@ function SideColumn({
         options={data.diffOptions}
         reviewable={reviewable}
         status={build.status}
-        metrics={data.metrics}
+        metrics={metrics}
         twins={data.twins}
         tools={hasTools(data) ? <ShotTools data={data} ignore={ignore} /> : null}
       >
@@ -275,6 +278,7 @@ function SnapshotPage() {
     snapshot.id,
     prefetchTarget(data, busy, error),
   );
+  const metrics = useLayoutMetrics(data);
   const parts = { data, comparison, flag, ignore };
   const crumbs = <ShotCrumbs data={data} />;
   const actions = {
@@ -310,7 +314,7 @@ function SnapshotPage() {
           />
         }
         asideLabel="Review panel"
-        aside={folded ? null : <SideColumn {...parts} reviewable={reviewable} />}
+        aside={folded ? null : <SideColumn metrics={metrics} {...parts} reviewable={reviewable} />}
       >
         <ViewerStage viewer={viewer} {...parts} panel={toggle} />
       </FullBleedLayout>
