@@ -1,4 +1,4 @@
-import type { PartTimer } from "#/server/server-timing";
+import { type PartTimer, timeIf } from "#/server/server-timing";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { inChunks } from "./chunks";
 import type { Db } from "./db";
@@ -46,9 +46,9 @@ const wait = (waiting: Waiting, baselineId: string, ids: string[]) =>
  * The baseline shots of one hop, on the same branch and not this build: another branch ends the walk.
  * The ids are sent in parts: beside them the statement binds the project, the branch and the build.
  */
-function readLinks(db: Db, build: Build, ids: string[], timer?: PartTimer) {
+function readLinks(db: Db, build: Build, ids: string[], onChunk?: () => void) {
   return inChunks(ids, 3, (part) => {
-    timer?.count?.("approvalQueries", 1);
+    onChunk?.();
     return db
       .select({
         id: snapshots.id,
@@ -115,14 +115,21 @@ export async function pixelsOf(
 ): Promise<Map<string, string>> {
   const wanted = new Set(keys);
   const owners = [...new Set(keys.flatMap((key) => ownerOf(key) ?? []))];
+  if (timer?.count) {
+    timer.count("approvalPixelsKeys", wanted.size);
+    timer.count("approvalPixelsOwners", owners.length);
+    timer.count("approvalPixelsChunks", 0);
+  }
   // Each statement binds the owning builds and nothing else.
   const rows = await inChunks(owners, 0, (part) => {
     timer?.count?.("approvalQueries", 1);
+    timer?.count?.("approvalPixelsChunks", 1);
     return db
       .select({ imageKey: snapshots.imageKey, imageSha256: snapshots.imageSha256 })
       .from(snapshots)
       .where(inArray(snapshots.buildId, part));
   });
+  timer?.count?.("approvalPixelsRows", rows.length);
   const out = new Map<string, string>();
   for (const key of wanted) {
     const hash = hashOfKey(key);
@@ -150,6 +157,7 @@ async function firstHop(db: Db, buildId: string, timer?: PartTimer) {
     })
     .from(buildShots)
     .where(and(eq(buildShots.buildId, buildId), eq(buildShots.diffStatus, "unchanged")));
+  timer?.count?.("approvalFirstHopRows", rows.length);
   const waiting: Waiting = new Map();
   const mainKeys = new Map<string, string | null>();
   for (const row of rows) {
@@ -182,12 +190,39 @@ async function walkChain(
   rule: ChainRule & { timer?: PartTimer | undefined },
 ) {
   const { timer } = rule;
+  let restMs: number | undefined;
+  const readHop = async (ids: string[], n: number) => {
+    if (!timer) return readLinks(db, build, ids);
+    const name = `approvalHop${n < 5 ? n : "Rest"}`;
+    timer.count?.(`${name}Ids`, ids.length);
+    const read = () =>
+      readLinks(db, build, ids, () => {
+        timer.count?.("approvalQueries", 1);
+        timer.count?.(`${name}Chunks`, 1);
+      });
+    let links: Link[];
+    if (n < 5) {
+      links = await timer.time(`buildView.${name}`, read);
+    } else if (timer.intervals) {
+      const began = timer.intervals.now();
+      try {
+        links = await read();
+      } finally {
+        restMs = (restMs ?? 0) + (timer.intervals.now() - began);
+      }
+    } else {
+      // A timer without interval support can count late reads but cannot sum their durations.
+      links = await read();
+    }
+    timer.count?.(`${name}Rows`, links.length);
+    return links;
+  };
   /** Hop `n` of the walk: read the links the shots wait on, settle or pass them on, then hop again. */
   const hop = async (waiting: Waiting, n: number): Promise<void> => {
     if (n >= MAX_HOPS || waiting.size === 0) return;
     const next: Waiting = new Map();
     timer?.count?.("approvalHops", 1);
-    const links = await readLinks(db, build, [...waiting.keys()], timer);
+    const links = await readHop([...waiting.keys()], n);
     for (const link of links) {
       const ids = waiting.get(link.id) ?? [];
       if (rule.settles(link)) rule.settle(link, ids);
@@ -196,7 +231,11 @@ async function walkChain(
     }
     await hop(next, n + 1);
   };
-  await hop(start, 0);
+  try {
+    await hop(start, 0);
+  } finally {
+    if (restMs !== undefined) timer?.intervals?.record("buildView.approvalHopRest", restMs);
+  }
 }
 
 /** An unchanged shot and the baseline shot it matched. */
@@ -240,9 +279,15 @@ export async function approvedEarlier(
 ): Promise<Map<string, ApprovedEarlier>> {
   const found = new Map<string, ApprovedEarlier>();
 
-  const defaultBranch = knownDefaultBranch ?? (await defaultBranchOf(db, build.projectId, timer));
+  const defaultBranch =
+    knownDefaultBranch ??
+    (await timeIf(timer, "buildView.approvalDefaultBranch", () =>
+      defaultBranchOf(db, build.projectId, timer),
+    ));
   if (defaultBranch === undefined || build.branch === defaultBranch) return found;
-  const { waiting, mainKeys } = await firstHop(db, build.id, timer);
+  const { waiting, mainKeys } = await timeIf(timer, "buildView.approvalFirstHop", () =>
+    firstHop(db, build.id, timer),
+  );
   const settled: Array<{ id: string; link: Link }> = [];
   const settle = (link: Link, ids: string[]) => {
     for (const id of ids) settled.push({ id, link });
@@ -262,7 +307,10 @@ export async function approvedEarlier(
     const { current, approved } = mainKeysOf(entry);
     return current && approved && current !== approved ? [current, approved] : [];
   });
-  const pixels = keys.length > 0 ? await pixelsOf(db, keys, timer) : new Map<string, string>();
+  const pixels =
+    keys.length > 0
+      ? await timeIf(timer, "buildView.approvalPixels", () => pixelsOf(db, keys, timer))
+      : new Map<string, string>();
   for (const entry of settled) {
     const { id: snapshotId, buildId, commitSha, reviewedBy, reviewedAt } = entry.link;
     const { current, approved } = mainKeysOf(entry);
