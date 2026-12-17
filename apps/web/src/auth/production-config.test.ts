@@ -18,6 +18,7 @@ type ReadConfig = {
   r2_buckets: Entry[];
   queues: { producers?: Entry[] };
   routes: unknown;
+  observability: unknown;
   vars: Entry;
 };
 
@@ -77,6 +78,14 @@ describe("env.production", () => {
     for (const name of SECRETS) expect(prod.vars).not.toHaveProperty(name);
   });
 
+  test("turns on Workers traces at full sampling and keeps Workers Logs on", () => {
+    expect(prod.observability).toMatchObject({
+      enabled: true,
+      logs: { enabled: true },
+      traces: { enabled: true, head_sampling_rate: 1 },
+    });
+  });
+
   test("passes the production build's stub guard", () => {
     const vars = Object.fromEntries(Object.entries(prod.vars).map(([k, v]) => [k, String(v)]));
     expect(githubStubRefusal("production", vars)).toBeNull();
@@ -89,5 +98,7 @@ describe("env.production", () => {
     expect(top.routes).toBeUndefined();
     expect(top.vars["PIXELSLASH_PUBLIC_URL"]).toBe("");
     expect(read("e2e").routes).toBeUndefined();
+    expect(top.observability).toEqual({ enabled: true });
+    expect(read("e2e").observability).toEqual({ enabled: true });
   });
 });
