@@ -1,3 +1,4 @@
+import { holdReloads } from "#/lib/stale-chunk";
 import { Breadcrumbs, Callout, ListLayout, Text } from "@slashsuite/ui-react";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
@@ -38,7 +39,7 @@ function useAcceptAll(projectId: string, buildId: string) {
   const acceptAll = async () => {
     setError(null);
     try {
-      await acceptBuild({ data: { projectId, buildId } });
+      await holdReloads(acceptBuild({ data: { projectId, buildId } }));
       await router.invalidate();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

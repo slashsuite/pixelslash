@@ -1,3 +1,4 @@
+import { holdReloads } from "#/lib/stale-chunk";
 import { Breadcrumbs, Callout, Cluster, ListLayout, Text } from "@slashsuite/ui-react";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -67,7 +68,9 @@ function useWalk(ran: Ran[]) {
     setBusy(true);
     try {
       // The member's own decision, on its own build's row: the build page shows the same.
-      await reviewShot({ data: { projectId: group.projectId, snapshotId: shot.id, state } });
+      await holdReloads(
+        reviewShot({ data: { projectId: group.projectId, snapshotId: shot.id, state } }),
+      );
       const from = walk.findIndex((step) => step.shot.id === shot.id);
       const later = walk.slice(from + 1).find(waits);
       if (later) setFocusId(later.shot.id);

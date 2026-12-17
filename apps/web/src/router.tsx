@@ -3,10 +3,17 @@ import {
   createRouter as createTanStackRouter,
   type ErrorComponentProps,
   Link,
+  useRouter,
 } from "@tanstack/react-router";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Page } from "#/components/ui";
 import { reportBrowserError } from "#/lib/sentry-browser";
+import {
+  handlePreloadError,
+  isStaleChunkError,
+  reloadOnce,
+  reloadPending,
+} from "#/lib/stale-chunk";
 import { routeTree } from "./routeTree.gen";
 
 const SERVER_ONLY = /^\/(auth|api|images)\//;
@@ -30,13 +37,27 @@ function Links({ children }: { children: ReactNode }) {
 
 /** The page a route's error lands on: also reported to Sentry, when this deployment has a DSN (PS-227). */
 function RouteError({ error, reset }: ErrorComponentProps) {
-  useEffect(() => reportBrowserError(error), [error]);
+  const router = useRouter();
+  const stale = isStaleChunkError(error);
+  const [failed, setFailed] = useState<unknown>();
+  useEffect(() => {
+    if (reloadPending() || (stale && reloadOnce(target(router)))) return;
+    reportBrowserError(error);
+    if (stale) queueMicrotask(() => setFailed(error));
+  }, [error, router, stale]);
+  if (reloadPending() || (stale && failed !== error)) return null;
   return (
     <Page>
       <ErrorPage onRetry={reset} />
     </Page>
   );
 }
+
+function target(router: { latestLocation: { href: string } }) {
+  return new URL(router.latestLocation.href, window.location.origin).href;
+}
+
+let preloadListener: ((event: Event) => void) | undefined;
 
 export function getRouter() {
   // The router asks this before it restores or resets the window on a render. The document load's
@@ -62,6 +83,12 @@ export function getRouter() {
     InnerWrap: Links,
   });
 
+  if (typeof window !== "undefined") {
+    if (preloadListener) window.removeEventListener("vite:preloadError", preloadListener);
+    preloadListener = (event) =>
+      handlePreloadError(event, router.state.status === "pending", target(router));
+    window.addEventListener("vite:preloadError", preloadListener);
+  }
   return router;
 }
 

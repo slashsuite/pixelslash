@@ -7,6 +7,7 @@ import {
   type DecisionState,
   useDecision,
 } from "#/lib/use-decision";
+import { reloadOnce } from "#/lib/stale-chunk";
 import { act, renderHook, waitFor } from "#/test/render";
 
 const reported = vi.hoisted(() => [] as unknown[]);
@@ -81,6 +82,22 @@ describe("deciding on the shot on screen", () => {
     expect(calls).toEqual(["review accepted"]);
     await waitFor(() => expect(hook.current.error).toBe("build is errored"));
     expect(hook.current.busy).toBe(false);
+  });
+
+  it("holds a recovery reload until the pending review settles", async () => {
+    const review = Promise.withResolvers<DecisionReply>();
+    const { hook } = mount(() => review.promise);
+    const assign = vi.spyOn(window.location, "assign").mockImplementation(() => {});
+    try {
+      await act(async () => hook.current.decide("accepted"));
+      expect(reloadOnce("/build")).toBe(true);
+      expect(assign).not.toHaveBeenCalled();
+      await act(async () => review.resolve(reply("passed", null)));
+      expect(assign).toHaveBeenCalledExactlyOnceWith("/build");
+    } finally {
+      assign.mockRestore();
+      sessionStorage.clear();
+    }
   });
 
   it("a second key while the first is in flight is ignored", async () => {
