@@ -1,5 +1,7 @@
-import { describe, expect, test } from "vitest";
-import { MAX_PARAMS, chunk, inChunks } from "./chunks";
+import { testDb } from "#/test/store";
+import { sql } from "drizzle-orm";
+import { describe, expect, test, vi } from "vitest";
+import { MAX_PARAMS, READS_PER_BATCH, chunk, inBatch, inChunks } from "./chunks";
 
 const ids = (n: number) => Array.from({ length: n }, (_, i) => `id${i}`);
 
@@ -53,5 +55,33 @@ describe("inChunks", () => {
     let reads = 0;
     expect(await inChunks([], 0, async () => [++reads])).toEqual([]);
     expect(reads).toBe(0);
+  });
+});
+
+function reader() {
+  const db = testDb();
+  const batch = vi.spyOn(db, "batch");
+  const read = (items: string[]) =>
+    inBatch(db, items, 3, (part) =>
+      db.select({ id: sql<string>`value` }).from(sql`json_each(${JSON.stringify(part)})`),
+    );
+  return { batch, read };
+}
+
+describe("inBatch", () => {
+  test("skips empty reads and merges three parts in one call, reading duplicate ids once", async () => {
+    const { batch, read } = reader();
+    expect(await read([])).toEqual([]);
+    expect(batch).not.toHaveBeenCalled();
+    const items = ids(250);
+    expect(await read([...items, ...items])).toEqual(items.map((id) => ({ id })));
+    expect(batch.mock.calls.map(([queries]) => queries.length)).toEqual([3]);
+  });
+
+  test("reads overflow in a second batch in part order", async () => {
+    const { batch, read } = reader();
+    const items = ids(READS_PER_BATCH * (MAX_PARAMS - 3) + 1);
+    expect(await read(items)).toEqual(items.map((id) => ({ id })));
+    expect(batch.mock.calls.map(([queries]) => queries.length)).toEqual([READS_PER_BATCH, 1]);
   });
 });

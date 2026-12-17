@@ -1,6 +1,6 @@
 import { type PartTimer, timeIf } from "#/server/server-timing";
 import { and, eq, inArray, ne } from "drizzle-orm";
-import { inChunks } from "./chunks";
+import { inBatch, inChunks } from "./chunks";
 import type { Db } from "./db";
 import { builds, projects, snapshots, users } from "./schema";
 import { effectiveDefaultBranch, parentJoin, parentProjects } from "./effective";
@@ -46,9 +46,9 @@ const wait = (waiting: Waiting, baselineId: string, ids: string[]) =>
  * The baseline shots of one hop, on the same branch and not this build: another branch ends the walk.
  * The ids are sent in parts: beside them the statement binds the project, the branch and the build.
  */
-function readLinks(db: Db, build: Build, ids: string[], onChunk?: () => void) {
-  return inChunks(ids, 3, (part) => {
-    onChunk?.();
+function readLinks(db: Db, build: Build, ids: string[], onChunk?: (startsBatch: boolean) => void) {
+  return inBatch(db, ids, 3, (part, startsBatch) => {
+    onChunk?.(startsBatch);
     return db
       .select({
         id: snapshots.id,
@@ -87,6 +87,7 @@ export async function defaultBranchOf(
   timer?: PartTimer,
 ): Promise<string | undefined> {
   timer?.count?.("approvalQueries", 1);
+  timer?.count?.("approvalCalls", 1);
   const [project] = await db
     .select({ defaultBranch: effectiveDefaultBranch() })
     .from(projects)
@@ -123,6 +124,7 @@ export async function pixelsOf(
   // Each statement binds the owning builds and nothing else.
   const rows = await inChunks(owners, 0, (part) => {
     timer?.count?.("approvalQueries", 1);
+    timer?.count?.("approvalCalls", 1);
     timer?.count?.("approvalPixelsChunks", 1);
     return db
       .select({ imageKey: snapshots.imageKey, imageSha256: snapshots.imageSha256 })
@@ -148,6 +150,7 @@ export async function pixelsOf(
  */
 async function firstHop(db: Db, buildId: string, timer?: PartTimer) {
   timer?.count?.("approvalQueries", 1);
+  timer?.count?.("approvalCalls", 1);
   const rows = await db
     .select({
       id: buildShots.id,
@@ -196,7 +199,8 @@ async function walkChain(
     const name = `approvalHop${n < 5 ? n : "Rest"}`;
     timer.count?.(`${name}Ids`, ids.length);
     const read = () =>
-      readLinks(db, build, ids, () => {
+      readLinks(db, build, ids, (startsBatch) => {
+        if (startsBatch) timer.count?.("approvalCalls", 1);
         timer.count?.("approvalQueries", 1);
         timer.count?.(`${name}Chunks`, 1);
       });

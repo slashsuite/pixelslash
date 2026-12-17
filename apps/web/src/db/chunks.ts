@@ -1,3 +1,5 @@
+import type { RunnableQuery } from "drizzle-orm/runnable-query";
+import type { Db } from "./db";
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 
 /**
@@ -6,6 +8,9 @@ import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
  * stay under it, counting the statement's other parameters.
  */
 export const MAX_PARAMS = 100;
+
+/** Bound the number of statements sent in one D1 read request. */
+export const READS_PER_BATCH = 50;
 
 /**
  * Split `items` into parts that fit one statement: each item binds `perItem` parameters, and the
@@ -30,6 +35,26 @@ export async function inChunks<T, R>(
   const out: R[] = [];
   await inOrder(chunk(items, other), async (part) => {
     out.push(...(await read(part)));
+    return true;
+  });
+  return out;
+}
+
+/** Build one select per part and read bounded batches sequentially, preserving part order. */
+export async function inBatch<T, R>(
+  db: Db,
+  items: readonly T[],
+  other: number,
+  select: (part: T[], startsBatch: boolean) => RunnableQuery<R[], "sqlite">,
+): Promise<R[]> {
+  const parts = chunk(items, other);
+  const out: R[] = [];
+  const starts = parts.filter((_, i) => i % READS_PER_BATCH === 0);
+  await inOrder(starts, async (first, i) => {
+    const at = i * READS_PER_BATCH;
+    const rest = parts.slice(at + 1, at + READS_PER_BATCH);
+    const queries = [select(first, true), ...rest.map((part) => select(part, false))] as const;
+    for (const rows of await db.batch(queries)) out.push(...rows);
     return true;
   });
   return out;
