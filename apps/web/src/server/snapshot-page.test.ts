@@ -7,7 +7,7 @@ import { redirect, isNotFound } from "@tanstack/react-router";
 import { info } from "#/lib/log";
 import { eq } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
-import { members, users } from "#/db/schema";
+import { members } from "#/db/schema";
 import { context, onlyShot, sha, upload } from "#/diff/test-builds";
 import { shot } from "#/diff/test-shots";
 import { must } from "#/test/must";
@@ -154,7 +154,6 @@ test.each([
 async function comparison() {
   const ctx = await context();
   held.store = ctx.deps.store;
-  const user = must((await ctx.db.select().from(users).where(eq(users.id, ctx.userId)))[0]);
   const build = await upload(ctx, {
     branch: "main",
     commit: sha(1),
@@ -162,7 +161,7 @@ async function comparison() {
   });
   const row = await onlyShot(ctx, build);
   const data = { projectId: ctx.projectId, buildId: build.id, snapshotId: row.id };
-  return { ctx, user, data, row };
+  return { ctx, user: ctx.acme.user, data, row };
 }
 
 test("a failing image stage records its duration and stops before baseline lookup", async () => {
@@ -263,7 +262,7 @@ test("three independent reads can start together only after the shot resolves", 
 test("an old entry id opens its materialised shot in the same review order", async () => {
   const { ctx, feature } = await mainThenFeature();
   held.store = ctx.deps.store;
-  const user = must((await ctx.db.select().from(users).where(eq(users.id, ctx.userId)))[0]);
+  const user = ctx.acme.user;
   const snapshotId = await collapse(ctx, feature, "home");
   const load = () =>
     snapshotPageFor(ctx.db, user, { projectId: ctx.projectId, buildId: feature.id, snapshotId });
@@ -285,22 +284,17 @@ test("an old entry id opens its materialised shot in the same review order", asy
   expect(after.previousId).toBeTruthy();
 });
 
-test("metrics reject mismatched IDs and outsiders before reading storage", async () => {
-  const { ctx, user, data } = await comparison();
-  const get = vi.spyOn(storage, "snapshotMetrics");
-  await inOrder(
-    [{ projectId: "other" }, { buildId: "other" }, { snapshotId: "other" }],
-    async (patch) => {
-      expect(await loadSnapshotMetrics(ctx.db, async () => user, { ...data, ...patch })).toBeNull();
-      return true;
-    },
-  );
-  expect(
-    await loadSnapshotMetrics(ctx.db, async () => ({ ...user, id: "other" }), data),
-  ).toBeNull();
-  expect(get).not.toHaveBeenCalled();
-});
-
+test.each(["projectId", "buildId", "snapshotId", "userId"])(
+  "metrics reject a mismatched %s before storage",
+  async (field) => {
+    const { ctx, user, data } = await comparison();
+    const get = vi.spyOn(storage, "snapshotMetrics");
+    const input = { ...data, userId: user.id, [field]: "other" };
+    const viewer = async () => ({ ...user, id: input.userId });
+    expect(await loadSnapshotMetrics(ctx.db, viewer, input)).toBeNull();
+    expect(get).not.toHaveBeenCalled();
+  },
+);
 test("a blocked metrics blob cannot delay the comparison or outlive membership", async () => {
   const { ctx, user, data } = await comparison();
   const started = Promise.withResolvers<void>(),
@@ -318,4 +312,13 @@ test("a blocked metrics blob cannot delay the comparison or outlive membership",
   await ctx.db.delete(members).where(eq(members.userId, user.id));
   release.resolve();
   expect(await metrics).toBeNull();
+});
+
+test("metrics stay hidden if the session expires during the read", async () => {
+  const { ctx, user, data } = await comparison();
+  const viewer = vi
+    .fn()
+    .mockResolvedValueOnce(user)
+    .mockRejectedValueOnce(redirect({ to: "/" }));
+  expect(await loadSnapshotMetrics(ctx.db, viewer, data)).toBeNull();
 });

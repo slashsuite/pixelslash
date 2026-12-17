@@ -286,7 +286,7 @@ export function SidePanel({
   options: DiffOptions;
   reviewable: boolean;
   status: string;
-  /** The layout metrics file (PS-294); null when the shot has none, and then nothing is shown. */
+  /** Layout metrics (PS-294) or the retry button, empty while pending or absent. */
   metrics?: ReactNode;
   /** This shot's twins on the other platforms (PS-295); null or absent when none is in play. */
   twins?: TwinEntry | null;

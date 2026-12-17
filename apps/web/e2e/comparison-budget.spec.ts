@@ -62,9 +62,19 @@ test("both images and review controls work while layout metrics wait", async ({
     }
     await route.continue();
   });
+  const firstId = link!.split("/").at(-1)!;
+  const prefetched = page.waitForEvent(
+    "requestfinished",
+    (request) =>
+      request.method() === "GET" &&
+      request.url().includes("_serverFn") &&
+      request.url().includes("snapshotId") &&
+      !request.url().includes(firstId),
+  );
   try {
     await open(page, link!);
     await started.promise;
+    await prefetched;
     await inOrder(["on main", "on the branch"], async (side) => {
       const image = page.getByRole("img", { name: "first " + side, exact: true });
       await expect(image).toBeVisible();

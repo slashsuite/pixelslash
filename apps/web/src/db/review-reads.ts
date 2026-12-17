@@ -1,5 +1,6 @@
+import { visibleProject } from "./project-read";
 import { shotById } from "./unchanged-shots";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { buildShots } from "./schema-unchanged-shots";
 import { builds, users, projects, members, orgs } from "./schema";
 import { cacheHit } from "./cache-hit";
@@ -89,12 +90,10 @@ export async function visibleMetrics(
     .innerJoin(builds, eq(builds.id, buildShots.buildId))
     .innerJoin(projects, eq(projects.id, builds.projectId))
     .innerJoin(orgs, eq(orgs.id, projects.orgId))
-    .innerJoin(members, eq(members.orgId, orgs.id))
+    .innerJoin(members, eq(members.orgId, projects.orgId))
     .where(
       and(
-        eq(members.userId, userId),
-        isNull(orgs.deletedAt),
-        eq(projects.id, input.projectId),
+        visibleProject(userId, input.projectId),
         eq(builds.id, input.buildId),
         shotById(input.snapshotId),
       ),

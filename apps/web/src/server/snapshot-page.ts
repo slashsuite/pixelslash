@@ -182,7 +182,8 @@ export async function loadSnapshotMetrics(
     if (!row?.key) return null;
     const metrics = await snapshotMetrics(row.orgId, row.key);
     // Membership or the session may have expired while storage was pending.
-    if (!metrics || (await requireViewer()).id !== user.id) return null;
+    if (!metrics) return null;
+    await requireViewer();
     const current = await visibleMetrics(db, user.id, data);
     return current?.orgId === row.orgId && current.key === row.key ? metrics : null;
   } catch (error) {
