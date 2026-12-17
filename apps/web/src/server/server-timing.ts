@@ -11,6 +11,8 @@ import type { BlobStore } from "#/storage/blobs";
 
 /** The part of a timer a lower layer needs: time a step under a name. */
 export type PartTimer = {
+  /** For a single stage made up of disjoint intervals. */
+  intervals?: { now(): number; record(part: string, ms: number): void };
   count?(name: string, n: number): void;
   time<T>(part: string, fn: () => Promise<T>): Promise<T>;
 };

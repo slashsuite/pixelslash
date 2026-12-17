@@ -1,3 +1,4 @@
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { acceptAllSnapshots, buildView } from "#/db/review";
 import { snapshots } from "#/db/schema";
 import { type Ctx, context, rows, sha, upload } from "#/diff/test-builds";
@@ -80,14 +81,14 @@ export function stageBarrier() {
   return { timer, shotStarted, releaseShot, threeStarted, releaseReads, started, peak: () => peak };
 }
 
-export async function scannedApprovalChain() {
+export async function scannedApprovalChain(size = 98, hops = 2, different = true) {
   const ctx = await context();
 
   const feature = (n: number) =>
     upload(ctx, {
       branch: "feature",
       commit: sha(n),
-      shots: ["one", "two"].map((name) => ({ name, png: shot() })),
+      shots: Array.from({ length: size }, (_, i) => ({ name: String(i), png: shot() })),
     });
   const first = await feature(1);
   await acceptAllSnapshots(ctx.db, {
@@ -98,13 +99,22 @@ export async function scannedApprovalChain() {
   // Distinct legacy main keys require a pixel lookup after the approval settles.
   await ctx.db
     .update(snapshots)
-    .set({ mainBaselineKey: "builds/old/main.png" })
+    .set({ mainBaselineKey: `builds/${first.id}/main.png` })
     .where(eq(snapshots.buildId, first.id));
-  await feature(2);
-  const current = await feature(3);
+  await inOrder(
+    Array.from({ length: hops - 1 }, (_, i) => i + 2),
+    async (i) => {
+      await feature(i);
+      return true;
+    },
+  );
+  const current = await feature(hops + 1);
   await ctx.db
     .update(snapshots)
-    .set({ mainBaselineKey: "builds/recent/main.png", a11y: { violations: [] } })
+    .set({
+      mainBaselineKey: `builds/${different ? current.id : first.id}/main.png`,
+      a11y: { violations: [] },
+    })
     .where(eq(snapshots.buildId, current.id));
   const row = must((await rows(ctx, current))[0]);
   return { ctx, first, current, row };
@@ -121,11 +131,34 @@ export const METRICS = {
 
 export async function approvalQueriesWithoutComparison(ctx: Ctx, buildId: string) {
   let queries = 0;
+  const stages: string[] = [];
   await buildView(ctx.db, ctx.projectId, buildId, undefined, {
-    time: (_part, fn) => fn(),
+    time: (part, fn) => {
+      stages.push(part);
+      return fn();
+    },
     count(name, n) {
       if (name === "approvalQueries") queries += n;
     },
   });
-  return queries;
+  return { queries, stages };
 }
+
+export const twoHopCounts = {
+  shots: 98,
+  a11yScanned: 98,
+  a11yQueries: 1,
+  approvalQueries: 6,
+  approvalFirstHopRows: 98,
+  approvalHop0Ids: 98,
+  approvalHop0Chunks: 2,
+  approvalHop0Rows: 98,
+  approvalHop1Ids: 98,
+  approvalHop1Chunks: 2,
+  approvalHop1Rows: 98,
+  approvalPixelsKeys: 2,
+  approvalPixelsOwners: 2,
+  approvalPixelsChunks: 1,
+  approvalPixelsRows: 196,
+  approvalHops: 2,
+};

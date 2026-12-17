@@ -36,6 +36,12 @@ export async function loadSnapshotPage(
   const stagesMs: Record<string, number> = {};
   const counts: Record<string, number> = {};
   const timer: PartTimer = {
+    intervals: {
+      now,
+      record(part, ms) {
+        stagesMs[part] = ms;
+      },
+    },
     count(name, n) {
       counts[name] = (counts[name] ?? 0) + n;
     },

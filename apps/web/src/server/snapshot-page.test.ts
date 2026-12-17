@@ -6,6 +6,7 @@ import {
   clock,
   scannedApprovalChain,
   mainCounts,
+  twoHopCounts,
   buildStages,
   throughShot,
   comparisonClock,
@@ -119,19 +120,23 @@ test("comparison counts scanned shots and two hops back to an earlier approval",
     ctx.db,
     async () => ctx.acme.user,
     { projectId: ctx.projectId, buildId: current.id, snapshotId: row.id },
-    clock(0),
+    clock(1),
   );
   expect(page.snapshot.approvedEarlier?.buildId).toBe(first.id);
   const event: unknown = JSON.parse(must(vi.mocked(info).mock.calls[0])[0]);
-  expect(event).toHaveProperty("counts", {
-    shots: 2,
-    a11yScanned: 2,
-    a11yQueries: 1,
-    approvalQueries: 4,
-    approvalHops: 2,
+  expect(event).toHaveProperty("counts", twoHopCounts);
+  expect(event).toMatchObject({
+    stagesMs: {
+      "buildView.approvalFirstHop": 3,
+      "buildView.approvalHop0": 1,
+      "buildView.approvalHop1": 1,
+      "buildView.approvalPixels": 1,
+    },
   });
   // Without the comparison's known default branch, one more SELECT resolves it.
-  expect(await approvalQueriesWithoutComparison(ctx, current.id)).toBe(5);
+  const { queries, stages } = await approvalQueriesWithoutComparison(ctx, current.id);
+  expect(queries).toBe(7);
+  expect(stages).toContain("buildView.approvalDefaultBranch");
 });
 
 test.each([
