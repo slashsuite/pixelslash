@@ -1,3 +1,4 @@
+import { timeIf, type PartTimer } from "#/server/server-timing";
 import { visibleProject } from "./project-read";
 import { shotById } from "./unchanged-shots";
 import { and, eq } from "drizzle-orm";
@@ -61,21 +62,28 @@ export async function reviewReads(
   db: Db,
   build: typeof builds.$inferSelect,
   comparison?: { defaultBranch: string },
+  timer?: PartTimer,
 ) {
   const buildId = build.id;
-  const shots = db
-    .select(viewColumns())
-    .from(buildShots)
-    .leftJoin(users, eq(users.id, buildShots.reviewedBy))
-    .where(eq(buildShots.buildId, buildId));
+  const shots = () =>
+    timeIf(timer, "buildView.shots", async () => {
+      const rows = await db
+        .select(viewColumns())
+        .from(buildShots)
+        .leftJoin(users, eq(users.id, buildShots.reviewedBy))
+        .where(eq(buildShots.buildId, buildId));
+      timer?.count?.("shots", rows.length);
+      return rows;
+    });
+  const approvals = () =>
+    timeIf(timer, "buildView.approvedEarlier", () =>
+      approvedEarlier(db, build, comparison?.defaultBranch, timer),
+    );
+  const roots = () => timeIf(timer, "buildView.carriedRoots", () => carriedRoots(db, buildId));
   // Commit review already fans out over builds. Only a single comparison has all three slots.
   return comparison
-    ? await readThree(
-        shots,
-        approvedEarlier(db, build, comparison.defaultBranch),
-        carriedRoots(db, buildId),
-      )
-    : ([await shots, await approvedEarlier(db, build), await carriedRoots(db, buildId)] as const);
+    ? await readThree(shots(), approvals(), roots())
+    : ([await shots(), await approvals(), await roots()] as const);
 }
 
 // Resolve membership and the exact displayed shot together, without loading the build's other shots.

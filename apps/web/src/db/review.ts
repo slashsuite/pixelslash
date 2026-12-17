@@ -1,3 +1,4 @@
+import { timeIf, type PartTimer } from "#/server/server-timing";
 import { reviewReads } from "./review-reads";
 import type { A11yDiff } from "@slashsuite/pixelslash-engine/a11y-entry";
 import type { Composition } from "@slashsuite/pixelslash-engine/composition-entry";
@@ -172,39 +173,49 @@ export async function buildView(
   projectId: string,
   buildId: string,
   comparison?: { defaultBranch: string },
+  timer?: PartTimer,
 ): Promise<BuildView> {
-  const [build] = await db
-    .select()
-    .from(builds)
-    .where(and(eq(builds.id, buildId), eq(builds.projectId, projectId)));
+  timer?.count?.("shots", 0);
+  timer?.count?.("a11yScanned", 0);
+  timer?.count?.("a11yQueries", 0);
+  timer?.count?.("approvalQueries", 0);
+  timer?.count?.("approvalHops", 0);
+  const [build] = await timeIf(timer, "buildView.build", () =>
+    db
+      .select()
+      .from(builds)
+      .where(and(eq(builds.id, buildId), eq(builds.projectId, projectId))),
+  );
   if (!build) throw new NotFoundError("build");
-  const [rows, approved, rootOf] = await reviewReads(db, build, comparison);
-  const a11yDiffs = await a11yDiffsOf(db, rows);
-  const now = Date.now();
-  const ordered = rows
-    .map(
-      ({
-        reviewer,
-        aiQueuedAt,
-        a11y: _scan,
-        baselineSnapshotId: _baseline,
-        envFingerprint,
-        ...row
-      }) =>
-        Object.assign(row, {
-          scale: scaleOf(envFingerprint),
-          a11yDiff: a11yDiffs.get(row.id) ?? { state: "off" as const },
-          aiPending: explaining(aiQueuedAt, now),
-          // Queued so long ago that its consumer died: named, not left explaining.
-          aiError:
-            row.aiError ?? (aiQueuedAt && !explaining(aiQueuedAt, now) ? STALE_FAILURE : null),
-          reviewedBy: reviewer,
-          ...rootOf(row.carriedFrom),
-          approvedEarlier: approved.get(row.id) ?? null,
-        }),
-    )
-    .toSorted(inReviewOrder);
-  return { build, snapshots: ordered, summaryPending: explaining(build.aiSummaryQueuedAt, now) };
+  const [rows, approved, rootOf] = await reviewReads(db, build, comparison, timer);
+  const a11yDiffs = await timeIf(timer, "buildView.a11y", () => a11yDiffsOf(db, rows, timer));
+  return timeIf(timer, "buildView.map", async () => {
+    const now = Date.now();
+    const ordered = rows
+      .map(
+        ({
+          reviewer,
+          aiQueuedAt,
+          a11y: _scan,
+          baselineSnapshotId: _baseline,
+          envFingerprint,
+          ...row
+        }) =>
+          Object.assign(row, {
+            scale: scaleOf(envFingerprint),
+            a11yDiff: a11yDiffs.get(row.id) ?? { state: "off" as const },
+            aiPending: explaining(aiQueuedAt, now),
+            // Queued so long ago that its consumer died: named, not left explaining.
+            aiError:
+              row.aiError ?? (aiQueuedAt && !explaining(aiQueuedAt, now) ? STALE_FAILURE : null),
+            reviewedBy: reviewer,
+            ...rootOf(row.carriedFrom),
+            approvedEarlier: approved.get(row.id) ?? null,
+          }),
+      )
+      .toSorted(inReviewOrder);
+    return { build, snapshots: ordered, summaryPending: explaining(build.aiSummaryQueuedAt, now) };
+  });
 }
 
 type ShotDecision = {

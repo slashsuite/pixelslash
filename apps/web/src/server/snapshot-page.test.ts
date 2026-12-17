@@ -7,8 +7,9 @@ import { redirect, isNotFound } from "@tanstack/react-router";
 import { info } from "#/lib/log";
 import { eq } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
-import { members } from "#/db/schema";
-import { context, onlyShot, sha, upload } from "#/diff/test-builds";
+import { acceptAllSnapshots } from "#/db/review";
+import { members, snapshots } from "#/db/schema";
+import { context, onlyShot, rows, sha, upload } from "#/diff/test-builds";
 import { shot } from "#/diff/test-shots";
 import { must } from "#/test/must";
 import { loadSnapshotMetrics, loadSnapshotPage, snapshotPageFor } from "./snapshot-page";
@@ -59,16 +60,43 @@ function clock(step: number) {
   return () => tick++ * step;
 }
 
+const mainCounts = {
+  shots: 1,
+  a11yScanned: 0,
+  a11yQueries: 0,
+  approvalQueries: 0,
+  approvalHops: 0,
+};
+const buildStages = {
+  "buildView.build": 1,
+  "buildView.shots": 3,
+  "buildView.approvedEarlier": 2,
+  "buildView.carriedRoots": 1,
+  "buildView.a11y": 1,
+  "buildView.map": 1,
+  buildView: 13,
+};
+const throughShot = [
+  "project",
+  "buildView",
+  "buildView.build",
+  "buildView.shots",
+  "buildView.approvedEarlier",
+  "buildView.carriedRoots",
+  "buildView.a11y",
+  "buildView.map",
+  "currentShotId",
+];
+
 function comparisonClock() {
   // Freeze each group at its first completion so I/O may finish in any order.
-  // The final pair includes two successive flake stages, both inside ticks 26 to 30.
+  // The final pair includes two successive flake stages, both inside ticks 38 to 42.
   const tick = clock(1);
   return () => {
     const n = tick();
-    if (n >= 27 && n <= 30) return 27;
-    if (n < 9 || n >= 25) return n;
-    if (n >= 15 && n < 19) return Math.min(n, 17);
-    return n - Math.max(0, ((n - (n >= 19 ? 19 : 9)) % 6) - 3);
+    if (n >= 39 && n <= 42) return 39;
+    for (const end of [11, 24, 29, 34]) if (n >= end && n <= end + (end === 29 ? 1 : 2)) return end;
+    return n;
   };
 }
 
@@ -77,32 +105,41 @@ test("concurrent comparison requests log only their own elapsed time and complet
   vi.mocked(info).mockClear();
   const viewer = async () => user;
   const now = comparisonClock();
+  const missingClock = comparisonClock();
   const [page, missing] = await Promise.all([
     loadSnapshotPage(ctx.db, viewer, data, now),
-    loadSnapshotPage(ctx.db, viewer, { ...data, snapshotId: "private-id" }, clock(2)).catch(
-      (error: unknown) => error,
-    ),
+    loadSnapshotPage(
+      ctx.db,
+      viewer,
+      { ...data, snapshotId: "private-id" },
+      () => missingClock() * 2,
+    ).catch((error: unknown) => error),
   ]);
   expect(isNotFound(missing)).toBe(true);
   expect(page.snapshot.id).toBe(row.id);
   expect(page).not.toHaveProperty("metrics");
   expect(info).toHaveBeenCalledTimes(2);
-  expect(info).toHaveBeenCalledWith(
-    JSON.stringify({
-      event: "snapshot_page_timing",
-      status: "not_found",
-      totalMs: 18,
-      stagesMs: { auth: 2, project: 2, buildView: 2, currentShotId: 2 },
-    }),
-  );
+  expect(vi.mocked(info).mock.calls.map(([line]): unknown => JSON.parse(line))).toContainEqual({
+    event: "snapshot_page_timing",
+    status: "not_found",
+    totalMs: 42,
+    counts: mainCounts,
+    stagesMs: {
+      auth: 2,
+      project: 2,
+      ...Object.fromEntries(Object.entries(buildStages).map(([key, value]) => [key, value * 2])),
+      currentShotId: 2,
+    },
+  });
   expect(vi.mocked(info).mock.calls.map(([line]): unknown => JSON.parse(line))).toContainEqual({
     event: "snapshot_page_timing",
     status: "ok",
-    totalMs: 31,
+    totalMs: 43,
+    counts: mainCounts,
     stagesMs: {
       auth: 1,
       project: 1,
-      buildView: 1,
+      ...buildStages,
       currentShotId: 1,
       twins: 3,
       changeSet: 2,
@@ -117,6 +154,49 @@ test("concurrent comparison requests log only their own elapsed time and complet
       signFlakeOrNull: 0,
     },
   });
+});
+
+test("comparison counts scanned shots and two hops back to an earlier approval", async () => {
+  const ctx = await context();
+  held.store = ctx.deps.store;
+  const feature = (n: number) =>
+    upload(ctx, {
+      branch: "feature",
+      commit: sha(n),
+      shots: ["one", "two"].map((name) => ({ name, png: shot() })),
+    });
+  const first = await feature(1);
+  await acceptAllSnapshots(ctx.db, {
+    projectId: ctx.projectId,
+    buildId: first.id,
+    userId: ctx.userId,
+  });
+  await feature(2);
+  const current = await feature(3);
+  await ctx.db
+    .update(snapshots)
+    .set({ a11y: { violations: [] } })
+    .where(eq(snapshots.buildId, current.id));
+  const row = must((await rows(ctx, current))[0]);
+  vi.mocked(info).mockClear();
+  const page = await loadSnapshotPage(
+    ctx.db,
+    async () => ctx.acme.user,
+    { projectId: ctx.projectId, buildId: current.id, snapshotId: row.id },
+    clock(0),
+  );
+  expect(page.snapshot.approvedEarlier?.buildId).toBe(first.id);
+  expect(vi.mocked(info).mock.calls.map(([line]): unknown => JSON.parse(line))).toEqual([
+    {
+      event: "snapshot_page_timing",
+      status: "ok",
+      totalMs: 0,
+      stagesMs: expect.objectContaining(
+        Object.fromEntries(Object.keys(buildStages).map((key) => [key, 0])),
+      ),
+      counts: { shots: 2, a11yScanned: 2, a11yQueries: 1, approvalQueries: 3, approvalHops: 2 },
+    },
+  ]);
 });
 
 test.each([
@@ -146,6 +226,7 @@ test.each([
         status,
         totalMs: 0,
         stagesMs: { auth: 0 },
+        counts: {},
       }),
     ],
   ]);
@@ -178,11 +259,12 @@ test("a failing image stage records its duration and stops before baseline looku
     {
       event: "snapshot_page_timing",
       status: "error",
-      totalMs: 15,
+      totalMs: 27,
+      counts: mainCounts,
       stagesMs: {
         auth: 1,
         project: 1,
-        buildView: 1,
+        ...buildStages,
         currentShotId: 1,
         twins: 3,
         changeSet: 2,
@@ -197,8 +279,8 @@ test("project, build and shot checks finish before any comparison reads", async 
   await inOrder(
     [
       [{ ...user, id: "outsider" }, data, ["project"]],
-      [user, { ...data, buildId: "missing" }, ["project", "buildView"]],
-      [user, { ...data, snapshotId: "missing" }, ["project", "buildView", "currentShotId"]],
+      [user, { ...data, buildId: "missing" }, ["project", "buildView", "buildView.build"]],
+      [user, { ...data, snapshotId: "missing" }, throughShot],
     ] as const,
     async ([viewer, input, expected]) => {
       const started: string[] = [];
@@ -226,6 +308,7 @@ function stageBarrier() {
   const timer: PartTimer = {
     async time(part, fn) {
       started.push(part);
+      if (part.startsWith("buildView.")) return fn();
       active++;
       peak = Math.max(peak, active);
       try {
@@ -234,7 +317,7 @@ function stageBarrier() {
           await releaseShot.promise;
         }
         if (active === 3) threeStarted.resolve();
-        if (started.length > 3) await releaseReads.promise;
+        if (started.length > throughShot.length) await releaseReads.promise;
         return await fn();
       } finally {
         active--;
@@ -250,10 +333,10 @@ test("three independent reads can start together only after the shot resolves", 
     stageBarrier();
   const page = snapshotPageFor(ctx.db, user, data, timer);
   await shotStarted.promise;
-  expect(started).toEqual(["project", "buildView", "currentShotId"]);
+  expect(started).toEqual(throughShot);
   releaseShot.resolve();
   await threeStarted.promise;
-  expect(started.slice(3)).toEqual(["twins", "changeSet", "imageUrls"]);
+  expect(started.slice(throughShot.length)).toEqual(["twins", "changeSet", "imageUrls"]);
   releaseReads.resolve();
   await page;
   expect(peak()).toBe(3);
