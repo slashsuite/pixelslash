@@ -1,3 +1,4 @@
+import { holdReloads } from "#/lib/stale-chunk";
 import {
   Breadcrumbs,
   Callout,
@@ -99,7 +100,7 @@ function BranchPage() {
   const onReview = async (snapshotId: string, state: "accepted" | "rejected") => {
     setError(null);
     try {
-      await reviewShot({ data: { projectId: project.id, snapshotId, state } });
+      await holdReloads(reviewShot({ data: { projectId: project.id, snapshotId, state } }));
       await router.invalidate();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

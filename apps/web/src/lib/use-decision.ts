@@ -1,3 +1,4 @@
+import { holdReloads } from "#/lib/stale-chunk";
 import { isRedirect } from "@tanstack/react-router";
 import { useCallback, useRef, useState } from "react";
 import type { ShotRef } from "#/db/change-set";
@@ -120,7 +121,7 @@ export function useDecision(opts: Options) {
       inFlight.current = true;
       setBusy(true);
       setError(null);
-      review(state)
+      holdReloads(review(state))
         .then(
           (reply) => {
             try {
