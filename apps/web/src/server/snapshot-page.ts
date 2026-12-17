@@ -34,7 +34,11 @@ export async function loadSnapshotPage(
 ) {
   const started = now();
   const stagesMs: Record<string, number> = {};
+  const counts: Record<string, number> = {};
   const timer: PartTimer = {
+    count(name, n) {
+      counts[name] = (counts[name] ?? 0) + n;
+    },
     async time(part, fn) {
       const start = now();
       try {
@@ -58,7 +62,13 @@ export async function loadSnapshotPage(
     throw error;
   } finally {
     info(
-      JSON.stringify({ event: "snapshot_page_timing", status, totalMs: now() - started, stagesMs }),
+      JSON.stringify({
+        event: "snapshot_page_timing",
+        status,
+        totalMs: now() - started,
+        stagesMs,
+        counts,
+      }),
     );
   }
 }
@@ -68,7 +78,7 @@ async function comparisonFor(db: Db, user: User, data: SnapshotPageInput, timer?
     or404(getProjectWithOrg(db, user.id, data.projectId)),
   );
   const view = await timeIf(timer, "buildView", () =>
-    or404(buildView(db, project.id, data.buildId, { defaultBranch: project.defaultBranch })),
+    or404(buildView(db, project.id, data.buildId, { defaultBranch: project.defaultBranch }, timer)),
   );
   // An entry's id still opens its shot once the shot has a row of its own.
   const walk = walkAround(

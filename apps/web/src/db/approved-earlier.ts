@@ -1,3 +1,4 @@
+import type { PartTimer } from "#/server/server-timing";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { inChunks } from "./chunks";
 import type { Db } from "./db";
@@ -45,9 +46,10 @@ const wait = (waiting: Waiting, baselineId: string, ids: string[]) =>
  * The baseline shots of one hop, on the same branch and not this build: another branch ends the walk.
  * The ids are sent in parts: beside them the statement binds the project, the branch and the build.
  */
-function readLinks(db: Db, build: Build, ids: string[]) {
-  return inChunks(ids, 3, (part) =>
-    db
+function readLinks(db: Db, build: Build, ids: string[], timer?: PartTimer) {
+  return inChunks(ids, 3, (part) => {
+    timer?.count?.("approvalQueries", 1);
+    return db
       .select({
         id: snapshots.id,
         buildId: snapshots.buildId,
@@ -69,8 +71,8 @@ function readLinks(db: Db, build: Build, ids: string[]) {
           eq(builds.branch, build.branch),
           ne(builds.id, build.id),
         ),
-      ),
-  );
+      );
+  });
 }
 
 type Link = Awaited<ReturnType<typeof readLinks>>[number];
@@ -79,7 +81,12 @@ type Link = Awaited<ReturnType<typeof readLinks>>[number];
 const approves = (link: Link) =>
   (link.diffStatus === "changed" || link.diffStatus === "new") && link.reviewState === "accepted";
 
-export async function defaultBranchOf(db: Db, projectId: string): Promise<string | undefined> {
+export async function defaultBranchOf(
+  db: Db,
+  projectId: string,
+  timer?: PartTimer,
+): Promise<string | undefined> {
+  timer?.count?.("approvalQueries", 1);
   const [project] = await db
     .select({ defaultBranch: effectiveDefaultBranch() })
     .from(projects)
@@ -101,16 +108,21 @@ const hashOfKey = (imageKey: string) => /^images\/([0-9a-f]{64})\.png$/.exec(ima
  * writing build (indexed), so it never scans the table. A key with no known owner or hash (a row
  * older than the hash column) is left out, and its shot reads as not changed.
  */
-export async function pixelsOf(db: Db, keys: string[]): Promise<Map<string, string>> {
+export async function pixelsOf(
+  db: Db,
+  keys: string[],
+  timer?: PartTimer,
+): Promise<Map<string, string>> {
   const wanted = new Set(keys);
   const owners = [...new Set(keys.flatMap((key) => ownerOf(key) ?? []))];
   // Each statement binds the owning builds and nothing else.
-  const rows = await inChunks(owners, 0, (part) =>
-    db
+  const rows = await inChunks(owners, 0, (part) => {
+    timer?.count?.("approvalQueries", 1);
+    return db
       .select({ imageKey: snapshots.imageKey, imageSha256: snapshots.imageSha256 })
       .from(snapshots)
-      .where(inArray(snapshots.buildId, part)),
-  );
+      .where(inArray(snapshots.buildId, part));
+  });
   const out = new Map<string, string>();
   for (const key of wanted) {
     const hash = hashOfKey(key);
@@ -127,7 +139,8 @@ export async function pixelsOf(db: Db, keys: string[]): Promise<Map<string, stri
  * a row-less shot waits on its base, the build its pixels came from; the links after it are rows.
  * A masked match (`maskedMatch`) may not be the pixels its baseline was approved with: it waits on nothing.
  */
-async function firstHop(db: Db, buildId: string) {
+async function firstHop(db: Db, buildId: string, timer?: PartTimer) {
+  timer?.count?.("approvalQueries", 1);
   const rows = await db
     .select({
       id: buildShots.id,
@@ -162,12 +175,19 @@ type ChainRule = {
  * a link that `settles` ends the walk for the shots on it (the rule's `settle` is told), one that `passes`
  * hands them to its own baseline, any other ends it with nothing.
  */
-async function walkChain(db: Db, build: Build, start: Waiting, rule: ChainRule) {
+async function walkChain(
+  db: Db,
+  build: Build,
+  start: Waiting,
+  rule: ChainRule & { timer?: PartTimer | undefined },
+) {
+  const { timer } = rule;
   /** Hop `n` of the walk: read the links the shots wait on, settle or pass them on, then hop again. */
   const hop = async (waiting: Waiting, n: number): Promise<void> => {
     if (n >= MAX_HOPS || waiting.size === 0) return;
     const next: Waiting = new Map();
-    const links = await readLinks(db, build, [...waiting.keys()]);
+    timer?.count?.("approvalHops", 1);
+    const links = await readLinks(db, build, [...waiting.keys()], timer);
     for (const link of links) {
       const ids = waiting.get(link.id) ?? [];
       if (rule.settles(link)) rule.settle(link, ids);
@@ -216,11 +236,13 @@ export async function approvedEarlier(
   db: Db,
   build: Build,
   knownDefaultBranch?: string,
+  timer?: PartTimer,
 ): Promise<Map<string, ApprovedEarlier>> {
   const found = new Map<string, ApprovedEarlier>();
-  const defaultBranch = knownDefaultBranch ?? (await defaultBranchOf(db, build.projectId));
+
+  const defaultBranch = knownDefaultBranch ?? (await defaultBranchOf(db, build.projectId, timer));
   if (defaultBranch === undefined || build.branch === defaultBranch) return found;
-  const { waiting, mainKeys } = await firstHop(db, build.id);
+  const { waiting, mainKeys } = await firstHop(db, build.id, timer);
   const settled: Array<{ id: string; link: Link }> = [];
   const settle = (link: Link, ids: string[]) => {
     for (const id of ids) settled.push({ id, link });
@@ -230,7 +252,7 @@ export async function approvedEarlier(
     passes: (link) => link.diffStatus === "unchanged" && !maskedMatch(link),
     settle,
   };
-  await walkChain(db, build, waiting, rule);
+  await walkChain(db, build, waiting, { ...rule, timer });
   // Shots whose main image key differs from the approving shot's: their pixels are compared.
   const mainKeysOf = ({ id, link }: (typeof settled)[number]) => ({
     current: mainKeys.get(id) ?? null,
@@ -240,7 +262,7 @@ export async function approvedEarlier(
     const { current, approved } = mainKeysOf(entry);
     return current && approved && current !== approved ? [current, approved] : [];
   });
-  const pixels = keys.length > 0 ? await pixelsOf(db, keys) : new Map<string, string>();
+  const pixels = keys.length > 0 ? await pixelsOf(db, keys, timer) : new Map<string, string>();
   for (const entry of settled) {
     const { id: snapshotId, buildId, commitSha, reviewedBy, reviewedAt } = entry.link;
     const { current, approved } = mainKeysOf(entry);
