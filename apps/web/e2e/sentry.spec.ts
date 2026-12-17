@@ -1,3 +1,4 @@
+import { CHANGED, SHA_MAIN, SHA_WORK, WHITE, uploadBuild } from "./api-upload";
 import { expect, open, test } from "./fixtures";
 import { SENTRY_INGEST, SERVER } from "./ports";
 
@@ -49,4 +50,52 @@ test("a browser error reaches Sentry with release and environment, and no cookie
   for (const secret of [COOKIE_SECRET, TOKEN, PNG, "ps_session"]) {
     expect(text, `the envelope carries ${secret}`).not.toContain(secret);
   }
+});
+
+const shots = (png: Buffer) => ["first", "second"].map((name) => ({ name, png }));
+function reviewLink(href: string | null) {
+  if (!href) throw new Error("Missing review link");
+  return href;
+}
+
+test("review Next reports image readiness without signed image queries", async ({
+  page,
+  provision,
+}) => {
+  const { projectId, token } = await provision();
+  await uploadBuild(token, { branch: "main", commitSha: SHA_MAIN }, shots(WHITE));
+  const build = await uploadBuild(
+    token,
+    { branch: "work", commitSha: SHA_WORK, mergeBaseSha: SHA_MAIN, ancestorShas: [SHA_MAIN] },
+    shots(CHANGED),
+  );
+  await open(page, `/projects/${projectId}/builds/${build}`);
+  const href = reviewLink(
+    await page.getByRole("link", { name: "Review next" }).getAttribute("href"),
+  );
+  const signed = page.waitForRequest(
+    (request) => request.url().includes("/images/orgs/") && request.url().includes("sig="),
+  );
+  await open(page, href);
+  await signed;
+  await expect
+    .poll(async () =>
+      (await envelopes()).some((text) => text.includes(href) && text.includes("pageload")),
+    )
+    .toBe(true);
+  const before = (await envelopes()).length;
+  await page.getByRole("button", { name: "Next shot" }).click();
+  await expect(page.getByTestId("position")).toHaveText("shot 2 of 2");
+  await expect
+    .poll(async () =>
+      (await envelopes()).slice(before).find((text) => text.includes("ui.review.next")),
+    )
+    .toContain("review next");
+  const sent = (await envelopes())
+    .slice(before)
+    .filter((text) => text.includes("ui.review.next"))
+    .join("\n");
+  expect(sent).toContain("image_count");
+  expect(sent).toMatch(/"prefetched":\{[^}]*"value":true/);
+  expect(sent).not.toMatch(/\?|(?:exp|sig)=/);
 });
