@@ -111,7 +111,9 @@
     // `CLOUDFLARE_ENV=production`: pixelslash.dev (PS-277). A named env, so the top level above keeps
     // the placeholder D1 id (and the local state `vite dev` and the unnamed build key on) and `vite dev`,
     // the e2e build and the LAN self-host never see a real id or a route. Bindings and vars are not
-    // inherited by an env, so they repeat here; `main`, the flags, the cron and observability are.
+    // inherited by an env, so they repeat here; `main`, the flags and the cron are. Observability is
+    // inherited too, except here: production sets its own to add Workers traces (per-request spans,
+    // a D1 query each), so a slow page reads from its spans. Logs stay on as at the top level.
     // It is still a production build to `src/auth/stub-guard.ts` (only `e2e` is the test build).
     // Build and deploy it as `apps/web/README.md`, "Deploy to Cloudflare", says.
     "production": {
@@ -120,6 +122,11 @@
       // Worker custom domains: Cloudflare creates the DNS record and the certificate itself. A
       // hostname must have no DNS record before the first deploy. The app is the apex, its only host.
       "routes": [{ "pattern": "pixelslash.dev", "custom_domain": true }],
+      "observability": {
+        "enabled": true,
+        "logs": { "enabled": true },
+        "traces": { "enabled": true, "head_sampling_rate": 1 },
+      },
       "d1_databases": [
         {
           "binding": "DB",
