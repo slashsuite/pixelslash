@@ -16,6 +16,7 @@ export const mainCounts = {
   a11yScanned: 0,
   a11yQueries: 0,
   approvalQueries: 0,
+  approvalCalls: 0,
   approvalHops: 0,
 };
 export const buildStages = {
@@ -131,6 +132,7 @@ export const METRICS = {
 
 export async function approvalQueriesWithoutComparison(ctx: Ctx, buildId: string) {
   let queries = 0;
+  let calls = 0;
   const stages: string[] = [];
   await buildView(ctx.db, ctx.projectId, buildId, undefined, {
     time: (part, fn) => {
@@ -139,9 +141,10 @@ export async function approvalQueriesWithoutComparison(ctx: Ctx, buildId: string
     },
     count(name, n) {
       if (name === "approvalQueries") queries += n;
+      if (name === "approvalCalls") calls += n;
     },
   });
-  return { queries, stages };
+  return { queries, calls, stages };
 }
 
 export const twoHopCounts = {
@@ -149,6 +152,7 @@ export const twoHopCounts = {
   a11yScanned: 98,
   a11yQueries: 1,
   approvalQueries: 6,
+  approvalCalls: 4,
   approvalFirstHopRows: 98,
   approvalHop0Ids: 98,
   approvalHop0Chunks: 2,

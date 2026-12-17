@@ -23,6 +23,7 @@ test("late approval reads add up and matching main keys skip pixels", async () =
     a11yScanned: 1,
     a11yQueries: 1,
     approvalQueries: 8,
+    approvalCalls: 8,
     approvalHops: 7,
     approvalFirstHopRows: 1,
     approvalHopRestIds: 2,

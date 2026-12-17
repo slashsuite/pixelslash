@@ -134,8 +134,9 @@ test("comparison counts scanned shots and two hops back to an earlier approval",
     },
   });
   // Without the comparison's known default branch, one more SELECT resolves it.
-  const { queries, stages } = await approvalQueriesWithoutComparison(ctx, current.id);
+  const { queries, calls, stages } = await approvalQueriesWithoutComparison(ctx, current.id);
   expect(queries).toBe(7);
+  expect(calls).toBe(5);
   expect(stages).toContain("buildView.approvalDefaultBranch");
 });
 

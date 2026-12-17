@@ -6,6 +6,7 @@ import { type Uploads, rows, sha, upload } from "#/diff/test-builds";
 import { RED, shot } from "#/diff/test-shots";
 import { sha256Bytes } from "#/lib/crypto";
 import { orgBlobs } from "#/storage/blobs";
+import { decidedOf } from "./approved-earlier";
 import { snapshotDiffOptions } from "./builds";
 import { heldImages } from "./held-images";
 import { listBuilds } from "./build-list";
@@ -71,7 +72,22 @@ describe(`a build of ${SHOTS} shots on a local D1 (ob 1773)`, () => {
     // The build page.
     const view = await buildView(ctx.db, ctx.projectId, second.id);
     expect(view.snapshots).toHaveLength(SHOTS);
-    expect(view.snapshots.every((s) => s.approvedEarlier?.buildId === first.id)).toBe(true);
+    const accepted = new Map((await rows(ctx, first)).map((s) => [s.name, s.id]));
+    for (const s of view.snapshots) {
+      expect(s.approvedEarlier).toMatchObject({
+        snapshotId: must(accepted.get(s.name)),
+        buildId: first.id,
+        commitSha: sha(2),
+        reviewedBy: "ada",
+        mainChangedSince: false,
+      });
+      expect(s.approvedEarlier?.reviewedAt).toBeInstanceOf(Date);
+    }
+    const open = (await rows(ctx, second)).map((s) => ({
+      id: s.id,
+      baselineSnapshotId: must(s.baselineSnapshotId),
+    }));
+    expect(await decidedOf(ctx.db, second, open)).toEqual(new Set(view.snapshots.map((s) => s.id)));
     const shotNames = [...new Set(view.snapshots.map((s) => s.name))];
     expect(await overrideChanges(ctx.db, ctx.userId, ctx.projectId, shotNames)).toEqual([]);
 
