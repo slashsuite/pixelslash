@@ -81,7 +81,62 @@ function pair(main: Checkpoint[], branch: Checkpoint[]) {
   return pairs;
 }
 
-async function report(out: string, pairs: ReturnType<typeof pair>) {
+const comparisonScript = `
+const players=document.querySelectorAll("video");
+const steps=[...document.querySelectorAll("td button")];
+const views=[...document.querySelectorAll("input[name=view]")];
+let selected=steps[0];
+for(const video of players){
+  video.onerror=()=>{
+    video.hidden=true;
+    video.nextElementSibling.hidden=false;
+  };
+  if(video.error)video.onerror();
+}
+document.getElementById("play").onclick=()=>{
+  for(const video of players)if(!video.error)video.play().catch(()=>{ /* Pause or seek can interrupt play. */ });
+};
+document.getElementById("pause").onclick=()=>players.forEach(video=>video.pause());
+function render(view,seek){
+  for(const choice of views){
+    choice.checked=choice===view;
+    document.getElementById(choice.value).hidden=!choice.checked;
+  }
+  const number=steps.indexOf(selected)+1;
+  if(seek){
+    for(const item of steps)item.setAttribute("aria-pressed",String(item===selected));
+    const times=[Number(selected.dataset.main),Number(selected.dataset.branch)];
+    players.forEach((video,i)=>{
+      video.pause();
+      if(!video.error)video.currentTime=times[i];
+    });
+    const result=selected.closest("tr").cells[1].textContent;
+    document.querySelector("[aria-live]").textContent="Step "+number+" of "+steps.length+": "+selected.textContent+". "+result+". Before "+times[0].toFixed(1)+" s, after "+times[1].toFixed(1)+" s.";
+  }
+  history.replaceState(null,"","#step="+number+"&view="+view.value);
+}
+function restore(){
+  const hash=new URLSearchParams(location.hash.slice(1));
+  const step=steps[Number(hash.get("step"))-1];
+  if(step)selected=step;
+  render(views.find(v=>v.value===hash.get("view"))??views.find(v=>v.checked)??views[0],!!step||!selected.hasAttribute("aria-pressed"));
+}
+for(const step of steps)step.onclick=()=>{
+  selected=step;
+  render(views.find(v=>v.checked),true);
+};
+for(const view of views)view.onchange=()=>render(view,false);
+window.onhashchange=restore;
+restore();
+for(const link of document.links){
+  if(link.protocol==="data:"){
+    const bytes=Uint8Array.from(atob(link.href.split(",")[1]),c=>c.charCodeAt(0));
+    link.href=URL.createObjectURL(new Blob([bytes],{type:"image/png"}));
+  }
+}
+`;
+
+async function report(out: string, pairs: ReturnType<typeof pair>, io: Io) {
   const rows: string[] = [];
   await inOrder(pairs, async ({ a, b }) => {
     const left = "main/" + a.png;
@@ -97,24 +152,75 @@ async function report(out: string, pairs: ReturnType<typeof pair>) {
     <td>${diff.changed ? "Changed" : "Unchanged"}${sizes}</td><td><a href="${left}">Main</a> · <a href="${right}">Branch</a> ${diff.overlay ? `· <a href="${overlay}">Diff</a>` : ""}</td></tr>`);
     return true;
   });
-  await writeFile(
-    join(out, "report.html"),
-    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Walkthrough | PixelSlash</title>
-<style>body{font:16px system-ui;margin:4vw;color:#192537;background:#f7f8fb}section{display:grid;grid-template-columns:1fr 1fr;gap:2vw}video{width:100%;display:block;margin-top:8px;background:black}table{width:100%;border-collapse:collapse;background:white}th,td{text-align:left;padding:12px;border-bottom:1px solid #dce1e9}button,a{font:inherit;color:#173fb7}button{cursor:pointer;background:none;border:0;padding:0;text-align:left;overflow-wrap:anywhere}tr:has([aria-pressed=true]){background:#e3edff}</style>
-<h1>Walkthrough</h1><section><strong>Main<video controls src="main/video.webm"></video></strong><strong>Branch<video controls src="branch/video.webm"></video></strong></section>
-<p>Select a step to pause both videos at its checkpoint. Only PNGs are compared. Review motion by eye.</p>
+  const views = [
+    {
+      id: "side",
+      label: "Side by side",
+      panel: ["main", "branch"]
+        .map((side, i) => {
+          const label = i === 0 ? "Before: Main" : "After: Branch";
+          return `<div><strong>${label}</strong><video aria-label="${label}" controls src="${side}/video.webm"></video>
+      <p hidden>${label} unavailable. Could not load ${side}/video.webm.</p></div>`;
+        })
+        .join(""),
+    },
+  ];
+  const html = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Walkthrough | PixelSlash</title>
+<style>
+body{font:16px/1.5 system-ui;margin:auto;padding:clamp(12px,3vw,40px);max-width:1240px;color:#192537;background:#f7f8fb;overflow-wrap:anywhere}
+h1{font-size:1rem;margin:0 auto 0 0}
+header,fieldset,nav{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+fieldset{border:none;padding:0;margin:0}legend{float:left;font-weight:600}
+section:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+video:not([hidden]){width:100%;margin-top:6px;background:black;border-radius:8px;display:block}
+table{width:100%;border-collapse:collapse;background:white}
+th,td{text-align:left;padding:10px;border-bottom:1px solid #dce1e9}
+button,a{font:inherit;color:#173fb7}
+button{cursor:pointer;background:white;border:1px solid #bac6dc;border-radius:6px;padding:6px 12px;text-align:left;overflow-wrap:anywhere}
+td button{border:none;padding:4px 0;background:none;text-decoration:underline}
+tr:has([aria-pressed=true]){background:#e3edff}
+[aria-live]{font-weight:600}
+footer{font-size:14px;margin-top:16px}
+@media(max-width:639px){section:not([hidden]){grid-template-columns:minmax(0,1fr);gap:8px}th,td{padding:6px}header{justify-content:space-between}table{table-layout:fixed}th:nth-child(2){width:34%}}
+</style>
+<header><h1>Walkthrough</h1>
+<fieldset><legend>View</legend>${views.map(({ id, label }, i) => `<label><input type="radio" name="view" value="${id}" ${i === 0 ? "checked" : ""}> ${label}</label>`).join("")}</fieldset>
+<nav><button id="play">Play both</button><button id="pause">Pause both</button></nav></header>
+<p aria-live="polite"></p>
+${views.map(({ id, panel }, i) => `<section id="${id}" ${i ? "hidden" : ""}>${panel}</section>`).join("")}
+<p>Select a step to pause both videos at its checkpoint.</p>
 <table><thead><tr><th>Step</th><th>Checkpoint</th><th>Images</th></tr></thead><tbody>${rows.join("")}</tbody></table>
-<script>
-const [main,branch]=document.querySelectorAll("video");
-const buttons=document.querySelectorAll("button");
-function seek(video,time){video.pause();video.currentTime=Number(time)}
-for(const button of buttons) button.onclick=()=>{
-  for(const item of buttons)item.setAttribute("aria-pressed",String(item===button));
-  seek(main,button.dataset.main);
-  seek(branch,button.dataset.branch);
-};
-</script>`,
-  );
+<footer>Only PNGs are compared. Review motion by eye.</footer>
+<script>${comparisonScript}</script>`;
+  await writeFile(join(out, "report.html"), html);
+  await writeFile(join(out, "report-standalone.html"), embed(html, out, io));
+}
+
+// Stream one asset at a time. Match only generated tags, never text in step names.
+async function* embed(html: string, out: string, io: Io) {
+  let offset = 0;
+  for (const match of html.matchAll(/<(?:video [^>]*src|a href)="([^"]+)"/g)) {
+    const path = match[1];
+    if (!path) continue;
+    const start = match.index + match[0].length - path.length - 1;
+    yield html.slice(offset, start);
+    const file = Bun.file(join(out, path));
+    const video = path.endsWith(".webm");
+    if (video && file.size > 50_000_000)
+      io.stderr.write(
+        `warning: embedding ${path} (${(file.size / 1e6).toFixed(1)} MB) in report-standalone.html\n`,
+      );
+    yield video ? "data:video/webm;base64," : "data:image/png;base64,";
+    // Complete triples keep padding confined to the final chunk.
+    for (let i = 0; i < file.size; i += 3 * 1024 * 1024) {
+      yield file
+        .slice(i, i + 3 * 1024 * 1024)
+        .arrayBuffer()
+        .then((bytes) => Buffer.from(bytes).toString("base64"));
+    }
+    offset = start + path.length;
+  }
+  yield html.slice(offset);
 }
 
 function isScriptModule(value: unknown): value is { default: Script } {
@@ -164,11 +270,12 @@ export async function runWalkthrough(argv: string[], io: Io): Promise<number> {
     return 1;
   }
   try {
-    await report(out, pairs);
+    await report(out, pairs, io);
   } catch (error) {
     await rm(out, { recursive: true, force: true });
     throw error;
   }
   io.stdout.write(`report: ${pathToFileURL(join(out, "report.html")).href}\n`);
+  io.stdout.write(`standalone: ${pathToFileURL(join(out, "report-standalone.html")).href}\n`);
   return 0;
 }
