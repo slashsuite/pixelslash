@@ -737,9 +737,9 @@ still included.
 
 The default Side by side view shows Before (Main) and After (Branch). Play or
 pause both together, or use either player's controls. The URL fragment saves
-the selected step and view, for example `#step=2&view=side`. Each step shows
-the result and both times. Select a step to pause each recording near its settled
-viewport PNG. Each manifest records seconds from page creation using the host's
+the selected step and view, for example `#step=2&view=side`. The status line names
+the selected step, its result and both times. Select a step to pause each
+recording near its settled viewport PNG. Each manifest records seconds from page creation using the host's
 monotonic clock, independent of the page clock. Video positions are approximate.
 Only checkpoint PNGs are pixel-diffed. Review motion between checkpoints by eye.
 Changes exit 0, recording or script failures and step mismatches exit 1, and

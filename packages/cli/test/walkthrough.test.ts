@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
+import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 import { run } from "../src/run.ts";
 import { capture, cleanup, tmp } from "./support.ts";
 
@@ -147,8 +148,7 @@ test("portable Cart and Checkout comparison supports keyboard, playback, reload 
   await copyFile(join(result.out, "report-standalone.html"), portable);
   const browser = await chromium.launch();
   try {
-    const context = await browser.newContext();
-    const page = await context.newPage();
+    const page = await browser.newPage();
     await page.goto(pathToFileURL(portable).href);
     const view = page.getByRole("radio", { name: "Side by side" });
     expect(await view.isChecked()).toBe(true);
@@ -214,18 +214,13 @@ test("portable Cart and Checkout comparison supports keyboard, playback, reload 
     expect(await times()).toEqual(start);
     const links = page.getByRole("link");
     expect(await links.count()).toBeGreaterThanOrEqual(5);
-    await Promise.all(
-      (await links.all()).map(async (link) => {
-        const png = await page.context().newPage();
-        await png.goto((await link.getAttribute("href")) ?? "");
-        try {
-          await png.waitForLoadState();
-          expect(await png.getByRole("img").isVisible()).toBe(true);
-        } finally {
-          await png.close();
-        }
-      }),
-    );
+    await inOrder(await links.all(), async (link) => {
+      await link.click();
+      await page.waitForURL(/^blob:/);
+      await page.getByRole("img").waitFor();
+      await page.goBack();
+      return true;
+    });
     await page.setViewportSize({ width: 390, height: 844 });
     const [before, after] = await Promise.all(players.map((player) => player.boundingBox()));
     expect(after?.y).toBeGreaterThanOrEqual((before?.y ?? 0) + (before?.height ?? 0));
