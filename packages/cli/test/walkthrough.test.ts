@@ -169,16 +169,42 @@ test("portable Cart and Checkout comparison supports keyboard, playback, reload 
           ),
         )
         .toEqual([true, true]);
+    // One circuit: a radio group, four buttons, five links and five stops per
+    // Chromium video. Leave four extra stops for native controls and wraparound.
+    const tabLimit = 1 + 4 + 5 + 2 * 5 + 4;
     const activate = async (target: typeof view, key = "Enter") => {
-      await expect
-        .poll(
-          async () => {
-            await page.keyboard.press("Tab");
-            return target.evaluate((el: { matches(s: string): boolean }) => el.matches(":focus"));
+      const path: string[] = [];
+      const advance = async (): Promise<void> => {
+        await page.keyboard.press("Tab");
+        const stop = await target.evaluate(
+          (el: {
+            matches(selector: string): boolean;
+            ownerDocument: {
+              activeElement: {
+                tagName: string;
+                getAttribute(name: string): string | null;
+                textContent: string | null;
+              } | null;
+            };
+          }) => {
+            if (el.matches(":focus")) return null;
+            const active = el.ownerDocument.activeElement;
+            if (!active) return "no focus";
+            const label =
+              active.getAttribute("aria-label") ??
+              active.getAttribute("value") ??
+              active.textContent?.trim().slice(0, 40);
+            return `${active.tagName} ${label ?? ""}`;
           },
-          { interval: 10 },
-        )
-        .toBe(true);
+        );
+        if (stop === null) return;
+        path.push(stop);
+        if (path.length === tabLimit) {
+          throw new Error(`Tab never reached ${target.toString()}: ${path.join(" -> ")}`);
+        }
+        return advance();
+      };
+      await advance();
       await page.keyboard.press(key);
     };
     await paused();
