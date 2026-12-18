@@ -1,10 +1,13 @@
-import { getRouteApi, useRouter } from "@tanstack/react-router";
+import { getRouteApi, type MakeRouteMatchUnion, useRouter } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { basesOf, chosenBase } from "./viewer-bases";
+import { formatNumber, formatPercent } from "./format";
 import { startNextShotSpan } from "./sentry-browser";
 import { shotLocation, useWalk } from "./use-walk";
 
 export const SHOT_PRELOAD_MS = 15_000;
 
+const snapshotRoute = "/projects/$projectId/builds/$buildId_/snapshots/$snapshotId";
 const root = getRouteApi("__root__");
 
 function allowed() {
@@ -17,7 +20,7 @@ export function useNextShotPrefetch(
   projectId: string,
   buildId: string,
   current: string,
-  { nextId, enabled }: { nextId: string | null; enabled: boolean },
+  { nextId, enabled, overlay }: { nextId: string | null; enabled: boolean; overlay: boolean },
 ) {
   const viewer = useRef<HTMLDivElement>(null);
   const router = useRouter();
@@ -33,7 +36,7 @@ export function useNextShotPrefetch(
         traceNext(
           router,
           router.buildLocation(shotLocation(projectId, buildId, id)).pathname,
-          warm.current(),
+          !overlay && warm.current(),
         );
       }
       walk(id);
@@ -124,7 +127,9 @@ function usePreload(
     const path = router.buildLocation(target).pathname;
     let stopped = false;
     let idle: number | undefined;
+    const prefetched: HTMLImageElement[] = [];
     function stop() {
+      for (const image of prefetched) image.removeAttribute("src");
       stopped = true;
       if (idle !== undefined) window.cancelIdleCallback(idle);
       router.clearCache({
@@ -151,17 +156,15 @@ function usePreload(
         if (stopped) return;
         idle = window.requestIdleCallback(() => {
           if (stopped || !allowed() || router.state.isLoading || !node.isConnected) return;
-          const active = node.querySelectorAll("img");
-          if (
-            active.length !== images.length ||
-            images.some((image, i) => active[i] !== image || image.src !== sources[i])
-          )
-            return;
-          void router.preloadRoute(target).then((matches) => {
-            const match = matches?.find((entry) => entry.pathname === path);
-            if (!stopped && match?.status === "success") {
-              warm.current = () => !stopped && stillCached(router, match.id, match.updatedAt);
-            }
+          if (!sameImages(node, images, sources)) return;
+          void router.preloadRoute(target).then(async (matches) => {
+            const match = matches?.find(
+              (entry): entry is SnapshotMatch =>
+                entry.pathname === path && entry.routeId === snapshotRoute,
+            );
+            if (stopped || !allowed() || match?.status !== "success") return;
+            if (!(await decodeDefaultPanes(match, prefetched)) || stopped) return;
+            warm.current = () => !stopped && stillCached(router, match.id, match.updatedAt);
           });
         });
       },
@@ -175,6 +178,38 @@ function usePreload(
       stop();
     };
   }, [viewer, warm, router, projectId, buildId, current, next, login]);
+}
+
+function sameImages(node: HTMLDivElement, images: HTMLImageElement[], sources: string[]) {
+  const active = node.querySelectorAll("img");
+  return (
+    active.length === images.length &&
+    images.every((image, i) => active[i] === image && image.src === sources[i])
+  );
+}
+
+type SnapshotMatch = Extract<MakeRouteMatchUnion, { routeId: typeof snapshotRoute }>;
+
+async function decodeDefaultPanes(match: SnapshotMatch, prefetched: HTMLImageElement[]) {
+  if (!match.loaderData) return false;
+  const { build, baselineBuild, snapshot, images } = match.loaderData;
+  const bases = basesOf(
+    { branch: build.branch, baselineBuild, snapshot, images },
+    { number: formatNumber, percent: formatPercent },
+  );
+  for (const src of new Set([chosenBase(bases, null).mainUrl, images.branch])) {
+    if (!src) continue;
+    const image = new Image();
+    image.src = src;
+    prefetched.push(image);
+  }
+  try {
+    await Promise.all(prefetched.map((image) => image.decode()));
+    return prefetched.length > 0;
+  } catch {
+    // A failed or cancelled download leaves Next cold.
+    return false;
+  }
 }
 
 // The router invalidates the cached copy, not the match returned by preloadRoute.
