@@ -257,6 +257,8 @@ function SnapshotPage() {
 
   const { viewer, go } = useNextShotPrefetch(project.id, build.id, snapshot.id, {
     nextId,
+    // Overlay can carry over to Next and needs a diff outside the default pair.
+    overlay: comparison.view.mode === "overlay",
     enabled: !busy && !error && !snapshot.aiPending,
   });
   const openHelp = useCallback(() => setHelp(true), []);

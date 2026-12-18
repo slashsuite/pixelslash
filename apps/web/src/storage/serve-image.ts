@@ -1,3 +1,4 @@
+import { info } from "#/lib/log";
 import { METRICS_SUFFIX } from "@slashsuite/pixelslash-engine/metrics-entry";
 import type { BlobStore } from "./blobs";
 import { verifySignedImagePath } from "./signed";
@@ -22,6 +23,7 @@ export async function serveSignedImage(
   } catch {
     return notFound();
   }
+  const start = performance.now();
   const ok = await verifySignedImagePath({
     key,
     expires: url.searchParams.get("exp"),
@@ -30,10 +32,22 @@ export async function serveSignedImage(
     ...(deps.now === undefined ? {} : { now: deps.now }),
   });
   if (!ok) return notFound();
+  const verified = performance.now();
   const body = await deps.store.get(key);
+  const fetched = performance.now();
   if (!body) return notFound();
+  const verifyMs = Math.round((verified - start) * 100) / 100;
+  const storeMs = Math.round((fetched - verified) * 100) / 100;
+  const timing = `verify;dur=${verifyMs};desc="Worker clock advances at I/O", store;dur=${storeMs};desc="store.get to stream handle, before body read"`;
+  info(
+    JSON.stringify({
+      event: "signed_image_timing",
+      stagesMs: { verify: verifyMs, store: storeMs },
+    }),
+  );
   return new Response(body, {
     headers: {
+      "server-timing": timing,
       "content-type": key.endsWith(METRICS_SUFFIX) ? "application/json" : "image/png",
       // The signature is short-lived; the browser may reuse the bytes for its duration.
       "cache-control": "private, max-age=300",
