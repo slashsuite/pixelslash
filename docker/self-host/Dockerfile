@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1.7
-#
 # The PixelSlash self-host (PS-240): the review app, server diff included, in one image, with the
 # database (D1, a SQLite file under Miniflare), the shots (R2, files under Miniflare) and the
 # generated secrets on one volume at /data. Built from the repo root:
@@ -18,7 +16,8 @@
 # The image has no .git, so empty (the default) reads as unset and the meta says `unknown`; pass
 # `--build-arg BUILD_COMMIT=$(git rev-parse HEAD)` to name it.
 
-FROM oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4 AS base
+# Use the bundled Dockerfile frontend and Google mirror to avoid Docker Hub limits on shared runners.
+FROM mirror.gcr.io/oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4 AS base
 WORKDIR /opt/pixelslash
 
 FROM base AS build
