@@ -1,3 +1,4 @@
+import { copyFile, unlink } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -31,7 +32,7 @@ async function fixture(body: string) {
   );
   const log = capture();
   const code = await run(["walkthrough", file, ...urls, "--out", out], log.io);
-  return { out, code, stderr: log.stderr };
+  return { out, code, stdout: log.stdout, stderr: log.stderr };
 }
 
 test("walkthrough requires both URLs and preserves existing directories", async () => {
@@ -123,3 +124,122 @@ describe("a recorded cart walkthrough", () => {
     }
   });
 });
+
+test("portable Cart and Checkout comparison supports keyboard, playback, reload and missing media", async () => {
+  const result = await fixture(`
+ await page.setContent('<style>body{background:#edf3f4;color:#12343b;font:32px system-ui;margin:0 auto;padding:80px;max-width:820px}main{background:white;border-radius:24px;padding:48px}h1{margin:0}p{border-block:2px solid #d7e4e7;padding:36px 0}b{float:right}button{font:inherit;color:white;background:#096957;padding:18px 32px;border:none;border-radius:12px}</style><main><h1>Cart</h1><p>Canvas tote <b>$24.00</b></p><button>Checkout</button></main>');
+ await step(page,"Cart");
+ await Bun.sleep(branch?900:300);
+ await page.evaluate(branch=>{
+   document.querySelector("h1").textContent="Checkout";
+   const button=document.querySelector("button");
+   button.textContent="Place order";
+   if(branch)button.style.background="#6743bd";
+ },branch);
+ await step(page,"Checkout");
+ await Bun.sleep(350);
+ `);
+  expect(result).toMatchObject({ code: 0, stderr: "" });
+  const relative = join(result.out, "report.html");
+  const portable = join(await tmp(), "report-standalone.html");
+  expect(result.stdout).toContain(pathToFileURL(relative).href);
+  expect(result.stdout).toContain(pathToFileURL(join(result.out, "report-standalone.html")).href);
+  await copyFile(join(result.out, "report-standalone.html"), portable);
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await page.goto(pathToFileURL(portable).href);
+    const view = page.getByRole("radio", { name: "Side by side" });
+    expect(await view.isChecked()).toBe(true);
+    const labels = ["Before: Main", "After: Branch"];
+    expect(
+      await Promise.all(labels.map((name) => page.getByText(name, { exact: true }).isVisible())),
+    ).toEqual([true, true]);
+    const players = labels.map((name) => page.getByLabel(name, { exact: true }));
+    const times = () =>
+      Promise.all(players.map((player) => player.evaluate((v: Player) => v.currentTime)));
+    const paused = () =>
+      expect
+        .poll(async () =>
+          Promise.all(
+            players.map((player) =>
+              player.evaluate((v: Player) => v.paused && !v.seeking && v.readyState >= 2),
+            ),
+          ),
+        )
+        .toEqual([true, true]);
+    const activate = async (target: typeof view, key = "Enter") => {
+      await expect
+        .poll(
+          async () => {
+            await page.keyboard.press("Tab");
+            return target.evaluate((el: { matches(s: string): boolean }) => el.matches(":focus"));
+          },
+          { interval: 10 },
+        )
+        .toBe(true);
+      await page.keyboard.press(key);
+    };
+    await paused();
+    const start = await times();
+    await activate(view, "Space");
+    const button = (name: string) => page.getByRole("button", { name });
+    await activate(button("Play both"));
+    await expect
+      .poll(async () => (await times()).every((time, i) => time > (start[i] ?? 0)))
+      .toBe(true);
+    await activate(button("Pause both"), "Space");
+    await paused();
+    await activate(button("Cart"));
+    const status = page.getByRole("paragraph").filter({ hasText: /Step \d of/ });
+    expect(await status.innerText()).toContain("Cart. Unchanged.");
+    await activate(button("Checkout"), "Space");
+    await paused();
+    const end = await times();
+    expect(end[0]).not.toBe(end[1]);
+    expect(await status.innerText()).toBe(
+      `Step 2 of 2: Checkout. Changed. Before ${end[0]?.toFixed(1)} s, after ${end[1]?.toFixed(1)} s.`,
+    );
+    expect(page.url()).toMatch(/#step=2&view=side$/);
+    await page.reload();
+    await paused();
+    expect(await times()).toEqual(end);
+    expect(await status.innerText()).toContain("Checkout. Changed.");
+    await page.goto(pathToFileURL(portable).href + "#view=side");
+    await expect.poll(() => page.url()).toMatch(/#step=2&view=side$/);
+    await page.goto(pathToFileURL(portable).href + "#step=1");
+    await expect.poll(() => status.innerText()).toContain("Cart. Unchanged.");
+    await paused();
+    expect(await times()).toEqual(start);
+    const links = page.getByRole("link");
+    expect(await links.count()).toBeGreaterThanOrEqual(5);
+    await Promise.all(
+      (await links.all()).map(async (link) => {
+        const png = await page.context().newPage();
+        await png.goto((await link.getAttribute("href")) ?? "");
+        try {
+          await png.waitForLoadState();
+          expect(await png.getByRole("img").isVisible()).toBe(true);
+        } finally {
+          await png.close();
+        }
+      }),
+    );
+    await page.setViewportSize({ width: 390, height: 844 });
+    const [before, after] = await Promise.all(players.map((player) => player.boundingBox()));
+    expect(after?.y).toBeGreaterThanOrEqual((before?.y ?? 0) + (before?.height ?? 0));
+    expect(await page.evaluate("document.documentElement.scrollWidth")).toBeLessThanOrEqual(390);
+    await page.goto(pathToFileURL(relative).href);
+    await unlink(join(result.out, "branch/video.webm"));
+    await page.reload();
+    await page.getByText(/After: Branch unavailable.*branch\/video.webm/).waitFor();
+    await button("Checkout").click();
+    expect(await status.innerText()).toContain("Checkout. Changed.");
+    expect(await page.getByRole("link", { name: "Branch" }).last().getAttribute("href")).toBe(
+      "branch/2.png",
+    );
+  } finally {
+    await browser.close();
+  }
+}, 30000);

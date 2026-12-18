@@ -730,14 +730,22 @@ Keep mutable state inside the function. Await each `step(page, name)` in order.
 The supplied helper is also exported by `@slashsuite/pixelslash-playwright`.
 Names must be nonblank, unique and identical in order across runs.
 
-Open `report.html` locally. Select a step to pause both videos near its settled
+Open either printed path locally. Keep `report.html` with its directory for large
+runs. To move just one file, copy `report-standalone.html`. It embeds both videos
+and all checkpoint and diff PNGs. A video over 50 MB prints a warning and is
+still included.
+
+The default Side by side view shows Before (Main) and After (Branch). Play or
+pause both together, or use either player's controls. The URL fragment saves
+the selected step and view, for example `#step=2&view=side`. Each step shows
+the result and both times. Select a step to pause each recording near its settled
 viewport PNG. Each manifest records seconds from page creation using the host's
 monotonic clock, independent of the page clock. Video positions are approximate.
 Only checkpoint PNGs are pixel-diffed. Review motion between checkpoints by eye.
 Changes exit 0, recording or script failures and step mismatches exit 1, and
 invalid arguments exit 2.
 
-Keep the directory together when moving it. PixelSlash uploads nothing.
+PixelSlash uploads nothing.
 WebM recordings include everything visible between steps, including transient
 personal data. Use synthetic accounts and inspect recordings before sharing.
 Delete the directory to remove the local report, recordings and checkpoints.
