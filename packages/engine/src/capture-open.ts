@@ -1,4 +1,4 @@
-import type { Browser, BrowserContext, Page } from "playwright";
+import type { Browser, BrowserContext, Page, Response } from "playwright";
 import { type Inflight, keepNativeRaf, settleCapture, trackInflight } from "./capture.ts";
 import type { Route, Stabilise, Variant } from "./config.ts";
 import type { Action } from "./config-actions.ts";
@@ -15,6 +15,30 @@ export type Opened = {
   settle: SettleSteps;
   storyMs?: number;
 };
+
+// A static rebuild can briefly remove the iframe. Redirects may lead to unrelated 404s.
+function navigate(page: Page, url: string, route: Route, deadline: number) {
+  const delays = [250, 750];
+  async function attempt(timeout?: number): Promise<Response | null> {
+    const response = await page.goto(url, {
+      waitUntil: "domcontentloaded",
+      ...(timeout !== undefined && { timeout }),
+    });
+    if (!route.storybook || response?.status() !== 404 || response.request().redirectedFrom())
+      return response;
+
+    const delay = delays.shift();
+    if (delay !== undefined && performance.now() + delay < deadline) {
+      await Bun.sleep(delay);
+      const remaining = Math.floor(deadline - performance.now());
+      if (remaining > 0) return attempt(remaining);
+    }
+    throw new CaptureError(
+      `capture failed for ${url}: HTTP 404 for story ${route.name}. Static Storybook output may be incomplete or rebuilding.`,
+    );
+  }
+  return attempt();
+}
 
 /** A shot's capture steps: what opening the page measured, with the setup before it and the shot and measure after. */
 export function stepsOf(
@@ -54,7 +78,7 @@ export async function openPage(
   const inflight = opts.inflight ?? trackInflight(page);
   progress.step = "goto";
   const loading = performance.now();
-  const resp = await page.goto(url, { waitUntil: "domcontentloaded" });
+  const resp = await navigate(page, url, route, loading + timeoutMs);
   const settling = performance.now();
   if (!resp) throw new CaptureError(`capture failed for ${url}: no response`);
   if (resp.status() >= 400)
