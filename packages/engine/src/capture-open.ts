@@ -16,6 +16,8 @@ export type Opened = {
   storyMs?: number;
 };
 
+export class StoryDocumentError extends CaptureError {}
+
 // A static rebuild can briefly remove the iframe. Redirects may lead to unrelated 404s.
 function navigate(page: Page, url: string, route: Route, deadline: number) {
   const delays = [250, 750];
@@ -33,7 +35,7 @@ function navigate(page: Page, url: string, route: Route, deadline: number) {
       const remaining = Math.floor(deadline - performance.now());
       if (remaining > 0) return attempt(remaining);
     }
-    throw new CaptureError(
+    throw new StoryDocumentError(
       `capture failed for ${url}: HTTP 404 for story ${route.name}. Static Storybook output may be incomplete or rebuilding.`,
     );
   }
@@ -81,8 +83,10 @@ export async function openPage(
   const resp = await navigate(page, url, route, loading + timeoutMs);
   const settling = performance.now();
   if (!resp) throw new CaptureError(`capture failed for ${url}: no response`);
-  if (resp.status() >= 400)
-    throw new CaptureError(`capture failed for ${url}: HTTP ${resp.status()}`);
+  if (resp.status() >= 400) {
+    const Failure = route.storybook ? StoryDocumentError : CaptureError;
+    throw new Failure(`capture failed for ${url}: HTTP ${resp.status()}`);
+  }
   progress.step = "settle";
   // A story's own render signal and the generic settle share one budget.
   const started = Date.now();

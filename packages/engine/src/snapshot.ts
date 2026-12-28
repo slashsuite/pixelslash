@@ -2,7 +2,13 @@ import type { Browser, Page } from "playwright";
 import type { A11y } from "./a11y-entry.ts";
 import type { Metrics } from "./metrics-entry.ts";
 import { launchSessionBrowsers } from "./capture-browsers.ts";
-import { newShotContext, openPage, pinClock, type ShotProgress } from "./capture-open.ts";
+import {
+  newShotContext,
+  openPage,
+  pinClock,
+  StoryDocumentError,
+  type ShotProgress,
+} from "./capture-open.ts";
 import { attemptFailure, retryOnCrash } from "./crash-retry.ts";
 import { loadLibrary, type Composition } from "./composition.ts";
 import {
@@ -169,8 +175,8 @@ function shoot(browser: Browser, shot: Shot): Promise<Shoot> {
 }
 
 /**
- * A story on a pooled preview page (PS-445). Anything that goes wrong there (a crash, a throw, a
- * timeout) shoots it again on a fresh page, so a failure is only ever a fresh page's failure.
+ * A story on a pooled preview page (PS-445). Fall back to a fresh page on page failures.
+ * A document HTTP error already used its navigation policy. Do not start a second budget.
  */
 async function shootPooled(browser: Browser, shot: Shot, pool: PreviewPool): Promise<Shoot> {
   try {
@@ -179,7 +185,8 @@ async function shootPooled(browser: Browser, shot: Shot, pool: PreviewPool): Pro
     );
     // A story loaded on the slot's page is a fresh page's shot; only a switched one is reused.
     return switched ? { ...out, reused: true } : out;
-  } catch {
+  } catch (e) {
+    if (e instanceof StoryDocumentError) throw e;
     return shoot(browser, shot);
   }
 }
