@@ -1,4 +1,4 @@
-import { useRouter } from "@tanstack/react-router";
+import { useElementScrollRestoration, useRouter } from "@tanstack/react-router";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Mode } from "#/components/snapshot-controls";
 import type { Scale } from "#/components/snapshot-frame";
@@ -76,6 +76,8 @@ export function OpenOnChange({
   // Not hydrated on the first render: this is a document load, not an in-app navigation.
   const hydrated = useHydrated();
   const [documentLoad] = useState(!hydrated);
+  const saved = useElementScrollRestoration({ getElement: () => window });
+  const restoreY = documentLoad ? saved?.scrollY : undefined;
   const [placed, setPlaced] = useState(false);
   // A document load is where it opens by now. An in-app navigation still has the last page's scroll
   // until the router resets or restores it, in an `onRendered` listener added before this one. A
@@ -113,6 +115,13 @@ export function OpenOnChange({
       const by = scrollToFirstChange(viewer);
       if (by === null) return;
       stop();
+      // On reload the router can restore before the pictures give the page any scroll
+      // range. Once they load, keep a late scroll or finish the restore before auto-opening.
+      if (alreadyMoved()) return;
+      if (restoreY && !window.location.hash) {
+        window.scrollTo({ top: restoreY, behavior: "instant" });
+        return;
+      }
       if (by !== 0) window.scrollTo({ top: window.scrollY + by, behavior: "instant" });
     };
     const { signal } = listening;
@@ -126,6 +135,6 @@ export function OpenOnChange({
     drawn.observe(viewer, { childList: true, subtree: true });
     tryScroll();
     return unwatch;
-  }, [root, active, placed, changed]);
+  }, [root, active, placed, changed, restoreY]);
   return null;
 }

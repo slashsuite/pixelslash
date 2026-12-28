@@ -242,7 +242,11 @@ test("a page the reviewer has moved or touched is never jumped to the change; a 
   });
   await test.step("a reload of a scrolled page stays where it was", async () => {
     await scrollTo(60);
-    await page.reload();
+    // Restore runs while the viewer is still too short to scroll.
+    const release = await hold(page, "image");
+    await page.reload({ waitUntil: "commit" });
+    await expectHydrated(page);
+    await release();
     await stayedAt(60);
   });
   await test.step("focusing a control in the sticky bar leaves the page where it is", async () => {
