@@ -21,16 +21,21 @@ const index = {
 
 function fixture(scenario: string, reuse: boolean, timeoutMs = 5000) {
   const requests: string[] = [];
+  const stallAt = new Map([
+    ["initial timeout", 1],
+    ["retry timeout", 2],
+  ]).get(scenario);
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch(req) {
+    async fetch(req) {
       const { pathname } = new URL(req.url);
       if (pathname === "/index.json") return Response.json(index);
       if (pathname === "/missing") return new Response("missing", { status: 404 });
       requests.push(req.url);
+      if (requests.length === stallAt) await Bun.sleep(1500);
       if (scenario === "redirect") return Response.redirect(new URL("/missing", req.url).href);
-      if (scenario === "temporary" && requests.length === 2)
+      if ((scenario === "temporary" || scenario === "initial timeout") && requests.length === 2)
         return new Response(
           '<body class="sb-show-main" style="background:#1e1e2e"><div id="storybook-root">Primary</div>',
           { headers: { "content-type": "text/html" } },
@@ -100,4 +105,19 @@ test.each(["handwritten iframe", "ordinary route"])("%s fails without retry", as
   const { capture, requests, url } = fixture(scenario, false);
   await expect(capture()).rejects.toThrow("HTTP 404");
   expect(requests).toEqual([url]);
+});
+
+test("pooled retry timeout ends the original 404 budget", async () => {
+  const { capture, requests, url } = fixture("retry timeout", true, 900);
+  await expect(capture()).rejects.toThrow(
+    `${url}: HTTP 404 for story ${story}. The iframe retry timed out.`,
+  );
+  expect(requests).toEqual([url, url]);
+});
+
+test("pooled initial timeout still falls back to a fresh page", async () => {
+  const { capture, requests, url } = fixture("initial timeout", true, 900);
+  const shot = await capture();
+  expect(requests).toEqual([url, url]);
+  expect(Array.from(PNG.sync.read(shot.png).data.subarray(-4))).toEqual([30, 30, 46, 255]);
 });

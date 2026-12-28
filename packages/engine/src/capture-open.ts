@@ -22,10 +22,20 @@ export class StoryDocumentError extends CaptureError {}
 function navigate(page: Page, url: string, route: Route, deadline: number) {
   const delays = [250, 750];
   async function attempt(timeout?: number): Promise<Response | null> {
-    const response = await page.goto(url, {
-      waitUntil: "domcontentloaded",
-      ...(timeout !== undefined && { timeout }),
-    });
+    const response = await page
+      .goto(url, {
+        waitUntil: "domcontentloaded",
+        ...(timeout !== undefined && { timeout }),
+      })
+      .catch((error: unknown) => {
+        // Only a retry has an explicit timeout. Its expiry exhausts the original 404 budget.
+        if (timeout !== undefined && error instanceof Error && error.name === "TimeoutError")
+          throw new StoryDocumentError(
+            `capture failed for ${url}: HTTP 404 for story ${route.name}. The iframe retry timed out.`,
+            { cause: error },
+          );
+        throw error;
+      });
     if (!route.storybook || response?.status() !== 404 || response.request().redirectedFrom())
       return response;
 
