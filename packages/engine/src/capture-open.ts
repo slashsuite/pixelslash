@@ -7,6 +7,7 @@ import { CaptureError } from "./errors.ts";
 import type { CaptureSteps, SettleSteps } from "./timings.ts";
 import { awaitStory } from "./storybook.ts";
 import { inOrder } from "./in-order.ts";
+import { settleNavigation } from "./capture.ts";
 
 /** `storyMs` is the Storybook render wait, which is inside `settleMs`; absent on a route that is not a story. */
 export type Opened = {
@@ -64,7 +65,9 @@ export async function openPage(
   const started = Date.now();
   const storyMs = route.storybook ? await storyWait(page, route.name, timeoutMs) : undefined;
   const left = () => Math.max(1, timeoutMs - (Date.now() - started));
-  const settle = await settleCapture(page, left(), inflight);
+  const settle = route.storybook
+    ? await settleCapture(page, left(), inflight)
+    : await settleNavigation(page, left(), inflight);
   if (route.actions) {
     // On the settled page, then settled again: what the actions started (a fetch, an image) is waited for too.
     await runActions(page, route.actions, started + timeoutMs);

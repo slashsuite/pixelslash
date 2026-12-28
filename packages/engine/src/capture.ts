@@ -1,10 +1,16 @@
 import { statfs } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, firefox, webkit, type Browser } from "playwright";
+import { chromium, firefox, webkit, type Browser, type Page } from "playwright";
 import type { BrowserName } from "./config.ts";
 import { CaptureError } from "./errors.ts";
-import { CAPTURE_TIMEOUT_MS, settleCapture, trackInflight } from "./settle.ts";
+import {
+  CAPTURE_TIMEOUT_MS,
+  settleCapture,
+  trackInflight,
+  withTimeout,
+  type Inflight,
+} from "./settle.ts";
 import { addSteps, elapsed, type CaptureSteps } from "./timings.ts";
 
 export {
@@ -87,6 +93,26 @@ export function launchBrowser(
   return name === "chromium" ? launchChromium(chromiumArgs) : launchOther(name);
 }
 
+declare const window: {
+  scrollTo(options: { left: number; top: number; behavior: "instant" }): void;
+};
+
+/** Undo native fragment scrolling before actions, keeping the hash and its :target styles. */
+export async function settleNavigation(page: Page, timeoutMs: number, inflight: Inflight) {
+  const deadline = Date.now() + timeoutMs;
+  const settle = await settleCapture(page, timeoutMs, inflight);
+  if (new URL(page.url()).hash) {
+    const left = () => Math.max(1, deadline - Date.now());
+    await withTimeout(
+      page.evaluate(() => window.scrollTo({ left: 0, top: 0, behavior: "instant" })),
+      left(),
+      "capture timed out resetting fragment scroll",
+    );
+    await settleCapture(page, left(), inflight);
+  }
+  return settle;
+}
+
 async function shot(
   browser: Browser,
   url: string,
@@ -104,7 +130,7 @@ async function shot(
     if (resp.status() >= 400)
       throw new CaptureError(`capture failed for ${url}: HTTP ${resp.status()}`);
     const settling = performance.now();
-    const settle = await settleCapture(page, CAPTURE_TIMEOUT_MS, inflight);
+    const settle = await settleNavigation(page, CAPTURE_TIMEOUT_MS, inflight);
     const settleMs = elapsed(settling);
     const shooting = performance.now();
     await page.screenshot({ path: dest, fullPage: true });
