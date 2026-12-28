@@ -1,0 +1,15 @@
+<!doctype html>
+<style>
+  body { margin: 0; background: white; height: 2000px; }
+  header { position: sticky; top: 0; height: 60px; background: red; }
+  section { margin-top: 940px; height: 100px; background: gray; scroll-margin-top: 100px; }
+  section:target { background: lime; }
+</style>
+<header></header>
+<section id="details"></section>
+<script>
+  // Let native navigation land immediately, then require an instant reset.
+  window.addEventListener("scroll", () => {
+    document.documentElement.style.scrollBehavior = "smooth";
+  }, { once: true });
+</script>

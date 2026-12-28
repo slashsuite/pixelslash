@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PNG } from "pngjs";
 import { parseConfig, type Action } from "../src/config.ts";
+import { capturePair } from "../src/capture.ts";
 import { paintRects } from "../src/paint-rects.ts";
 import { captureSnapshots, toImageRects } from "../src/snapshot.ts";
 import { inOrder } from "../src/in-order.ts";
@@ -16,6 +17,8 @@ const server = Bun.serve({
   hostname: "127.0.0.1",
   async fetch(req) {
     const path = new URL(req.url).pathname;
+    if (path === "/redirect")
+      return Response.redirect(new URL("/sticky-fragment#details", req.url).href);
     const file = Bun.file(join(SITE, `${path === "/" ? "index" : path.slice(1)}.html`));
     if (!(await file.exists())) return new Response("not found", { status: 404 });
     return new Response(file, { headers: { "content-type": "text/html" } });
@@ -59,19 +62,7 @@ function at(png: Buffer) {
 
 /** One route captured alone, with page timers frozen or running; the PNG bytes. */
 async function shootPage(path: string, timers: boolean, actions?: Action[]): Promise<Buffer> {
-  const routes = [
-    {
-      path,
-      name: "page",
-      masks: [],
-      tags: [],
-      ignore: [],
-      diff: {},
-      variantDiff: {},
-      variantIgnore: {},
-      ...(actions && { actions }),
-    },
-  ];
+  const routes = [{ ...config.routes[0]!, path, name: "page", ...(actions && { actions }) }];
   const out = await tmp();
   await captureSnapshots(
     { ...config, routes, stabilise: { ...config.stabilise, timers } },
@@ -80,6 +71,30 @@ async function shootPage(path: string, timers: boolean, actions?: Action[]): Pro
   );
   return Buffer.from(await Bun.file(join(out, "page/desktop.png")).bytes());
 }
+
+test("full-page fragment captures keep the sticky header at the top and preserve :target", async () => {
+  const path = "/sticky-fragment";
+  const url = config.baseUrl + path;
+  const dir = await tmp();
+  const liveDest = join(dir, "plain.png");
+  const localDest = join(dir, "fragment.png");
+  await capturePair({ liveUrl: url, localUrl: url + "#details", liveDest, localDest }, 800);
+  const shots = {
+    plain: Buffer.from(await Bun.file(liveDest).bytes()),
+    direct: Buffer.from(await Bun.file(localDest).bytes()),
+    frozen: await shootPage(path + "#details", true),
+    running: await shootPage(path + "#details", false),
+    redirect: await shootPage("/redirect", false),
+  };
+  for (const [name, png] of Object.entries(shots)) {
+    const img = PNG.sync.read(png);
+    expect(img.height).toBe(2000);
+    expect(pixel(img, 20, 20)).toEqual([255, 0, 0, 255]);
+    expect(pixel(img, 20, 920)).toEqual([255, 255, 255, 255]);
+    const target = name === "plain" ? [128, 128, 128, 255] : [0, 255, 0, 255];
+    expect(pixel(img, 20, 1020)).toEqual(target);
+  }
+});
 
 describe("captureSnapshots", () => {
   test("two runs write byte-identical PNGs and the same manifest (motion, caret, clock included)", async () => {
@@ -181,18 +196,7 @@ describe("captureSnapshots", () => {
 
   test("outside the image: warns, records a bare fingerprint; a mask matching nothing warns", async () => {
     const warnings: string[] = [];
-    const routes = [
-      {
-        path: "/",
-        name: "index",
-        masks: [".nope"],
-        tags: [],
-        ignore: [],
-        diff: {},
-        variantDiff: {},
-        variantIgnore: {},
-      },
-    ];
+    const routes = [{ ...config.routes[0]!, masks: [".nope"] }];
     const result = await captureSnapshots({ ...config, routes }, await tmp(), {
       env: {},
       listFonts: async () => [],
