@@ -166,8 +166,10 @@ async function measureAgainst(
   shot: SnapshotRow,
   baseline: BaselineSnapshot | undefined,
 ): Promise<void> {
-  if (!baseline || baseline.envFingerprint !== shot.envFingerprint)
-    return storeUncompared(deps, shot, baseline);
+  if (!baseline || baseline.envFingerprint !== shot.envFingerprint) {
+    storeUncompared(deps, shot, baseline);
+    return;
+  }
   const measured = await compare(shot, baseline);
   const carriedFrom = measured.changed ? null : deps.carries.unchanged(shot, baseline.id);
   await storeDiff(deps, shot, measured, { baseline, carriedFrom });
@@ -193,7 +195,7 @@ async function diffOne(
     const carriedFrom = carryOfMatch(shot, measured.diffResult, baseline);
     return storeDiff(deps, shot, measured, { baseline: baseline.shot, carriedFrom });
   }
-  await measureAgainst(deps, deps.carries.past(baseline.shot, compare), shot, baseline.accepted);
+  return measureAgainst(deps, deps.carries.past(baseline.shot, compare), shot, baseline.accepted);
 }
 
 type FailedShot = { reason: string; refused: boolean };
@@ -322,7 +324,7 @@ export async function measureAll(
     if (!budget) return measureFromCi(run, rows, baselines);
     const where = { projectId: build.projectId, onBranch };
     const resolved = await withOverrides(deps.db, run.writes, where, rows);
-    await measure(run, resolved, baselines, budget);
+    return measure(run, resolved, baselines, budget);
   });
   if (!onBranch) return;
   // Reads the rows back, so after the writes above are in.

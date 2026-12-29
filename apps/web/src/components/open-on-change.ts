@@ -155,7 +155,9 @@ export function OpenOnChange({
       stop();
       // On reload the router can restore before the pictures give the page any scroll
       // range. Once they load, keep a late scroll or finish the restore before auto-opening.
-      if (alreadyMoved()) return;
+      // Focus can enter the viewer even before hydration. Leave that control in
+      // view when a picture loads. The sticky shot bar is outside the viewer.
+      if (alreadyMoved() || viewer.contains(document.activeElement)) return;
       if (restoreY && !window.location.hash) {
         window.scrollTo({ top: restoreY, behavior: "instant" });
         return;

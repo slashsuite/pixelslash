@@ -79,7 +79,7 @@ describe("the timings an upload sends", () => {
       const headers = new Headers(res.headers);
       const put = init?.method === "PUT";
       headers.set("server-timing", put ? "db;dur=3.2, blob;dur=1, total;dur=5" : "total;dur=2");
-      return new Response(res.body, { status: res.status, headers });
+      return new Response(res.body, { status: res.status, headers: [...headers] });
     };
     const result = await uploadSnapshots(
       { dir, server: "https://ps.example", token: "psci_t", git: gitOpts(cwd) },

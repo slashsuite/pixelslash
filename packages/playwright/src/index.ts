@@ -196,7 +196,7 @@ async function locked<T>(dir: string, work: () => Promise<T>): Promise<T> {
           cause: e,
         });
       await sleep(10);
-      return take();
+      await take();
     }
   };
   await take();

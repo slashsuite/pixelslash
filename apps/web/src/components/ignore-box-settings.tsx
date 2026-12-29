@@ -58,7 +58,7 @@ function ClearBox({
   return (
     <>
       <Button
-        variant="ghost"
+        variant="outline"
         disabled={!hydrated}
         busy={busy && "Clearing…"}
         onClick={clear}

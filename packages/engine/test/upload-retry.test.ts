@@ -154,7 +154,10 @@ function measuringServer(runMs: number) {
       // The run outlasts the request: the client gives up first.
       return new Promise((_, reject) => {
         const signal = init?.signal;
-        if (!signal) return reject(new Error("finalize sent with no timeout"));
+        if (!signal) {
+          reject(new Error("finalize sent with no timeout"));
+          return;
+        }
         signal.addEventListener("abort", () => {
           clock += FINALIZE_TIMEOUT_MS;
           reject(signal.reason);
@@ -218,7 +221,10 @@ describe("a finalise slower than the CLI's request timeout", () => {
         return Response.json({ id: "b1", status: "processing", error: null, unmeasured: 0 });
       return new Promise((_settle, reject) => {
         const signal = init?.signal;
-        if (!signal) return reject(new Error("finalize sent with no timeout"));
+        if (!signal) {
+          reject(new Error("finalize sent with no timeout"));
+          return;
+        }
         signal.addEventListener("abort", () => {
           clock += FINALIZE_TIMEOUT_MS;
           reject(signal.reason);

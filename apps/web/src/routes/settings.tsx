@@ -158,8 +158,10 @@ function stateOf(token: Token, now: Date): "revoked" | "expired" | "active" {
   return "active";
 }
 
+type TokenTableProps = { tokens: Token[]; now: Date; hydrated: boolean };
+
 /** Every token the user has issued: a revoked or expired one stays listed, greyed. */
-function TokenTable({ tokens, now, hydrated }: { tokens: Token[]; now: Date; hydrated: boolean }) {
+export function TokenTable({ tokens, now, hydrated }: TokenTableProps) {
   const router = useRouter();
   const [revoking, setRevoking] = useState<string | null>(null);
   const revoke = async (tokenId: string) => {
@@ -217,7 +219,7 @@ function TokenTable({ tokens, now, hydrated }: { tokens: Token[]; now: Date; hyd
               <TableCell align="end">
                 {active && (
                   <Button
-                    variant="ghost"
+                    variant="outline"
                     disabled={!hydrated}
                     busy={revoking === t.id && "Revoking…"}
                     onClick={() => void revoke(t.id)}
