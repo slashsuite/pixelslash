@@ -61,14 +61,17 @@ function reloadScroll(key: string | undefined) {
   return undefined;
 }
 
-function useDocumentScroll(documentLoad: boolean, key: string | undefined) {
+function useDocumentScroll(documentLoad: boolean, router: ReturnType<typeof useRouter>) {
   const saved = useElementScrollRestoration({ getElement: () => window });
   const [restoreY] = useState(() =>
-    documentLoad ? saved?.scrollY || reloadScroll(key) : undefined,
+    documentLoad ? saved?.scrollY || reloadScroll(router.latestLocation.state.key) : undefined,
   );
   useEffect(() => {
     const rememberScroll = () => {
       try {
+        // During navigation the address can already name the next shot while
+        // the previous one is still on screen. Save for the one on screen.
+        const key = router.state.resolvedLocation?.state.key;
         if (key) sessionStorage.setItem(RELOAD_SCROLL, `${key}:${window.scrollY}`);
       } catch {
         // The router can still restore without this fallback.
@@ -76,7 +79,7 @@ function useDocumentScroll(documentLoad: boolean, key: string | undefined) {
     };
     window.addEventListener("beforeunload", rememberScroll);
     return () => window.removeEventListener("beforeunload", rememberScroll);
-  }, [key]);
+  }, [router]);
   return restoreY;
 }
 
@@ -112,7 +115,7 @@ export function OpenOnChange({
   // Not hydrated on the first render: this is a document load, not an in-app navigation.
   const hydrated = useHydrated();
   const [documentLoad] = useState(!hydrated);
-  const restoreY = useDocumentScroll(documentLoad, router.latestLocation.state.key);
+  const restoreY = useDocumentScroll(documentLoad, router);
   const [placed, setPlaced] = useState(false);
   // A document load is where it opens by now. An in-app navigation still has the last page's scroll
   // until the router resets or restores it, in an `onRendered` listener added before this one. A
