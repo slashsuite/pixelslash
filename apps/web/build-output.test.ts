@@ -83,5 +83,10 @@ test.each([
   "worker.config.json",
 ])("rejects missing %s", (file) => {
   rmSync(join(dir, file));
-  expect(publish).toThrow(/ENOENT/);
+  expect(publish).toThrow(/ENOENT|Missing output file/);
+});
+
+test.each(["bundle/stale.js", "assets/stale.css"])("rejects unexpected %s", (file) => {
+  writeFileSync(join(dir, file), "stale");
+  expect(publish).toThrow("Unexpected output file");
 });

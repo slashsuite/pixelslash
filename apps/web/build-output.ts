@@ -1,10 +1,11 @@
 import {
   cpSync,
+  existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { join, relative, resolve } from "node:path";
@@ -19,10 +20,21 @@ type Build = {
 
 type Emitted = { entries: string[]; worker: string[]; client: string[] };
 
-function checkFiles(dir: string, files: string[]) {
-  for (const file of files) {
-    if (!statSync(join(dir, file)).isFile()) throw new Error(`Missing output file: ${file}`);
+function filesIn(dir: string) {
+  return readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((file) => {
+    const stat = lstatSync(join(dir, file));
+    if (stat.isDirectory()) return false;
+    if (!stat.isFile()) throw new Error(`Unexpected output file: ${file}`);
+    return true;
+  });
+}
+
+function checkFiles(dir: string, expected: string[]) {
+  const paths = new Set(expected.map((file) => resolve(dir, file)));
+  for (const file of filesIn(dir)) {
+    if (!paths.delete(resolve(dir, file))) throw new Error(`Unexpected output file: ${file}`);
   }
+  if (paths.size) throw new Error(`Missing output file: ${[...paths][0]}`);
 }
 
 function readJson(path: string): unknown {
@@ -68,7 +80,7 @@ export function publishBuild(root: string, outDir: string, build: Build, files: 
   const client = join(outDir, "client");
   const assets = join(dir, "assets");
   if (web && !files.client.length) throw new Error("Missing client assets");
-  checkFiles(assets, files.client);
+  if (web) checkFiles(assets, files.client);
   const d1_databases = build.deploy.d1_databases?.map((db) => ({
     ...db,
     ...(db.migrations_dir
@@ -110,7 +122,7 @@ export function buildOutput(load: () => Promise<Build>): Plugin {
     writeBundle(_options, bundle) {
       for (const file of Object.values(bundle)) {
         if (this.environment.name === "client") files.client.push(file.fileName);
-        else if (file.type === "chunk" || file.fileName.endsWith(".wasm")) {
+        else if (!file.fileName.endsWith(".css")) {
           // Vite also lists client CSS in the SSR bundle, then removes it from the Worker.
           files.worker.push(file.fileName);
           if (file.type === "chunk" && file.isEntry) files.entries.push(file.fileName);
@@ -120,6 +132,13 @@ export function buildOutput(load: () => Promise<Build>): Plugin {
     buildApp: {
       order: "post",
       async handler({ config }) {
+        if (
+          files.client.length &&
+          config.publicDir &&
+          config.build.copyPublicDir &&
+          existsSync(config.publicDir)
+        )
+          files.client.push(...filesIn(config.publicDir));
         // Load Wrangler only for builds. Config readers such as Knip cannot run Miniflare through Jiti.
         publishBuild(config.root, resolve(config.root, config.build.outDir), await load(), files);
       },
