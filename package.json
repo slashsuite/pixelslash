@@ -70,8 +70,8 @@
   },
   "catalogs": {
     "playwright": {
-      "@playwright/test": "1.65.2",
-      "playwright": "1.65.2"
+      "@playwright/test": "1.66.1",
+      "playwright": "1.66.1"
     },
     "react": {
       "@types/react": "^19.3.4",
