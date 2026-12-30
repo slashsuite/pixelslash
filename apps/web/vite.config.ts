@@ -5,7 +5,6 @@ import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import { type Plugin, defineConfig } from "vite";
 import { buildOutput } from "./build-output.ts";
-import { webBuild } from "./cloudflare.config.ts";
 import { buildCommit } from "./build-commit.ts";
 import { freshConnectionPerRequest } from "./src/preview/fresh-connection.ts";
 
@@ -74,7 +73,7 @@ export default defineConfig(({ command }) => ({
       // both get it (EADDRINUSE). Nothing in e2e attaches a debugger.
       ...(e2e ? { inspectorPort: false } : {}),
     }),
-    buildOutput(webBuild),
+    buildOutput(async () => (await import("./cloudflare.config.ts")).webBuild()),
     tailwindcss(),
     tanstackStart(),
     viteReact(),

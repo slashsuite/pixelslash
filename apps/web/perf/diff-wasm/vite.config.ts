@@ -2,7 +2,6 @@ import { fileURLToPath } from "node:url";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import { defineConfig } from "vite";
 import { buildOutput } from "../../build-output.ts";
-import { benchBuild } from "./cloudflare.config.ts";
 
 // The app's Cloudflare plugin, so the diff resolves `#diff-module` to its workerd import as in the app.
 export default defineConfig({
@@ -17,6 +16,6 @@ export default defineConfig({
       persistState: false,
       inspectorPort: false,
     }),
-    buildOutput(benchBuild),
+    buildOutput(async () => (await import("./cloudflare.config.ts")).benchBuild()),
   ],
 });

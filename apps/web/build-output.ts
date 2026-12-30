@@ -90,7 +90,7 @@ export function publishBuild(root: string, outDir: string, build: Build, files: 
 }
 
 /** Vite preview uses .cloudflare/output. Wrangler and the self-host still consume the same build in dist. */
-export function buildOutput(load: () => Build): Plugin {
+export function buildOutput(load: () => Promise<Build>): Plugin {
   const entries: string[] = [];
   const wasm: string[] = [];
   return {
@@ -110,7 +110,8 @@ export function buildOutput(load: () => Build): Plugin {
       async handler({ config }) {
         if (entries.length !== 1)
           throw new Error(`Expected one Worker entry, found ${entries.length}`);
-        publishBuild(config.root, resolve(config.root, config.build.outDir), load(), [
+        // Load Wrangler only for builds. Config readers such as Knip cannot run Miniflare through Jiti.
+        publishBuild(config.root, resolve(config.root, config.build.outDir), await load(), [
           ...entries,
           ...wasm,
         ]);
