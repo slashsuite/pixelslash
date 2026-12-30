@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import { defineConfig } from "vite";
+import { buildOutput } from "../../build-output.ts";
 
 // The app's Cloudflare plugin, so the diff resolves `#diff-module` to its workerd import as in the app.
 export default defineConfig({
@@ -10,9 +11,11 @@ export default defineConfig({
   build: { outDir: fileURLToPath(new URL("../../.wrangler/diff-wasm-bench", import.meta.url)) },
   plugins: [
     cloudflare({
-      configPath: fileURLToPath(new URL("./wrangler.jsonc", import.meta.url)),
+      types: { generate: false },
+      remoteBindings: false,
       persistState: false,
       inspectorPort: false,
     }),
+    buildOutput(async () => (await import("./cloudflare.config.ts")).benchBuild()),
   ],
 });

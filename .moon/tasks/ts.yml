@@ -23,6 +23,7 @@ implicitInputs:
   - "!/**/node_modules/**"
   - "!/**/dist/**"
   - "!/**/.wrangler/**"
+  - "!/**/.cloudflare/**"
   - "!/**/.tanstack/**"
   - "!/**/test-results/**"
   - "!/**/playwright-report/**"

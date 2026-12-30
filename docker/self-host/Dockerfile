@@ -17,10 +17,14 @@
 # `--build-arg BUILD_COMMIT=$(git rev-parse HEAD)` to name it.
 
 # Use the bundled Dockerfile frontend and Google mirror to avoid Docker Hub limits on shared runners.
+FROM mirror.gcr.io/library/node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS node
 FROM mirror.gcr.io/oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4 AS base
 WORKDIR /opt/pixelslash
 
 FROM base AS build
+# The Cloudflare config loader requires Node module hooks. Keep Bun for installation and runtime.
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+RUN node --version | grep -q "^v24\."
 ARG CLOUDFLARE_ENV=
 ARG BUILD_COMMIT=
 COPY package.json bun.lock tsconfig.base.json ./

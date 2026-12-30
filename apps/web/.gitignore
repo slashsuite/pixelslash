@@ -1,5 +1,6 @@
 dist/
 .wrangler/
+.cloudflare/
 .dev.vars*
 !.dev.vars.example
 .tanstack/

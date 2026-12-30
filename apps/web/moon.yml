@@ -22,17 +22,24 @@ tasks:
       - "/docs/cli.md"
   # build, test-local-build and test-e2e all write `dist` and `.wrangler/deploy`. The local-build suite and
   # the e2e cannot depend on `build`, because each bakes its own run's stub ports and pixel limit into the
-  # build (vite.config.ts, pointAtStub). So the three share the `web-dist` mutex, and moon runs one at a time.
+  # build (cloudflare.config.ts, stubVars). So the three share the `web-dist` mutex, and moon runs one at a time.
   build:
     command: "bun run vite build"
     inputs:
       # The commit the page's build-commit meta names (build-commit.ts): another value is another build.
       - "$BUILD_COMMIT"
-    # .wrangler/deploy/config.json is written by @cloudflare/vite-plugin and read by `vite preview`
-    # and `wrangler`, so a cache hit must restore it with dist.
+      - "$CLOUDFLARE_ENV"
+      - "$PIXELSLASH_E2E"
+      - "$PIXELSLASH_E2E_STUB_PORT"
+      - "$PIXELSLASH_E2E_SENTRY_PORT"
+      - "$PIXELSLASH_E2E_RENDER_PORT"
+      - "$PIXELSLASH_E2E_DIFF_LIMIT_MPX"
+    # Preview reads Cloudflare Build Output. Wrangler follows the redirect to dist/server.
+    # Cache only generated artifacts, never local state or .dev.vars.
     outputs:
       - "dist"
       - ".wrangler/deploy"
+      - ".cloudflare/output"
     options:
       mutex: "web-dist"
   # The local-build suite and the e2e build the app themselves (the e2e's web server runs `bun run build`,
