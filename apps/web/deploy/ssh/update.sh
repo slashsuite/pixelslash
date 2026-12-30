@@ -361,12 +361,12 @@ install_render() {
   local d unit
   d=$(deploy_dir "$1") || return 1
   unit=$d/pixelslash-render.service
-  if ! wants_render || [[ ! -f $unit ]]; then
+  if ! wants_render; then
     retire_render
     return 0
   fi
   # A retained release may predate the sandbox opt-in. Do not patch its unit.
-  [[ $(realpath -e "$unit") == "$unit" ]] || return 1
+  [[ -f $unit && $(realpath -e "$unit") == "$unit" ]] || return 1
   awk '
     /^[[:space:]]*\[/ { service = $0 == "[Service]" }
     service && /^[[:space:]]*Environment[[:space:]]*=[[:space:]]*$/ { enabled = 0 }

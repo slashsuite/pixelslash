@@ -19,6 +19,7 @@ const renderLines = (commands: string[]) =>
 
 function breakRuntime(rel: string, kind: string, secret: string) {
   const paths: Record<string, string> = {
+    unit: "apps/web/deploy/ssh/" + RENDER_UNIT,
     directory: "packages/engine/src",
     workspace: "apps/web/node_modules/@slashsuite/pixelslash-engine",
     package: "packages/engine/node_modules/playwright",
@@ -26,7 +27,7 @@ function breakRuntime(rel: string, kind: string, secret: string) {
   const target = join(rel, paths[kind] ?? "apps/web/deploy/ssh/render-worker.ts");
   rmSync(target, { recursive: true, force: true });
   if (kind === "hardlink") linkSync(secret, target);
-  else if (kind !== "missing")
+  else if (kind !== "missing" && kind !== "unit")
     symlinkSync(kind === "symlink" ? secret : join(secret, ".."), target);
 }
 
@@ -96,7 +97,7 @@ describe("update.sh and the bundle renderer", { timeout: DEPLOY_TIMEOUT }, () =>
     expect(existsSync(join(s.unitDir, RENDER_UNIT))).toBe(true);
   });
 
-  test.each(["missing", "symlink", "hardlink", "directory", "workspace", "package"])(
+  test.each(["missing", "unit", "symlink", "hardlink", "directory", "workspace", "package"])(
     "a %s runtime path cannot expose private data or start the renderer",
     (kind) => {
       const s = setup();

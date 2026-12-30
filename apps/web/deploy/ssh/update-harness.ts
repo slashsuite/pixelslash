@@ -20,8 +20,9 @@ import { Database } from "bun:sqlite";
 import { expect } from "vitest";
 
 // update.sh, the CT-side half of a LAN deploy, run against temp directories. The root-only pieces
-// are stubbed: `runuser` runs its command as this user; `systemctl`, `journalctl`, `bun` and `bunx`
-// only log. `wait_for_port` is replaced after the script is sourced: :3000 never opens while
+// are stubbed. `runuser` runs as this user. Bun runs the renderer permission setup and, when
+// requested, the preflight against a fake browser. `systemctl` and `journalctl` only log.
+// `wait_for_port` is replaced after the script is sourced: :3000 never opens while
 // `current` is a release holding a BROKEN file, which stands in for a serve.ts that exits. `bunx`
 // answers `wrangler d1 execute` from a real SQLite file (the builds table the test fills), so the
 // in-flight build check runs its real SQL; everything else it only logs.
@@ -61,8 +62,6 @@ export function setup() {
   // The renderer's user: `id` says it exists, so `useradd` is never reached; `chown` only logs.
   for (const name of ["systemctl", "journalctl", "chown", "useradd"])
     stub(name, `echo "${name} $* @ $PWD" >>"$STUB_LOG"`);
-  // Run the actual permission preparation. Only the browser install and launches
-  // are simulated. The render check starts with an empty environment.
   stub(
     "bun",
     `
