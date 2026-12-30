@@ -10,9 +10,7 @@ Extracted from omnibus on 2026-10-19 (ob 1418). History before that commit is
 omnibus's.
 
 This file is the operating agreement for contributors and agents working here:
-the gate, the landing rule and the invariants. Keep it accurate. The maintainer
-also keeps a private half (their ticket tracker and deploy host), which is not
-in this tree.
+the gate, the landing rule and the invariants. Keep it accurate.
 
 ## Tickets
 
@@ -20,20 +18,6 @@ in this tree.
 Code comments and docs that carry one are explaining why a line exists; leave them as they are.
 
 ## The gate
-
-The repo is a small moon workspace (moon 2.6.5, `@moonrepo/cli` pinned in `package.json`) on Bun
-workspaces. `.moon/workspace.yml` lists the projects, each has a `moon.yml`, and `.moon/tasks/*.yml`
-holds what they inherit:
-
-| Project | Path | What it is |
-| --- | --- | --- |
-| `engine` | `packages/engine` | capture, diff, the DS judge, Figma rasters, the run store, the report |
-| `cli` | `packages/cli` | the `pixelslash` bin: argv, stdout and exit codes, over `@slashsuite/pixelslash-engine` |
-| `web` | `apps/web` | the hosted review app: TanStack Start on Cloudflare Workers, D1 via Drizzle, R2, GitHub sign-in |
-| `scripts` | `scripts` | `check-slop.ts`, `check-dashes.ts`, `write-fixtures.ts` and `site-images/` (the hero and report images slashslash.build reads); typecheck, lint and the test of `check-dashes.ts` |
-| `wasm` | `engines/wasm` | the Rust diff module (`diff.wasm`, committed under `packages/engine/wasm`) and its bench-only native build in `native/`; `cargo fmt --check` and clippy in `lint`, `cargo test` and `wasm:wasm-check` (what `bun run wasm:check` runs) in `test` |
-| `bench` | `bench` | the Argos benchmark: main and held-out corpora, runner, scoring (`bun run bench`, no VM: Argos's verdicts are cached; `bun run bench:check` is the regression guard, and `bun run test` runs it too; see `bench/README.md`). The VM is needed only for `--refresh-argos` |
-| `example` | `examples/playwright-node` | the npm sample, outside the Bun workspace: only `typecheck`, which checks its spec against the helper's shipped declarations (`packages/playwright/types`) through `tsconfig.workspace.json`. `bun run check:example` (CI's `example` job) installs and runs it the npm way |
 
 **Files another site reads by path.** The slashslash.build site fetches these from this repo at a
 pinned commit, and refreshes the pin when one of them changes on `main`:
@@ -47,114 +31,49 @@ docs site's code is gone): it holds only these files, kept at the paths that sit
 fine; moving, renaming or deleting one breaks that site's next update, so do not, unless the change
 says how the other side follows.
 
-`bunfig.toml` sets `[install] linker = "isolated"`: a package sees its own
-declared dependencies and the root's, not another package's. Declare what a
-package imports in that package's `package.json`; do not lean on a sibling's.
-The capture image copies only the package manifests, never the bunfig, so it
-still installs hoisted; its PNG hashes matched main's when the linker landed.
-`bunfig.toml` also sets `[install] globalStore = true`: most packages in `node_modules`
-are symlinks into one shared store under the Bun cache, not per-worktree
-copies. `globalStore = false` is the project-wide fallback.
-
-**One version per dependency: the catalog.** A dependency two packages share takes its version from
-the root `package.json`: `catalog` for most, `catalogs.<name>` for a group that must move together
-(`playwright`, `react`, `tailwind`, `tanstack`). A package names it as `catalog:` or
-`catalog:<name>`, and Dependabot bumps the catalog. Two exceptions keep a plain version: the runtime
-`dependencies` of the two npm packages (`packages/cli`, `packages/playwright`), because `npm pack`
-ships them as written, and the UISlash kit (`@slashsuite/themes`, `@slashsuite/ui-react`), upgraded
-on its own. `scripts/test/catalog.test.ts` fails when a dependency resolves to two versions, when a
-shared one skips the catalog, or when the npm sample falls off the catalog's major (Dependabot bumps
-the sample in its own npm pull request).
-
 **Workflows stay safe for a public repo.** CI's `gate` job runs `bun scripts/check-workflows.ts
 .github/workflows/*.yml` first: no job on a runner of our own (`runs-on` naming `self-hosted` or
 `proxmox`, or an expression), and no trigger but `push`, `pull_request`, `workflow_dispatch`,
 `workflow_call` and `schedule` (which runs only on `main`, so no fork can drive it).
 
-A change is green when all of these pass **from the worktree**:
+Run the full gate from the worktree root. For a fresh worktree or a dependency change,
+read [workspace and dependencies](docs/contributor-reference.md#workspace-and-dependencies)
+for the project catalogue, install rules and test prerequisites.
 
 ```bash
-bun install                       # FIRST: a fresh worktree has no node_modules, and so no moon
-(cd engines/wasm && rustup toolchain install)   # once per machine: the pinned Rust, with clippy and rustfmt
-bun run typecheck                 # moon run --concurrency 3 :typecheck  (tsc, strict)
-bun run lint                      # moon run --concurrency 3 :lint  (oxlint --type-aware --deny-warnings + check-slop;
-                                  # check-dashes fails on an em or en dash in any tracked text file)
-bun run format:check              # oxfmt --check  (`bun run format` fixes)
-bun run test                      # moon run --concurrency 3 :test  (Vitest under the Bun runtime)
-                                  # lint and test also run engines/wasm: cargo fmt --check and clippy in
-                                  # wasm:lint, cargo test and wasm:wasm-check (the committed diff.wasm rebuilt) in wasm:test
+bun scripts/check-workflows.ts .github/workflows/*.yml
+bun install --frozen-lockfile
+(cd engines/wasm && rustup toolchain install)   # once per machine
+cargo deny --manifest-path engines/wasm/Cargo.toml --locked check
+cargo deny --manifest-path engines/wasm/native/Cargo.toml --locked check
+bun run typecheck
+bun run lint
+bun run format:check
+bun run test
 ```
 
-`gate.json` at the root lists the same steps as CI's `gate` job, in the same order, and
-`scripts/test/gate-json.test.ts` fails when the two differ. Its `cargo deny` steps need cargo-deny, a
-once-per-machine install like the Rust toolchain (`cargo install cargo-deny --locked`).
+[`gate.json`](gate.json) mirrors the gate commands in [CI](.github/workflows/ci.yml) in the
+same order. `scripts/test/gate-json.test.ts` checks that they agree. The gate also checks the
+committed WASM rebuild and runs the benchmark regression guard. If a score moves on purpose,
+commit a new `bench/results/<date>.json` with the change.
+Lint rules are all errors. Fix the code and keep the rules enabled.
 
-The root scripts (`typecheck`, `lint`, `test`, `bench`, `bench:check`) go through `scripts/moon.ts`, which puts
-the root's `node_modules/.bin` on PATH: moon does not, and the tasks call `tsc` and `oxlint` from there. A bare
-`bunx moon run :test` skips the wrapper, so run it from `bun run test` or as `bun scripts/moon.ts run :test`.
+- To run one project or troubleshoot moon, read [moon tasks and the local cache](docs/contributor-reference.md#moon-tasks-and-the-local-cache).
+- To check npm advisories with `bun run audit`, read [npm advisory checks](docs/contributor-reference.md#npm-advisory-checks).
+- When adding a test or running deployed smoke, read [test layers](docs/contributor-reference.md#test-layers).
+- When adding a test, adjusting diff worker limits or diagnosing benchmark cache results, read [test resources and the benchmark guard](docs/contributor-reference.md#test-resources-and-the-benchmark-guard).
+- When adding a generator or formatting generated output, read [generated files](docs/contributor-reference.md#generated-files).
+- When changing the schema, queries or blobs, read [web database and storage](docs/contributor-reference.md#web-database-and-storage).
 
-One project: `bunx moon run engine:test`, `bunx moon run cli:lint`. A task id cannot hold a colon, so
-the Playwright suites are `test-e2e` (`bunx moon run web:test-e2e`). moon caches locally in
-`.moon/cache` (gitignored); add `--force` to force a rerun. moon has no `^default`: every task in a
-TypeScript project (tag `ts`, `.moon/tasks/ts.yml`) hashes all of `packages/**`, and every task
-hashes the root files in `.moon/tasks/all.yml`, so a change to the engine re-runs everything that
-imports it. Cache correctness over granularity. moon runs without a toolchain (no
-`.moon/toolchains.yml`, `pipeline.installDependencies: false`), so it never downloads Bun or runs
-`bun install`. moon diffs the head against `main` before any task runs, so every CI job that runs
-moon fetches the full history and sets `MOON_BASE=origin/main`.
+### The remote cache
 
-**The remote cache.** moon shares task outputs through an HTTP remote cache (`remote:` in
-`.moon/workspace.yml`). It answers no request without a bearer token, reads included; moon sends the
-value of `MOON_REMOTE_TOKEN`. In CI the `gate` and `web` jobs read it with the repo secret
-`MOON_CACHE_READ_TOKEN`. Only a push to `main` writes: the `gate` job then enters the `moon-cache-write`
-environment, which only `main` may deploy to and which alone holds `MOON_CACHE_WRITE_TOKEN`, so a branch
-cannot poison the cache. A pull request's uploads are refused (a WARN per task, not a failure). A fork's
-pull request and a release (a tag; `release.yml` passes no secrets) run with no token and uncached. The
-write token is never a plain repository secret, since a same-repo pull request can read those. A task
-output over 100 MB does not upload (the host's request cap); the largest today is about 4 MB compressed.
-Outside CI moon only downloads (`cache.localReadOnly`). A local run with no token costs one line,
-`Failed to connect to storage backend, disabling it ... (401 Unauthorized)`, and no time (a cold
-`bun run test` took 57 s with no token and 80 s with one, on a busy desktop): moon then runs on
-`.moon/cache` alone. A contributor who has a read token may set `MOON_REMOTE_TOKEN` to it.
-Lint rules are all errors; fix the code, do not disable a rule.
-Run `bun run audit` manually to check npm advisories. The audit workflow runs it daily at 05:37 UTC and on manual dispatch on main. Failures appear in Actions independently of the pull request gate.
-`bun run audit` ignores one advisory, GHSA-67mh-4wv8-2f99: it affects only esbuild's dev `serve`, and the vulnerable esbuild 0.18.20 comes only through drizzle-kit 0.31.11 > @esbuild-kit/core-utils, which loads the config with the transform API and never serves. PS-821 removes the ignore when drizzle-kit 1.0 is stable.
-Tests live in `packages/*/test/` and run with `bun --bun vitest`, because the
-code and tests use Bun APIs (`Bun.file`, `Bun.serve`, `Bun.spawn`).
-Real-browser tests run on Chromium only; Firefox and WebKit are never used in testing.
-`PIXELSLASH_DIFF_CORES` (`docs/cli.md`, "Environment variables") caps how many pixel diffs the engine
-runs at once, each in a Bun `Worker` (`packages/engine/src/diff-pool.ts`). The gate's own test runs read
-it too, so a shared machine can set it (for example `PIXELSLASH_DIFF_CORES=4`) to leave cores to everything
-else; unset, it takes capture's default. It does not touch the capture's `concurrency`.
+If moon reports a cache warning or you are changing cache access, see
+[the remote cache](docs/contributor-reference.md#the-remote-cache) for access rules and the local fallback.
 
-The bench regression guard is part of `test`: `bench:test` depends on `bench:check`
-(`bun bench/src/check.ts`, no VM, no browser), which fails when a score is worse than the
-committed `bench/results/*.json`. The check is cacheable; its inputs are `bench/src`, the
-committed corpora, `bench/results/*.json`, the engine's diff sources and the inherited ones
-(`packages/**` and the root files), so an `apps/web` change replays it from cache. When a score moves on purpose, commit a new
-`bench/results/<date>.json` in the same change: that file becomes the baseline (see
-`bench/README.md`, "The regression guard").
+### Web gate
 
-**Generated files are not formatted.** `oxfmt` rewrites what it is given, so anything a tool
-writes must be excluded in `.oxfmtrc.json`'s `ignorePatterns` rather than hand-formatted: the
-capability page (`docs/capabilities/*.html`), the bench fixtures, results and Argos cache, the
-route tree, `worker-configuration.d.ts` and the drizzle migrations. They are already listed:
-add a pattern when a new generator appears, or `format:check` will fail on a file whose content
-the next run of its generator overwrites. Sources (`data.json`, `build.py`, `bench/src`,
-`scripts`) are formatted normally: a generated file is ignored, its input is not. `**/*.md` is
-ignored too, so prose is never reflowed by a formatter.
-
-**/tmp is a quota'd tmpfs; do not fill it.** A full /tmp fails unrelated tests with
-`Disk quota exceeded` / `SQLITE_IOERR`. One rule keeps it empty:
-
-- Every project's test run goes through `scripts/test-tmp-scope.ts` (a Vitest and
-  Playwright `globalSetup`): `TMPDIR` is a fresh dir for the run and is removed after it,
-  so anything a test or the code under it leaves in the temp dir goes with the run. A test
-  that makes its own temp dir still removes it in `afterAll`/`finally`; a new project's
-  `vitest.config.ts` must list the same `globalSetup`. Check a new test with
-  `ls -A /tmp | sort` before and after `bun run test -- --force`.
-
-A change to `apps/web` also runs the standard's web gate (from the worktree root):
+A change to `apps/web` also runs the web gate from the worktree root.
+The [CI web filter](.github/workflows/ci.yml) also covers shared inputs, including packages the app imports.
 
 ```bash
 bunx moon run web:build
@@ -164,49 +83,38 @@ bunx moon run web:test-e2e        # Playwright: a local build on a fresh local D
 (cd apps/web && CLOUDFLARE_ENV=production bun run build && bun run check:production && env -u CLOUDFLARE_ENV bunx wrangler deploy --config dist/server/wrangler.json --name pixelslash-web-production --var SENTRY_RELEASE:"$(git rev-parse --short HEAD)" --dry-run --outdir "$TMPDIR/ps-web-dry-production")   # env.production, pixelslash.dev (PS-277)
 ```
 
-**The `visual` job** (`ci.yml`) runs on every pull request, and on every push to `main` that changes the web app.
-When the web app changed it builds the review app, captures the eight dogfood shots (project, build, shot and commit review
+### The visual job
+
+The [`visual` job](.github/workflows/ci.yml) runs on every pull request and on pushes to
+`main` covered by the CI web filter.
+When the CI web filter matches, the job builds the review app, captures the eight dogfood shots (project, build, shot and commit review
 pages, light and dark, over the synthetic seed in `apps/web/e2e/dogfood-seed.ts`, so no real data) and uploads them to
-the hosted app at pixelslash.dev with the `PIXELSLASH_TOKEN` secret. A pull request that does not change the web app
+the hosted app at pixelslash.dev with the `PIXELSLASH_TOKEN` secret. A pull request outside the CI web filter
 installs no browser and captures nothing: it records a skipped build (`pixelslash upload --skipped`, a passed build with no
 shots that changes no baseline) on the same project, so every PR head gets a PixelSlash status. The PixelSlash check on a PR
 is posted from that build, against main's. It is not yet a required check, and with no secret (a fork) both paths skip and pass.
 
-**The site images bot** (`.github/workflows/site-images.yml`) runs `bun scripts/site-images/site-images.ts` on
-`main` when the engine, the CLI, the review app (`apps/web/src`, whose compare view `report.png` shows), the
-hero page (`scripts/site-images/page.html`), `fixtures/pages` or those scripts change. When an image really
-changed it force-pushes `bot/site-images` and opens (or updates) a pull request titled `chore(site): regenerate
-the site images`, which may change only `apps/site/public/hero/*.png`, `apps/site/public/report.png`,
-`apps/site/src/content/hero.json` and `apps/site/src/content/report.json`. It acts with the `SITE_IMAGES_TOKEN`
-secret, so `gate` runs on that pull request like any other, and it merges itself on green
-(`gh pr merge --auto`). With no change it ends green, opens nothing and closes a bot pull request an
-earlier run left open, whose images `main` no longer needs.
+### The site images bot
 
-**Tests have four layers** (smoke, e2e, integration, unit; `docs/testing.md` is the policy, the
-inventory and the before/after). A behaviour is proved at the lowest layer that can prove it, and a
-new unit test is for a gap, not a second copy. A check of a local build on local data is integration,
-whatever its folder is called; smoke is the deployed build only. Two targets run the *built* artifact and
-are not part of `test` (they build, and `web` needs a local build and a port). Like the e2e suites they are
-cached: a pass replays while the repo, `bun.lock` and the env vars their `moon.yml` lists are unchanged:
+The [site images workflow](.github/workflows/site-images.yml) runs on `main` when its
+input paths change. These include the engine and CLI sources, the review app, capture
+fixtures and scripts. For the generated files and pull request behavior, read
+[the site images bot](docs/contributor-reference.md#site-images-bot).
+
+### Built artifact checks
+
+Run both checks after a change to the CLI bundle (`scripts/build-cli.ts` or its dependencies), the web build,
+the upload API, or the synthetic-org filter (`apps/web/src/db/synthetic.ts`).
 
 ```bash
 bunx moon run cli:test-built        # integration: builds packages/cli/dist, then runs it as a child process
 bunx moon run web:test-local-build   # integration: builds the web app, a fresh local D1 in .wrangler/local-build, drives /api/v1 and the CLI
 ```
 
-`web:smoke` (`SMOKE_BASE_URL` and the smoke account's token in the env) is smoke proper: it reads a deployed
-server, after every deploy of pixelslash.dev and of a self-host (`apps/web/README.md`), and is never cached.
-`web:test-local-build` runs in CI's `web` job. Each of its tests seeds its own synthetic (`is_smoke`)
-org; one proves `usageCounts` is unchanged by its uploads, and nothing runs against production
-(`docs/testing.md`). Run both after a change to the CLI's bundle (`scripts/build-cli.ts`, its dependencies) or to the web
-build, the upload API or the synthetic-org filter (`src/db/synthetic.ts`).
+Run deployed smoke after each deploy of pixelslash.dev or a self-host.
+See [test layers](docs/contributor-reference.md#test-layers) for the smoke environment and built artifact setup.
 
-The `web` job installs no .NET SDK and runs only web tasks; only `gate` has it.
-
-`apps/web` keeps its schema in `src/db/schema.ts`; `bun run db:generate` (in
-`apps/web`) writes the next additive migration to `apps/web/drizzle/`. All
-queries go through `src/db/*` (they take a `Db`, never D1), and blobs through
-`orgBlobs` in `src/storage/blobs.ts`, so a Docker self-host can swap both.
+### Real report inspection
 
 Anything that changes capture, the diff or the report also gets a real run,
 and the `report.html` it prints is opened and looked at: a green test run
@@ -234,7 +142,7 @@ not left for later.
 
 Every commit is `<type>(<scope>): <subject>`, as in `fix(engine): diff only the overlap when sizes
 differ`: branch commits, PR titles and the squash commit on `main` alike. The squash subject is what
-`main`'s history and the changelog are read from, so merge with `gh pr merge <pr> --squash --subject "…"`
+`main`'s history and the changelog are read from, so the maintainer merges with `gh pr merge <pr> --squash --subject "…"`
 when the PR title is not already in this form.
 
 - **The scope is the area, never a ticket:** `cli`, `engine`, `playwright`, `web`, `site`, `bench`,
@@ -257,21 +165,18 @@ or at the end (`… (PS-395)`); leave them, and do not copy either form.
 
 ## Landing: through a pull request
 
-Code lands through pull requests: the author runs the gate above on a worktree, rebases on
-`origin/main`, pushes a branch and opens a PR with the commit body as its description, and merges
-it with a squash (`gh pr merge --squash --delete-branch`) once the gate is green on the rebased head.
+The contributor rebases on `origin/main`, runs the gate in the worktree, pushes the branch
+and opens a pull request with the commit body as its description. The maintainer approves
+and squash-merges (`gh pr merge --squash --delete-branch`) after the gate is green on the rebased head.
 
 - Do not merge a PR whose PixelSlash check is failing or pending (`gh pr checks <pr> --watch`),
   unless the PR changes nothing a shot can see and says so.
-- When the land changes `apps/web` (or what it imports), deploy main from a clean checkout at
-  the merged squash with `apps/web/deploy/ssh/release.sh` (`apps/web/README.md`, "Run it on the
-  Proxmox server"; `apps/web/SELF-HOST.md` for your own Cloudflare account).
+- After a change to `apps/web` or its imports lands, the maintainer deploys the merged
+  revision from a clean checkout with `apps/web/deploy/ssh/release.sh`. See the
+  [web deployment instructions](apps/web/README.md#run-it-on-the-proxmox-server) and
+  [Cloudflare self-host guide](apps/web/SELF-HOST.md).
 
-Scan several worktrees without opening a diff:
-
-```bash
-git log --format='%s%n%b' main..<branch>
-```
+To compare commit messages across worktrees, see [inspect worktree commits](docs/contributor-reference.md#inspect-worktree-commits).
 
 Never commit implementation straight to `main`. Never `git commit -am`: stage
 new files explicitly or they are silently dropped.
