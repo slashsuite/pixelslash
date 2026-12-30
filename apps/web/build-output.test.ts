@@ -9,7 +9,11 @@ let dir = "";
 let dist = "";
 const worker = { name: "fixture", entrypoint: "src/worker.ts", compatibilityDate: "2025-09-02" };
 const deploy = { name: worker.name, d1_databases: [{ migrations_dir: "drizzle" }] };
-const files = ["entry.js", "diff.wasm"];
+const files = {
+  entries: ["entry.js"],
+  worker: ["entry.js", "chunk.js", "diff.wasm"],
+  client: ["client.js", "style.css"],
+};
 const manifest = {
   type: "partial",
   mainModule: "entry.js",
@@ -30,7 +34,8 @@ beforeEach(() => {
     join(dir, "worker.config.json"),
     JSON.stringify({ name: worker.name, compatibilityDate: worker.compatibilityDate, manifest }),
   );
-  for (const file of files) writeFileSync(join(dir, "bundle", file), file);
+  for (const file of files.worker) writeFileSync(join(dir, "bundle", file), file);
+  writeFileSync(join(dir, "assets/client.js"), "client");
   writeFileSync(join(dir, "assets/style.css"), "body {}");
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -39,8 +44,9 @@ test("Wrangler and the self-host get the emitted entry, Wasm and client, without
   mkdirSync(join(dist, "server"), { recursive: true });
   writeFileSync(join(dist, "server/old.js"), "stale");
   publish();
-  expect(() => readFileSync(join(dist, "server/old.js"))).toThrow(/ENOENT|Missing client assets/);
-  for (const file of files) expect(readFileSync(join(dist, "server", file), "utf8")).toBe(file);
+  expect(() => readFileSync(join(dist, "server/old.js"))).toThrow(/ENOENT/);
+  for (const file of files.worker)
+    expect(readFileSync(join(dist, "server", file), "utf8")).toBe(file);
   expect(readFileSync(join(dist, "client/style.css"), "utf8")).toBe("body {}");
   expect(JSON.parse(readFileSync(join(dist, "server/wrangler.json"), "utf8"))).toMatchObject({
     name: worker.name,
@@ -68,10 +74,14 @@ test("an output from a different environment is rejected", () => {
   expect(publish).toThrow("Stale");
 });
 
-test.each(["bundle/entry.js", "bundle/diff.wasm", "assets/style.css", "worker.config.json"])(
-  "rejects missing %s",
-  (file) => {
-    rmSync(join(dir, file));
-    expect(publish).toThrow(/ENOENT|Missing client assets/);
-  },
-);
+test.each([
+  "bundle/entry.js",
+  "bundle/chunk.js",
+  "bundle/diff.wasm",
+  "assets/client.js",
+  "assets/style.css",
+  "worker.config.json",
+])("rejects missing %s", (file) => {
+  rmSync(join(dir, file));
+  expect(publish).toThrow(/ENOENT/);
+});

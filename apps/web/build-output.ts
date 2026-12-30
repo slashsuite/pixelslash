@@ -17,6 +17,14 @@ type Build = {
   deploy: { name: string; d1_databases?: { migrations_dir?: string }[] };
 };
 
+type Emitted = { entries: string[]; worker: string[]; client: string[] };
+
+function checkFiles(dir: string, files: string[]) {
+  for (const file of files) {
+    if (!statSync(join(dir, file)).isFile()) throw new Error(`Missing output file: ${file}`);
+  }
+}
+
 function readJson(path: string): unknown {
   return JSON.parse(readFileSync(path, "utf8"));
 }
@@ -29,11 +37,14 @@ function singleDirectory(path: string, name: string) {
 
 // Cloudflare cleans its output before building. Check the manifest against this invocation's
 // Rollup entry and modules, not a guessed filename or the last build in dist.
-function checkBuild(root: string, build: Build, files: string[]) {
+function checkBuild(root: string, build: Build, files: Emitted) {
   const output = singleDirectory(join(root, ".cloudflare/output"), "v1");
   const dir = singleDirectory(join(output, "workers"), "default");
   const bundle = join(dir, "bundle");
-  const [mainModule, ...wasm] = files;
+  if (files.entries.length !== 1)
+    throw new Error(`Expected one Worker entry, found ${files.entries.length}`);
+  const [mainModule] = files.entries;
+  const wasm = files.worker.filter((file) => file.endsWith(".wasm"));
   if (!mainModule || !wasm.length) throw new Error("Missing Worker entry or Wasm module");
   const modules = Object.fromEntries(wasm.map((path) => [path, { type: "wasm" }]));
   const { entrypoint: _entrypoint, ...worker } = build.worker;
@@ -42,13 +53,11 @@ function checkBuild(root: string, build: Build, files: string[]) {
   );
   if (!isDeepStrictEqual(readJson(join(dir, "worker.config.json")), expected))
     throw new Error("Stale or unexpected Cloudflare Worker manifest");
-  for (const file of files) {
-    if (!statSync(join(bundle, file)).isFile()) throw new Error(`Missing Worker module: ${file}`);
-  }
+  checkFiles(bundle, files.worker);
   return { dir, bundle, mainModule };
 }
 
-export function publishBuild(root: string, outDir: string, build: Build, files: string[]) {
+export function publishBuild(root: string, outDir: string, build: Build, files: Emitted) {
   const { dir, bundle, mainModule } = checkBuild(root, build, files);
   const web = "d1_databases" in build.deploy;
   const allowed = web
@@ -58,7 +67,8 @@ export function publishBuild(root: string, outDir: string, build: Build, files: 
   const server = join(outDir, web ? "server" : build.worker.name.replaceAll("-", "_"));
   const client = join(outDir, "client");
   const assets = join(dir, "assets");
-  if (web && !readdirSync(assets).length) throw new Error("Missing client assets");
+  if (web && !files.client.length) throw new Error("Missing client assets");
+  checkFiles(assets, files.client);
   const d1_databases = build.deploy.d1_databases?.map((db) => ({
     ...db,
     ...(db.migrations_dir
@@ -91,30 +101,27 @@ export function publishBuild(root: string, outDir: string, build: Build, files: 
 
 /** Vite preview uses .cloudflare/output. Wrangler and the self-host still consume the same build in dist. */
 export function buildOutput(load: () => Promise<Build>): Plugin {
-  const entries: string[] = [];
-  const wasm: string[] = [];
+  const files: Emitted = { entries: [], worker: [], client: [] };
   return {
     name: "pixelslash-build-output",
     apply: "build",
     enforce: "post",
     sharedDuringBuild: true,
     writeBundle(_options, bundle) {
-      if (this.environment.name === "client") return;
       for (const file of Object.values(bundle)) {
-        if (file.type === "chunk" && file.isEntry) entries.push(file.fileName);
-        if (file.fileName.endsWith(".wasm")) wasm.push(file.fileName);
+        if (this.environment.name === "client") files.client.push(file.fileName);
+        else if (file.type === "chunk" || file.fileName.endsWith(".wasm")) {
+          // Vite also lists client CSS in the SSR bundle, then removes it from the Worker.
+          files.worker.push(file.fileName);
+          if (file.type === "chunk" && file.isEntry) files.entries.push(file.fileName);
+        }
       }
     },
     buildApp: {
       order: "post",
       async handler({ config }) {
-        if (entries.length !== 1)
-          throw new Error(`Expected one Worker entry, found ${entries.length}`);
         // Load Wrangler only for builds. Config readers such as Knip cannot run Miniflare through Jiti.
-        publishBuild(config.root, resolve(config.root, config.build.outDir), await load(), [
-          ...entries,
-          ...wasm,
-        ]);
+        publishBuild(config.root, resolve(config.root, config.build.outDir), await load(), files);
       },
     },
   };
