@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -55,7 +56,11 @@ function release(freeKb: string, sshFails = false, stage = false) {
   stub(
     "ssh",
     [
-      'if [[ "$*" == *"bash -c"* ]]; then cat >"$ARCHIVE"; exit; fi',
+      'if [[ "$*" == *"bash -c"* ]]; then',
+      '  cat >"$ARCHIVE" || exit 1',
+      '  echo "ssh transfer stdin=$(wc -c <"$ARCHIVE")" >>"$STUB_LOG"',
+      "  exit",
+      "fi",
       'echo "ssh $* stdin=$(wc -c | tr -d " ")" >>"$STUB_LOG"',
       sshFails ? "exit 255" : "",
       'echo "Filesystem 1024-blocks Used Available Capacity Mounted on"',
@@ -69,7 +74,6 @@ function release(freeKb: string, sshFails = false, stage = false) {
       ? "if [[ $1 == run ]]; then mkdir -p dist/server; fi"
       : 'echo "bun $*" >>"$STUB_LOG"; exit 3',
   );
-  // Only synthetic deployment settings reach the archive, even on a release machine.
   const result = spawnSync(
     "env",
     [
@@ -100,10 +104,11 @@ function release(freeKb: string, sshFails = false, stage = false) {
 }
 
 test("a CT with under 1 GiB free is refused before anything is built or sent", () => {
-  const { status, stderr, calls } = release("524288");
+  const { archive, status, stderr, calls } = release("524288");
   expect(status).toBe(1);
   expect(stderr).toContain("refusing to deploy: CT 135 has 512 MiB free under /home/pixelslash");
   expect(stderr).toContain("Nothing was built or sent");
+  expect(existsSync(archive)).toBe(false);
   // One call, the df, with nothing on its stdin; no build.
   expect(calls).toEqual([
     "ssh -o BatchMode=yes root@host.example.test pct exec 135 -- df -Pk /home/pixelslash stdin=0",
@@ -128,8 +133,9 @@ test("a free space it cannot read refuses too", () => {
 test(
   "a private release staged by release.sh grants access only to renderer code",
   () => {
-    const { archive, sha, status, stderr } = release("4194304", false, true);
+    const { archive, sha, status, stderr, calls } = release("4194304", false, true);
     expect({ status, stderr }).toMatchObject({ status: 0 });
+    expect(calls).toContain(`ssh transfer stdin=${statSync(archive).size}`);
     const modes = spawnSync("tar", ["-tzvf", archive], { encoding: "utf8" }).stdout;
     expect(modes).toMatch(/^drwx------ .* \.\/apps\/web\/$/m);
     expect(modes).toMatch(/^-rw------- .* \.\/apps\/web\/deploy\/ssh\/render-browser\.ts$/m);

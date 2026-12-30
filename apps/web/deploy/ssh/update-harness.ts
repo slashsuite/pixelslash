@@ -167,7 +167,7 @@ export function pack(
 ) {
   const dir = join(root, "pack", sha);
   mkdirSync(join(dir, "apps/web/deploy/ssh"), { recursive: true });
-  const units = [...UNITS, ...WATCHDOG_UNITS, "watchdog.sh"];
+  const units = [...(render ? [] : UNITS), ...WATCHDOG_UNITS, "watchdog.sh"];
   if (render) renderFiles(dir);
   for (const unit of units) copyFileSync(join(LAN, unit), join(dir, "apps/web/deploy/ssh", unit));
   mkdirSync(join(dir, "apps/web/dist/server"), { recursive: true });
