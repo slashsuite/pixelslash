@@ -69,6 +69,7 @@ export async function roomyShm(): Promise<boolean> {
 export async function launchChromium(args: string[] = []): Promise<Browser> {
   return chromium.launch({
     headless: true,
+    ...(process.env["PIXELSLASH_RENDER_SANDBOX"] === "1" ? { chromiumSandbox: true } : {}),
     handleSIGTERM: false,
     handleSIGHUP: false,
     args,

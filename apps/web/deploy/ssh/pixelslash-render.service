@@ -22,6 +22,7 @@ Environment=PATH=/home/pixelslash/.bun/bin:/usr/local/bin:/usr/bin:/bin
 Environment=HOME=/var/lib/pixelslash-render
 Environment=PLAYWRIGHT_BROWSERS_PATH=/var/lib/pixelslash-render/browsers
 Environment=TMPDIR=/tmp
+Environment=PIXELSLASH_RENDER_SANDBOX=1
 Environment=RENDER_HOST=127.0.0.1
 Environment=RENDER_PORT=3100
 Environment=RENDER_API=http://127.0.0.1:3000

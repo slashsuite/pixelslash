@@ -237,33 +237,159 @@ retire_render() {
   fi
 }
 
-# Installs release $1's renderer when the CT wants one: its user (no login, no group with the app),
-# its Chromium in its own state directory, and its unit. The release's files are readable by it
-# (tar keeps them 644) and the app's homes are only traversable; the state and the secrets are
-# hidden by the unit, and dist/server/.dev.vars is the app's alone (mode 600).
+# An archive staged with umask 077 is private even where Bun needs to load public
+# code. Follow only the engine's local imports, never a whole tree. The app user
+# owns these files. Refuse links (including hard links) before changing a mode.
+prepare_render() (
+  local rel=$1
+  [[ ${rel%/*} == "$RELEASES" && ${rel##*/} =~ ^[0-9a-f]{7,40}$ ]] || return 1
+  [[ $(realpath -e "$rel") == "$rel" ]] || return 1
+  cd "$rel" || return 1
+  runuser -u "$APP_USER" -- env PATH="$APP_PATH" bun --no-install --no-env-file - "$rel" <<'JS'
+import fs from "node:fs";
+import { dirname, join } from "node:path";
+const root = process.argv[2];
+const engine = "packages/engine";
+const web = "apps/web";
+const deploy = web + "/deploy/ssh";
+function allow(path, bits = 0o004) {
+  const directory = bits !== 0o004;
+  if (fs.realpathSync(path) !== path) throw Error("Unexpected link: " + path);
+  const fd = fs.openSync(path, fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+  try {
+    const stat = fs.fstatSync(fd);
+    if (directory ? !stat.isDirectory() : !stat.isFile() || stat.nlink !== 1)
+      throw Error("Unexpected runtime path: " + path);
+    const mode = stat.mode & 0o777;
+    if (mode & 0o002) throw Error("World-writable runtime path: " + path);
+    if ((mode & bits) !== bits) fs.fchmodSync(fd, mode | bits);
+    if (!directory && path.endsWith(".ts")) return fs.readFileSync(fd, "utf8");
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+// Bun reads its cwd and package directories. Ancestors need traversal only.
+const home = dirname(dirname(root));
+allow(home, 0o001);
+allow(dirname(root), 0o001);
+for (const dir of ["", "apps", web + "/deploy", "packages", engine + "/wasm"])
+  allow(join(root, dir), 0o001);
+for (const dir of [web, deploy, engine, engine + "/src", web + "/node_modules",
+                   web + "/node_modules/@slashsuite", engine + "/node_modules",
+                   "node_modules", "node_modules/.bun"])
+  allow(join(root, dir), 0o005);
+const workspace = join(root, web, "node_modules/@slashsuite/pixelslash-engine");
+if (fs.realpathSync(workspace) !== join(root, engine)) throw Error("Unexpected engine link");
+// Never chmod installed packages. Bun links them to its isolated store, which
+// can be shared. Reject unexpected targets before the privileged browser install.
+function dependency(dir, name) {
+  const target = fs.realpathSync(join(dir, "node_modules", name));
+  const stores = [join(root, "node_modules/.bun"), join(home, ".bun/install/cache/links")];
+  if (!stores.some(store => target.startsWith(store + "/" + name + "@")) ||
+      !target.endsWith("/node_modules/" + name))
+    throw Error("Unexpected dependency link: " + name);
+  return target;
+}
+const pkg = join(root, engine);
+const playwright = dependency(pkg, "playwright");
+dependency(dirname(dirname(playwright)), "playwright-core");
+dependency(pkg, "axe-core");
+dependency(pkg, "pngjs");
+for (const file of ["package.json", "tsconfig.base.json", web + "/package.json",
+                    web + "/tsconfig.json", engine + "/package.json", engine + "/tsconfig.json",
+                    engine + "/wasm/diff.wasm", deploy + "/render-browser.ts", deploy + "/render-worker.ts"])
+  allow(join(root, file));
+const scan = new Bun.Transpiler({ loader: "ts" });
+const files = new Set(["index.ts", "in-order.ts", "diff-module.bun.ts"]);
+for (const name of files) {
+  const code = allow(join(root, engine, "src", name));
+  for (const { path } of scan.scanImports(code)) {
+    if (/^\.\/[\w.-]+\.ts$/.test(path)) files.add(path.slice(2));
+  }
+}
+JS
+)
+
+# Check the selected release, including on rollback. A successful launch alone
+# proves nothing: Playwright normally passes --no-sandbox. Never load a bundle
+# during this check, and reject missing or inconsistent process evidence.
+check_render() (
+  cd "$1/apps/web" || return 1
+  local -a renderer=(runuser -u "$RENDER_USER" -- env -i PATH="$APP_PATH" HOME="$RENDER_HOME"
+    PLAYWRIGHT_BROWSERS_PATH="$RENDER_HOME/browsers" PIXELSLASH_RENDER_SANDBOX=1
+    setpriv --no-new-privs "${APP_PATH%%:*}/bun" --no-install --no-env-file)
+  "${renderer[@]}" - <<'JS' || return 1
+import { readFileSync } from "node:fs";
+import { launchChromium } from "@slashsuite/pixelslash-engine";
+import "./deploy/ssh/render-worker.ts";
+const browser = await launchChromium();
+try {
+  const page = await browser.newPage();
+  await page.goto("about:blank");
+  const cdp = await browser.newBrowserCDPSession();
+  const { processInfo } = await cdp.send("SystemInfo.getProcessInfo");
+  const browsers = processInfo.filter(p => p.type === "browser");
+  const renderers = processInfo.filter(p => p.type === "renderer");
+  if (browsers.length !== 1 || !renderers.length) throw Error("Missing Chromium processes");
+  function inspect({ id, type }) {
+    if (!Number.isSafeInteger(id) || id <= 0) throw Error("Invalid Chromium PID");
+    const read = file => readFileSync("/proc/" + id + "/" + file, "utf8");
+    const args = read("cmdline").split(/[\s\0]+/);
+    if (!args[0] || args.some(a => /^--(no-.*sandbox|disable-.*sandbox|single-process|service-sandbox-type=none)(=|$)/.test(a)) ||
+        args.includes("--type=renderer") !== (type === "renderer"))
+      throw Error("Unexpected Chromium arguments for " + type);
+    const status = read("status");
+    const pids = /^NSpid:\s*([\d\t ]+)$/m.exec(status)?.[1].trim().split(/\s+/);
+    if (!pids || Number(pids[0]) !== id || !/^NoNewPrivs:\s*1$/m.test(status) ||
+        (type === "renderer" && !/^Seccomp:\s*2$/m.test(status)))
+      throw Error("Missing sandbox evidence for " + type);
+    return pids.length;
+  }
+  const depth = inspect(browsers[0]);
+  for (const renderer of renderers)
+    if (inspect(renderer) <= depth) throw Error("Chromium renderer has no nested PID namespace");
+  console.log("render browser: nested PID namespace and seccomp verified");
+} finally {
+  await browser.close();
+}
+JS
+  "${renderer[@]}" deploy/ssh/render-browser.ts check
+)
+
+# Called in an || list: errexit is off, so every setup failure must propagate.
 install_render() {
-  local d
-  d=$(deploy_dir "$1")
-  if ! wants_render || [[ ! -f $d/pixelslash-render.service ]]; then
+  local d unit
+  d=$(deploy_dir "$1") || return 1
+  unit=$d/pixelslash-render.service
+  if ! wants_render || [[ ! -f $unit ]]; then
     retire_render
     return 0
   fi
+  # A retained release may predate the sandbox opt-in. Do not patch its unit.
+  [[ $(realpath -e "$unit") == "$unit" ]] || return 1
+  awk '
+    /^[[:space:]]*\[/ { service = $0 == "[Service]" }
+    service && /^[[:space:]]*Environment[[:space:]]*=[[:space:]]*$/ { enabled = 0 }
+    service && /\\[[:space:]]*$/ { bad = 1 }
+    service && /^[[:space:]]*EnvironmentFile[[:space:]]*=/ { bad = 1 }
+    service && !/^[[:space:]]*[#;]/ && /PIXELSLASH_RENDER_SANDBOX/ {
+      if ($0 == "Environment=PIXELSLASH_RENDER_SANDBOX=1") enabled++
+      else bad = 1
+    }
+    END { exit (bad || enabled != 1) }
+  ' "$unit" || { echo "renderer unit lacks the sandbox opt-in" >&2; return 1; }
   id -u "$RENDER_USER" >/dev/null 2>&1 ||
-    useradd --system --home-dir "$RENDER_HOME" --shell /usr/sbin/nologin "$RENDER_USER"
-  mkdir -p "$RENDER_HOME"
-  chmod 700 "$RENDER_HOME"
-  chmod o+x "$APP_HOME" "$RELEASES"
-  # The engine's pinned Playwright installs its Chromium (render-browser.ts says why). --with-deps
-  # installs the system libraries it needs (apt, as root), which is why this is not run as the render
-  # user. Then the render user launches that browser once, so a release
-  # whose Chromium is missing never gets a renderer. Called in an `||` list, so errexit is off in
-  # here: each step returns its own failure.
+    useradd --system --home-dir "$RENDER_HOME" --shell /usr/sbin/nologin "$RENDER_USER" || return 1
+  mkdir -p "$RENDER_HOME" || return 1
+  [[ $(realpath -e "$RENDER_HOME") == "$RENDER_HOME" ]] || return 1
+  chmod 700 "$RENDER_HOME" || return 1
+  prepare_render "$1" || return 1
+  # Only the engine's pinned browser install needs root (apt --with-deps).
   (cd "$1/apps/web" && PLAYWRIGHT_BROWSERS_PATH=$RENDER_HOME/browsers PATH=$APP_PATH \
     bun deploy/ssh/render-browser.ts install) || return 1
   chown -R "$RENDER_USER:$RENDER_USER" "$RENDER_HOME" || return 1
-  (cd "$1/apps/web" && runuser -u "$RENDER_USER" -- env PLAYWRIGHT_BROWSERS_PATH="$RENDER_HOME/browsers" \
-    HOME="$RENDER_HOME" PATH="$APP_PATH" bun deploy/ssh/render-browser.ts check) || return 1
-  install -m 644 "$d"/pixelslash-render.service "$UNIT_DIR"/
+  check_render "$1" || return 1
+  install -m 644 "$unit" "$UNIT_DIR"/ || return 1
 }
 
 # A renderer that cannot be installed (apt down, a failed browser download) is reported and left

@@ -6,12 +6,15 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, expect, test } from "vitest";
+
+import { cleanup, deploy, renderFiles, setup, RENDER_UNIT, DEPLOY_TIMEOUT } from "./update-harness";
 
 // release.sh's free-space check, run in a throwaway git repo with `ssh` and `bun` stubbed: the fake
 // ssh answers `df` with the free space the test names and logs every call with the bytes it was
@@ -21,11 +24,12 @@ const SCRIPT = fileURLToPath(new URL("./release.sh", import.meta.url));
 
 let root = "";
 afterEach(() => {
+  cleanup();
   if (root) rmSync(root, { recursive: true, force: true });
   root = "";
 });
 
-function release(freeKb: string, sshFails = false) {
+function release(freeKb: string, sshFails = false, stage = false) {
   root = realpathSync(mkdtempSync(join(tmpdir(), "release-sh-")));
   const repo = join(root, "repo");
   const stubs = join(root, "stubs");
@@ -40,7 +44,8 @@ function release(freeKb: string, sshFails = false) {
     });
   git("init", "-q");
   writeFileSync(join(repo, "README"), "x\n");
-  git("add", "README");
+  if (stage) renderFiles(repo);
+  git("add", ".");
   git("commit", "-qm", "init");
   const sha = git("rev-parse", "HEAD").stdout.trim();
   const stub = (name: string, body: string) => {
@@ -50,18 +55,27 @@ function release(freeKb: string, sshFails = false) {
   stub(
     "ssh",
     [
+      'if [[ "$*" == *"bash -c"* ]]; then cat >"$ARCHIVE"; exit; fi',
       'echo "ssh $* stdin=$(wc -c | tr -d " ")" >>"$STUB_LOG"',
       sshFails ? "exit 255" : "",
       'echo "Filesystem 1024-blocks Used Available Capacity Mounted on"',
       `echo "/dev/loop0 8000000 7000000 ${freeKb} 90% /"`,
     ].join("\n"),
   );
-  stub("bun", 'echo "bun $*" >>"$STUB_LOG"; exit 3');
-  const result = spawnSync("bash", [SCRIPT, sha], {
+  const archive = join(root, `pixelslash-${sha}.tar.gz`);
+  stub(
+    "bun",
+    stage
+      ? "if [[ $1 == run ]]; then mkdir -p dist/server; fi"
+      : 'echo "bun $*" >>"$STUB_LOG"; exit 3',
+  );
+  const result = spawnSync("bash", ["-c", 'umask 077; exec bash "$1" "$2"', "_", SCRIPT, sha], {
     cwd: repo,
     encoding: "utf8",
     env: {
-      ...process.env,
+      ARCHIVE: archive,
+      PIXELSLASH_GITHUB_APP_KEY: "dummy",
+      TMPDIR: root,
       PATH: `${stubs}:${process.env["PATH"]}`,
       STUB_LOG: log,
       PIXELSLASH_LAN_SSH: "root@host.example.test",
@@ -69,6 +83,8 @@ function release(freeKb: string, sshFails = false) {
     },
   });
   return {
+    archive,
+    sha,
     status: result.status,
     stderr: result.stderr,
     calls: readFileSync(log, "utf8").split("\n").filter(Boolean),
@@ -100,3 +116,34 @@ test("a free space it cannot read refuses too", () => {
   expect(failed.stderr).toContain("could not read the free space on CT 135");
   expect(failed.calls).toHaveLength(1);
 });
+
+test(
+  "a private release staged by release.sh grants access only to renderer code",
+  () => {
+    const { archive, sha, status, stderr } = release("4194304", false, true);
+    expect({ status, stderr }).toMatchObject({ status: 0 });
+    const modes = spawnSync("tar", ["-tzvf", archive], { encoding: "utf8" }).stdout;
+    expect(modes).toMatch(/^drwx------ .* \.\/apps\/web\/$/m);
+    expect(modes).toMatch(/^-rw------- .* \.\/apps\/web\/deploy\/ssh\/render-browser\.ts$/m);
+    const s = setup();
+    writeFileSync(join(s.legacyWeb, ".dev.vars.e2e"), "RENDER_URL=loopback\n");
+    const result = deploy(s, archive);
+    expect(result).toMatchObject({ status: 0 });
+    expect(statSync(join(s.unitDir, RENDER_UNIT)).isFile()).toBe(true);
+    const mode = (path: string) => statSync(join(s.releases, sha, path)).mode & 0o007;
+    expect(mode("apps/web")).toBe(5);
+    for (const file of [
+      "apps/web/deploy/ssh/render-browser.ts",
+      "apps/web/deploy/ssh/render-worker.ts",
+      "packages/engine/src/index.ts",
+      "packages/engine/src/in-order.ts",
+      "packages/engine/src/capture.ts",
+      "packages/engine/wasm/diff.wasm",
+      "packages/engine/package.json",
+    ])
+      expect(mode(file)).toBe(4);
+    expect(mode("README")).toBe(0);
+    expect(mode("apps/web/dist/server/.dev.vars")).toBe(0);
+  },
+  DEPLOY_TIMEOUT,
+);

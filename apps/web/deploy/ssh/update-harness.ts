@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -58,8 +59,25 @@ export function setup() {
   };
   stub("runuser", 'while [[ $1 != -- ]]; do shift; done\nshift\nexec "$@"');
   // The renderer's user: `id` says it exists, so `useradd` is never reached; `chown` only logs.
-  for (const name of ["systemctl", "journalctl", "bun", "chown", "useradd"])
+  for (const name of ["systemctl", "journalctl", "chown", "useradd"])
     stub(name, `echo "${name} $* @ $PWD" >>"$STUB_LOG"`);
+  // Run the actual permission preparation. Only the browser install and launches
+  // are simulated. The render check starts with an empty environment.
+  stub(
+    "bun",
+    `
+if [[ $3 == - && ( $4 || -e "${root}/probe" ) ]]; then exec "${process.execPath}" "$@"; fi
+if [[ $1 == install && -f apps/web/deploy/ssh/render-worker.ts ]]; then
+  ${modules}
+fi
+if [[ $1 == --no-install ]]; then
+  [[ $PIXELSLASH_RENDER_SANDBOX == 1 && -z $STUB_LOG ]] || exit 1
+  shift 2
+fi
+echo "bun $* @ $PWD" >>"${log}"
+[[ "$*" != "$(cat "${root}/fail" 2>/dev/null)" ]]
+`,
+  );
   stub("bunx", bunxBody());
   stub("id", "exit 0");
 
@@ -106,6 +124,32 @@ function carry(dir: string, sentryDsn: string, carried: Record<string, string>) 
     writeFileSync(join(dir, file), `${value}\n`, { mode: 0o600 });
 }
 
+// Mirror the production layout without downloading packages in a test.
+const modules = `mkdir -p node_modules/.bun apps/web/node_modules/@slashsuite packages/engine/node_modules
+ln -s ../../../../packages/engine apps/web/node_modules/@slashsuite/pixelslash-engine
+for pkg in playwright playwright-core axe-core pngjs; do
+  mkdir -p "node_modules/.bun/$pkg@1/node_modules/$pkg"
+  ln -s "../../../node_modules/.bun/$pkg@1/node_modules/$pkg" "packages/engine/node_modules/$pkg"
+done
+ln -s ../../playwright-core@1/node_modules/playwright-core node_modules/.bun/playwright@1/node_modules/playwright-core`;
+
+export function renderFiles(dir: string) {
+  for (const path of [
+    "package.json",
+    "tsconfig.base.json",
+    "apps/web/package.json",
+    "apps/web/tsconfig.json",
+    "packages/engine/package.json",
+    "packages/engine/tsconfig.json",
+    "packages/engine/src",
+    "packages/engine/wasm/diff.wasm",
+    "apps/web/deploy/ssh/render-worker.ts",
+    "apps/web/deploy/ssh/render-browser.ts",
+    ...[...UNITS, RENDER_UNIT].map((unit) => `apps/web/deploy/ssh/${unit}`),
+  ])
+    cpSync(join(LAN, "../../../..", path), join(dir, path), { recursive: true });
+}
+
 // A release tarball as release.sh packs it, cut down to what update.sh touches.
 export function pack(
   sha: string,
@@ -125,8 +169,8 @@ export function pack(
   const dir = join(root, "pack", sha);
   mkdirSync(join(dir, "apps/web/deploy/ssh"), { recursive: true });
   const units = [...UNITS, ...WATCHDOG_UNITS, "watchdog.sh"];
-  for (const unit of render ? [...units, RENDER_UNIT] : units)
-    copyFileSync(join(LAN, unit), join(dir, "apps/web/deploy/ssh", unit));
+  if (render) renderFiles(dir);
+  for (const unit of units) copyFileSync(join(LAN, unit), join(dir, "apps/web/deploy/ssh", unit));
   mkdirSync(join(dir, "apps/web/dist/server"), { recursive: true });
   writeFileSync(join(dir, "apps/web/dist/server/index.js"), `// ${sha}\n`);
   if (broken) writeFileSync(join(dir, "apps/web/BROKEN"), "");
@@ -146,6 +190,7 @@ export function serve(s: Setup, sha: string, opts: Parameters<typeof pack>[1] = 
   const rel = join(s.releases, sha);
   mkdirSync(rel, { recursive: true });
   expect(spawnSync("tar", ["-xzf", pack(sha, opts), "-C", rel]).status).toBe(0);
+  if (opts.render) expect(spawnSync("bash", ["-ec", modules], { cwd: rel }).status).toBe(0);
   // what unpack_release adds: the release's link to the state shared by every release
   mkdirSync(join(rel, "apps/web/.wrangler"), { recursive: true });
   symlinkSync(join(s.legacyWeb, ".wrangler/state"), join(rel, "apps/web/.wrangler/state"));
