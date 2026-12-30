@@ -1282,6 +1282,7 @@ pixelslash upload pixelslash-snapshots --wait
 | Variable | What it does | Default |
 | --- | --- | --- |
 | `PIXELSLASH_DIFF_CORES` | How many local comparisons (pixel diffs) run at once, each on its own core: a whole number from 1 to 32, anything else exit 2 naming the variable. `1` diffs in-process, one at a time. Covers `compare`, `check`, `dev`, a PNG pair or `--routes` run, `upload`'s measure and the flake re-checks; not the review server's diff, and not the capture (that is [`concurrency`](#the-config-file)). | unset or empty: the free cores, at most 10, at least 1 (as `concurrency`) |
+| `PIXELSLASH_RENDER_SANDBOX` | The dedicated self-hosted renderer and its preflight set this to `1` to enable the Chromium sandbox. | unset |
 | `PIXELSLASH_SERVER` | The review server's URL, for `upload`, `status`, `login`, `init`, `check` and the other commands that talk to one. `--server` wins; the config's `upload.server` is the fallback. | unset |
 | `PIXELSLASH_TOKEN` | The token for that server (a CI token `psci_…`, an org token `psorg_…` or a personal token `psu_…`). Read after `--token-path` and before the token `pixelslash login` stored. Never put it in git. | unset |
 | `FIGMA_TOKEN` | A Figma personal access token, for `--file FILE_KEY` runs and for Figma refs in `pixelslash dev`. `--token-path` and `--figma-token-path` win. Only the token and the file or node ids go to Figma. | unset (`dev` skips a Figma ref; a `--file` run stops and asks for a token) |
