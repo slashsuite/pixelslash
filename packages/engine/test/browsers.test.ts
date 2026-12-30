@@ -1,5 +1,7 @@
+import { chromium } from "playwright";
+import { launchChromium } from "../src/capture.ts";
 import { PNG } from "pngjs";
-import { afterAll, describe, expect, test } from "vitest";
+import { afterAll, describe, expect, test, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -65,6 +67,25 @@ const pinned = { env: { PIXELSLASH_IMAGE_VERSION: "test" }, listFonts: async () 
 /** The settle timeout the never-settling page is given. */
 const SETTLE_MS = 1_500;
 const base = { baseUrl: `http://127.0.0.1:${server.port}` };
+
+test.each([
+  { value: undefined, sandbox: undefined },
+  { value: "0", sandbox: undefined },
+  { value: "1", sandbox: true },
+])(
+  "Chromium sandbox with renderer switch $value, no fallback on failure",
+  async ({ value, sandbox }) => {
+    const launch = vi.spyOn(chromium, "launch").mockRejectedValue(new Error("launch refused"));
+    try {
+      vi.stubEnv("PIXELSLASH_RENDER_SANDBOX", value);
+      await expect(launchChromium()).rejects.toThrow("launch refused");
+      expect(launch.mock.calls.map(([options]) => options?.chromiumSandbox)).toEqual([sandbox]);
+    } finally {
+      launch.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  },
+);
 
 describe("a variant's browser", { timeout: 60_000 }, () => {
   test("defaults to chromium and names the variant by it; firefox and webkit are accepted", () => {

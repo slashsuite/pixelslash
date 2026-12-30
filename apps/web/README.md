@@ -1045,12 +1045,22 @@ It is off until the CT's `.dev.vars.e2e` names it. To turn it on, add
 RENDER_URL=http://127.0.0.1:3100/jobs
 ```
 
-and deploy the current sha again (`release.sh`, above). `update.sh` then creates the system user
-`pixelslash-render`, installs the Chromium headless shell of the engine's pinned Playwright (with its
-system packages) into `/var/lib/pixelslash-render/browsers` (`deploy/ssh/render-browser.ts`),
-launches it once as the render user, installs `pixelslash-render.service` and restarts it after the web unit. If that install or
-that launch fails, the deploy still serves the release, says so,
-and leaves the renderer out until the next deploy. Without `RENDER_URL` a deploy installs none of it, retires a unit a
+and deploy the current sha again (`release.sh`, above). On each install, reuse or rollback,
+`update.sh` gives the separate `pixelslash-render` user access to the public renderer and engine
+code, even when the release was staged with `umask 077`. It leaves private files, shared state and
+Bun's package store alone. The renderer must already be able to read the installed dependencies.
+
+The deploy installs the headless shell of the engine's pinned Playwright and its system packages.
+Browsers live under `/var/lib/pixelslash-render/browsers`. The unit and the preflight set
+`PIXELSLASH_RENDER_SANDBOX=1` to enable Chromium's sandbox. Ordinary captures keep their defaults.
+The preflight opens a blank page as the render user and checks Chromium's arguments, the renderer's
+nested PID namespace and its seccomp filter. The host must permit unprivileged user namespaces
+and expose this evidence through procfs. The renderer restarts after the web unit. If setup or
+verification fails, including a rollback to a unit without the opt-in, the deploy reports the
+failure and keeps the web app serving without a renderer. Check `GET http://127.0.0.1:3100/health`
+and complete a disposable bundle before relying on bundle review. Web smoke alone does not test it.
+
+Without `RENDER_URL` a deploy installs none of it, retires a unit a
 previous deploy left, and the API answers a bundle build `409`, so the CLI says to capture on the
 client. A renderer that does not take a job (down, or 50 builds queued) makes the CLI's finalise a
 `502`.
