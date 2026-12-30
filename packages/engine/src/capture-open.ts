@@ -152,7 +152,10 @@ export async function pinClock(
   { clock, timers }: Stabilise,
 ): Promise<void> {
   if (clock === false) return;
-  if (!timers) return context.clock.setFixedTime(clock);
+  if (!timers) {
+    await context.clock.setFixedTime(clock);
+    return;
+  }
   await context.addInitScript(keepNativeRaf);
   await context.clock.install({ time: clock });
   await context.clock.pauseAt(clock);

@@ -98,7 +98,10 @@ export async function setMemberRole(
   role: MemberRole,
 ): Promise<void> {
   await requireOwner(db, ownerId, orgId);
-  if (role === "member") return demote(db, orgId, userId);
+  if (role === "member") {
+    await demote(db, orgId, userId);
+    return;
+  }
   const done = await db
     .update(members)
     .set({ role })

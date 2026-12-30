@@ -219,7 +219,7 @@ function DiffLocationForm({
 type Token = Awaited<ReturnType<typeof getProjectSettings>>["tokens"][number];
 
 /** Every token the project has issued: a revoked one stays listed, greyed. */
-function TokenTable({ tokens, hydrated }: { tokens: Token[]; hydrated: boolean }) {
+export function TokenTable({ tokens, hydrated }: { tokens: Token[]; hydrated: boolean }) {
   const router = useRouter();
   const [revoking, setRevoking] = useState<string | null>(null);
   const revoke = async (tokenId: string) => {
@@ -273,7 +273,7 @@ function TokenTable({ tokens, hydrated }: { tokens: Token[]; hydrated: boolean }
               <TableCell align="end">
                 {!t.revokedAt && (
                   <Button
-                    variant="ghost"
+                    variant="outline"
                     disabled={!hydrated}
                     busy={revoking === t.id && "Revoking…"}
                     onClick={() => void revoke(t.id)}

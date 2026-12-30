@@ -222,7 +222,7 @@ function TokenRow({
       <TableCell align="end">
         {active && canRevoke && (
           <Button
-            variant="ghost"
+            variant="outline"
             disabled={!revoke}
             busy={busy && "Revoking…"}
             onClick={revoke}

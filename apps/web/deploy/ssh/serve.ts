@@ -30,8 +30,8 @@ import {
 } from "miniflare";
 
 const WEB_ROOT = resolve(import.meta.dirname, "../..");
-const SERVER_DIR = join(WEB_ROOT, "dist/server");
-const CLIENT_DIR = join(WEB_ROOT, "dist/client");
+const DIST = join(WEB_ROOT, "dist");
+const SERVER_DIR = join(DIST, "server");
 /** The directory `@cloudflare/vite-plugin` persists to for a non-e2e run: `persistState: true`. */
 const PERSIST_ROOT = join(WEB_ROOT, ".wrangler/state/v3");
 
@@ -127,14 +127,19 @@ function queueConsumers(config: BuiltConfig): Record<string, V4QueueConsumerOpti
   );
 }
 
-function workerOptions(config: BuiltConfig, overVars: Record<string, string>): V4WorkerOptions {
-  const compatibilityFlags = config.compatibility_flags ?? [];
+export function workerOptions(
+  config: BuiltConfig,
+  overVars: Record<string, string>,
+  dist = DIST,
+): V4WorkerOptions {
+  const server = join(dist, "server");
   return {
     name: "pixelslash-web",
-    rootPath: SERVER_DIR,
+    rootPath: server,
+    // Miniflare uses the Worker compatibility settings for static assets too.
     compatibilityDate: config.compatibility_date,
-    compatibilityFlags,
-    modules: moduleFiles(SERVER_DIR, config.main),
+    compatibilityFlags: config.compatibility_flags ?? [],
+    modules: moduleFiles(server, config.main),
     bindings: { ...config.vars, ...overVars },
     d1Databases: toBindings(config.d1_databases, "database_id"),
     r2Buckets: toBindings(config.r2_buckets, "bucket_name"),
@@ -143,12 +148,8 @@ function workerOptions(config: BuiltConfig, overVars: Record<string, string>): V
     ),
     queueConsumers: queueConsumers(config),
     assets: {
-      directory: CLIENT_DIR,
+      directory: join(dist, "client"),
       routerConfig: { has_user_worker: true },
-      assetConfig: {
-        compatibility_date: config.compatibility_date,
-        compatibility_flags: compatibilityFlags,
-      },
     },
   };
 }

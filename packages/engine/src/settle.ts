@@ -205,7 +205,7 @@ export function settleCapture(
       framesMs += await timedMs(() => page.evaluate(twoFrames));
       const left = Math.max(1, deadline - Date.now());
       idleMs += await timedMs(() => page.evaluate(idleCallback, left));
-      if (inflight.count() > 0 || inflight.started() !== seen) return round();
+      if (inflight.count() > 0 || inflight.started() !== seen) await round();
     };
     await round();
     return { fontsMs, imagesMs, networkIdleMs, framesMs, idleMs };

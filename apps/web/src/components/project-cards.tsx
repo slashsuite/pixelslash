@@ -128,7 +128,7 @@ export function GithubRepo({
         {repo && (
           <ButtonGroup>
             <Button
-              variant="ghost"
+              variant="outline"
               tone="danger"
               disabled={!hydrated}
               busy={busy && "Disconnecting…"}

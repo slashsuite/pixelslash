@@ -64,7 +64,10 @@ export function shotSender(
   return {
     async send(shot: { e: SnapshotEntry; png: Buffer; hash: string; extras: ShotExtras }) {
       const { e, hash, extras } = shot;
-      if (known.has(hash) && batch.takes(extras)) return batch.add({ e, hash, note: extras.note });
+      if (known.has(hash) && batch.takes(extras)) {
+        await batch.add({ e, hash, note: extras.note });
+        return;
+      }
       await putShot(client, buildId, { ...shot, known });
       sent();
     },

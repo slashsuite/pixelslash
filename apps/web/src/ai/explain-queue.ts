@@ -199,13 +199,13 @@ export async function consumeExplain(
         if (job.kind === "shot" && (await explainJob(deps, job, last)) === "retry")
           return delivery.retry({ delaySeconds: RETRY_DELAY_S * delivery.attempts });
         await summarizeWhenExplained(deps, job.buildId);
-        delivery.ack();
+        return delivery.ack();
       } catch (e) {
         if (!last) return delivery.retry({ delaySeconds: RETRY_DELAY_S * delivery.attempts });
         warn(`build ${job.buildId}: explaining stopped: ${messageOf(e)}`);
         if (job.kind === "shot") await giveUpShot(deps, job, messageOf(e)).catch(() => undefined);
         await summarizeWhenExplained(deps, job.buildId).catch(() => undefined);
-        delivery.ack();
+        return delivery.ack();
       }
     }),
   );

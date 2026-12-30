@@ -265,7 +265,7 @@ function ModelActions({
         <>
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             disabled={!hydrated}
             busy={busy === "remove" && "Removing…"}
             onClick={onRemove}
