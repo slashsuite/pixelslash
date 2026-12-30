@@ -234,9 +234,19 @@ test("a page the reviewer has moved or touched is never jumped to the change; a 
     await onTheChange("alpha");
   });
   const first = page.url();
+  const refresh = Promise.withResolvers<void>();
   await test.step("a j/k walk at Fit opens each shot on its change", async () => {
     await page.keyboard.press("j");
     await onTheChange("omega");
+    // Going back shows cached alpha while its loader refreshes both picture URLs.
+    await page.route(
+      /_serverFn.*snapshotId/,
+      async (route) => {
+        await refresh.promise;
+        await route.continue();
+      },
+      { times: 1 },
+    );
     await page.keyboard.press("k");
     await onTheChange("alpha");
   });
@@ -244,6 +254,17 @@ test("a page the reviewer has moved or touched is never jumped to the change; a 
     await scrollTo(60);
     // Restore runs while the viewer is still too short to scroll.
     const release = await hold(page, "image");
+    // Keep the outgoing replacements pending too. On unload the old pictures can
+    // disappear before the router saves the scroll position.
+    refresh.resolve();
+    await expect(page.getByRole("img", { name: "alpha on main", exact: true })).toHaveJSProperty(
+      "complete",
+      false,
+    );
+    await expect(
+      page.getByRole("img", { name: "alpha on the branch", exact: true }),
+    ).toHaveJSProperty("complete", false);
+    expect(await settled(page)).toBe(60);
     await page.reload({ waitUntil: "commit" });
     await expectHydrated(page);
     await release();
