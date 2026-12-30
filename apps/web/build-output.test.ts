@@ -20,6 +20,8 @@ const manifest = {
   modules: { "diff.wasm": { type: "wasm" } },
 };
 
+const workerConfig = { name: worker.name, compatibilityDate: worker.compatibilityDate, manifest };
+
 function publish() {
   publishBuild(root, dist, { worker, deploy }, files);
 }
@@ -30,10 +32,7 @@ beforeEach(() => {
   dir = join(root, ".cloudflare/output/v1/workers/default");
   mkdirSync(join(dir, "bundle"), { recursive: true });
   mkdirSync(join(dir, "assets"));
-  writeFileSync(
-    join(dir, "worker.config.json"),
-    JSON.stringify({ name: worker.name, compatibilityDate: worker.compatibilityDate, manifest }),
-  );
+  writeFileSync(join(dir, "worker.config.json"), JSON.stringify(workerConfig));
   for (const file of files.worker) writeFileSync(join(dir, "bundle", file), file);
   writeFileSync(join(dir, "assets/client.js"), "client");
   writeFileSync(join(dir, "assets/style.css"), "body {}");
@@ -69,7 +68,7 @@ test("another Worker makes the output ambiguous", () => {
 test("an output from a different environment is rejected", () => {
   writeFileSync(
     join(dir, "worker.config.json"),
-    JSON.stringify({ ...worker, name: "other", manifest }),
+    JSON.stringify({ ...workerConfig, name: "other" }),
   );
   expect(publish).toThrow("Stale");
 });
