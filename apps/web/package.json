@@ -18,7 +18,8 @@
     "dogfood:upload": "rm -rf .wrangler/dogfood-snapshots && bun ../../packages/cli/src/index.ts capture --config e2e/dogfood-review.config.ts --out .wrangler/dogfood-snapshots --upload --server \"${PIXELSLASH_SERVER:?set PIXELSLASH_SERVER}\" --token-path \"${PIXELSLASH_TOKEN_FILE:?set PIXELSLASH_TOKEN_FILE}\"",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
-    "deploy": "bun run build && wrangler deploy",
+    "check:production": "bun -e 'import assert from \"node:assert/strict\"; const { name, routes } = await Bun.file(\"dist/server/wrangler.json\").json(); assert.equal(name, \"pixelslash-web-production\"); assert.deepEqual(routes, [{ pattern: \"pixelslash.dev\", custom_domain: true }]);'",
+    "deploy": "bun run build && env -u CLOUDFLARE_ENV wrangler deploy --config dist/server/wrangler.json",
     "cf-typegen": "wrangler types --strict-vars=false"
   },
   "dependencies": {

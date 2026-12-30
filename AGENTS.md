@@ -160,8 +160,8 @@ A change to `apps/web` also runs the standard's web gate (from the worktree root
 bunx moon run web:build
 bunx moon run web:test-e2e        # Playwright: a local build on a fresh local D1, GitHub stubbed
 (cd apps/web && bun run test:e2e:dev -- e2e/review.spec.ts)   # the spec that makes the server diff, against `vite dev` (after the build run: same ports)
-(cd apps/web && bunx wrangler deploy --dry-run --outdir /tmp/ps-web-dry)
-(cd apps/web && CLOUDFLARE_ENV=production bun run build && bunx wrangler deploy --dry-run --outdir "$TMPDIR/ps-web-dry-production")   # env.production, pixelslash.dev (PS-277)
+(cd apps/web && env -u CLOUDFLARE_ENV bunx wrangler deploy --config dist/server/wrangler.json --dry-run --outdir /tmp/ps-web-dry)
+(cd apps/web && CLOUDFLARE_ENV=production bun run build && bun run check:production && env -u CLOUDFLARE_ENV bunx wrangler deploy --config dist/server/wrangler.json --name pixelslash-web-production --var SENTRY_RELEASE:"$(git rev-parse --short HEAD)" --dry-run --outdir "$TMPDIR/ps-web-dry-production")   # env.production, pixelslash.dev (PS-277)
 ```
 
 **The `visual` job** (`ci.yml`) runs on every pull request, and on every push to `main` that changes the web app.

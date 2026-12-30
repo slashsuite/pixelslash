@@ -221,11 +221,12 @@ jobs:
             exit 1
           fi
       - run: bun install --frozen-lockfile
-      # Without CLOUDFLARE_ENV=production the build is the top level's (placeholder D1, no route), and
-      # wrangler deploy would publish a different Worker.
+      # --name overrides the generated name. Refuse a different build before changing D1.
       - name: Build env.production
         working-directory: apps/web
-        run: CLOUDFLARE_ENV=production bun run build
+        run: |
+          CLOUDFLARE_ENV=production bun run build
+          bun run check:production
       # Before the deploy that needs them; the only step that changes the database.
       - name: Apply the D1 migrations
         working-directory: apps/web
@@ -233,13 +234,13 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: bunx wrangler d1 migrations apply pixelslash --remote --env production
+      # The generated config is flat. Discovery also sees the Cloudflare output for Vite preview.
       - name: Deploy the Worker
         working-directory: apps/web
         env:
-          CLOUDFLARE_ENV: production
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: bunx wrangler deploy --var SENTRY_RELEASE:"$(git rev-parse --short HEAD)"
+        run: env -u CLOUDFLARE_ENV bunx wrangler deploy --config dist/server/wrangler.json --name pixelslash-web-production --var SENTRY_RELEASE:"$(git rev-parse --short HEAD)"
       # The live page names the commit it was built from (apps/web/build-commit.ts); up to two minutes.
       - name: Check the live commit
         run: bun scripts/check-commit.ts https://pixelslash.dev/ "$SHA"

@@ -571,9 +571,8 @@ The hosted app (PS-277) is `env.production` in `wrangler.jsonc`: the Worker `pix
 custom domain `pixelslash.dev`, D1 `pixelslash` (WEUR), R2 `pixelslash-blobs` and the queue
 `pixelslash-explain`, all in the maintainer's account. It is a named env, built with
 `CLOUDFLARE_ENV=production`, so the top level keeps its placeholder D1 id and no route: `vite dev`, the
-unnamed build, the e2e build and the LAN CT read the same config as before. The Worker's name is
-the top level's plus the env, so forgetting `CLOUDFLARE_ENV=production` publishes a different Worker
-(`pixelslash-web`) and never overwrites the live one. (For your own account, use
+unnamed build, the e2e build and the LAN CT read the same config as before. Deploy checks the generated
+Worker name and custom domain before applying migrations. (For your own account, use
 [`SELF-HOST.md`](SELF-HOST.md).) It is still a production build to the stub guard: it refuses to start
 pointed at anything but github.com.
 
@@ -583,8 +582,8 @@ Production deploys run from `.github/workflows/deploy.yml`. Every push to `main`
 commit's CI jobs `changes`, `gate`, `web` and `example`, and once they pass the `deploy` job, named after
 the sha, runs in the `production` environment with no approval. `visual` and `self-host` do not count:
 `visual` uploads to pixelslash.dev itself, so a broken production would block its own fix. The run's summary
-names the commit and its subject. The job runs the steps below in order: the production build, the D1
-migrations, `wrangler deploy` with `SENTRY_RELEASE`, `scripts/check-commit.ts` and `web:smoke`.
+names the commit and its subject. The job runs the steps below in order: the production build, the target
+check, the D1 migrations, `wrangler deploy` with `SENTRY_RELEASE`, `scripts/check-commit.ts` and `web:smoke`.
 
 While it waits on CI, a push's run stops with no deploy as soon as `main` moves past its commit (the newer
 push's run deploys), fails when no CI run for the commit has appeared after 10 minutes (CI disabled, say), and
@@ -649,14 +648,18 @@ export CLOUDFLARE_ACCOUNT_ID='<your account ID>'
 
 R2 bucket admin (creating or deleting `pixelslash-blobs`) is a separate job and needs a token with
 **Account** · Workers R2 Storage: Edit. The deploy only binds the bucket, so keep that token out of the deploy shell.
-From `apps/web`:
+Set `SMOKE_TOKEN_FILE` to the path of the smoke token file. Run this block from `apps/web`.
 
 ```bash
-CLOUDFLARE_ENV=production bun run build                          # writes dist/ for env.production
-bunx wrangler d1 migrations apply pixelslash --remote --env production
-CLOUDFLARE_ENV=production bunx wrangler deploy --var SENTRY_RELEASE:"$(git rev-parse --short HEAD)"
-bun ../../scripts/check-commit.ts https://pixelslash.dev/ "$(git rev-parse HEAD)"
-SMOKE_BASE_URL=https://pixelslash.dev SMOKE_TOKEN_FILE=<file> bunx moon run web:smoke
+(
+  set -e
+  CLOUDFLARE_ENV=production bun run build
+  bun run check:production
+  bunx wrangler d1 migrations apply pixelslash --remote --env production
+  env -u CLOUDFLARE_ENV bunx wrangler deploy --config dist/server/wrangler.json --name pixelslash-web-production --var SENTRY_RELEASE:"$(git rev-parse --short HEAD)"
+  bun ../../scripts/check-commit.ts https://pixelslash.dev/ "$(git rev-parse HEAD)"
+  SMOKE_BASE_URL=https://pixelslash.dev SMOKE_TOKEN_FILE="$SMOKE_TOKEN_FILE" bunx moon run web:smoke
+)
 ```
 
 The check-commit line proves the deploy is live: every page carries `<meta name="build-commit">`, the commit it
@@ -677,12 +680,16 @@ bunx wrangler d1 execute pixelslash --remote --env production --file "$TMPDIR/sm
 A self-host applies the same SQL to its own D1 (`wrangler d1 execute pixelslash --local` where the
 app runs) and passes its own token.
 
-Build first: `wrangler deploy` ships what `dist/` holds, and a build made without
-`CLOUDFLARE_ENV=production` is the top level's (placeholder D1 id, no route, no custom domain).
-Apply migrations before the deploy that needs them; the migration step is the only one that changes
-the database. `wrangler deploy --dry-run --outdir "$TMPDIR/ps-web-dry"` after the build prints the
-bindings (the D1 id, the bucket, the queue, the vars) and exits without deploying; the route is in
-`dist/server/wrangler.json`.
+The build resolves `env.production` into a flat config in `dist/server`. Select it explicitly with
+`CLOUDFLARE_ENV` unset. With automatic discovery Wrangler also finds `.cloudflare/output`, which
+Vite preview needs, and refuses to deploy. Keep both outputs. Only the migration step changes D1.
+
+To inspect the bindings after the production build, run the following command. A dry run skips
+Wrangler's check for mixed outputs, so it cannot prove that a real deploy will pass that check.
+
+```bash
+env -u CLOUDFLARE_ENV bunx wrangler deploy --config dist/server/wrangler.json --name pixelslash-web-production --var SENTRY_RELEASE:"$(git rev-parse --short HEAD)" --dry-run --outdir "$TMPDIR/ps-web-dry-production"
+```
 
 Wrangler warns that `IMAGE_SIGNING_SECRET` and `SENTRY_DSN` exist at the top level but not in
 `env.production.vars`. That is on purpose: a var and a secret of one name clash, and an empty var

@@ -236,12 +236,13 @@ jobs:
       # e2e left here before that step ran.
       - name: Deploy dry run
         working-directory: apps/web
-        run: bunx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/ps-web-dry"
+        run: env -u CLOUDFLARE_ENV bunx wrangler deploy --config dist/server/wrangler.json --dry-run --outdir "$RUNNER_TEMP/ps-web-dry"
       - name: Deploy dry run, env.production (pixelslash.dev)
         working-directory: apps/web
         run: |
           CLOUDFLARE_ENV=production bun run build
-          bunx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/ps-web-dry-production"
+          bun run check:production
+          env -u CLOUDFLARE_ENV bunx wrangler deploy --config dist/server/wrangler.json --name pixelslash-web-production --var SENTRY_RELEASE:"$(git rev-parse --short HEAD)" --dry-run --outdir "$RUNNER_TEMP/ps-web-dry-production"
 
   # The Docker self-host (apps/web/deploy/docker/self-host.spec.ts): builds the image, runs it on a fresh
   # volume, signs in through the GitHub stand-in (behind an HTTPS proxy too), uploads, diffs, restarts. Not
