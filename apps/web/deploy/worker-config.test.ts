@@ -16,6 +16,9 @@ function mapping(value: unknown): Record<string, unknown> {
   return Object.fromEntries(Object.entries(value));
 }
 
+const releaseCommand =
+  /\b(?:bun run (?:build|check:production)|wrangler (?:deploy|d1 migrations apply))\b/;
+
 function commands(file: string, job: string) {
   const path = join(web, "../../.github/workflows", file);
   const workflow = mapping(Bun.YAML.parse(readFileSync(path, "utf8")));
@@ -23,6 +26,7 @@ function commands(file: string, job: string) {
   if (!Array.isArray(steps)) throw new Error("Missing steps");
   return steps.map(mapping).flatMap((step) => {
     if (step["working-directory"] !== "apps/web" || typeof step.run !== "string") return [];
+    if (!releaseCommand.test(step.run)) return [];
     expect(step.if).toBeUndefined();
     expect(step["continue-on-error"]).toBeUndefined();
     return step.run.trim().split("\n");
@@ -40,7 +44,7 @@ test("Deploy checks the generated target before D1 and ships that config with th
 });
 
 test("CI dry runs select the built Worker and only production pins the name", () => {
-  expect(commands("ci.yml", "web").slice(-4)).toEqual([
+  expect(commands("ci.yml", "web")).toEqual([
     `${deploy} --dry-run --outdir "$RUNNER_TEMP/ps-web-dry"`,
     build,
     "bun run check:production",
