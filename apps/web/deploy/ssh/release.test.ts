@@ -69,19 +69,27 @@ function release(freeKb: string, sshFails = false, stage = false) {
       ? "if [[ $1 == run ]]; then mkdir -p dist/server; fi"
       : 'echo "bun $*" >>"$STUB_LOG"; exit 3',
   );
-  const result = spawnSync("bash", ["-c", 'umask 077; exec bash "$1" "$2"', "_", SCRIPT, sha], {
-    cwd: repo,
-    encoding: "utf8",
-    env: {
-      ARCHIVE: archive,
-      PIXELSLASH_GITHUB_APP_KEY: "dummy",
-      TMPDIR: root,
-      PATH: `${stubs}:${process.env["PATH"]}`,
-      STUB_LOG: log,
-      PIXELSLASH_LAN_SSH: "root@host.example.test",
-      PIXELSLASH_LAN_CT: "135",
-    },
-  });
+  // Only synthetic deployment settings reach the archive, even on a release machine.
+  const result = spawnSync(
+    "env",
+    [
+      "-i",
+      `ARCHIVE=${archive}`,
+      "PIXELSLASH_GITHUB_APP_KEY=dummy",
+      `TMPDIR=${root}`,
+      `PATH=${stubs}:${process.env["PATH"]}`,
+      `STUB_LOG=${log}`,
+      "PIXELSLASH_LAN_SSH=root@host.example.test",
+      "PIXELSLASH_LAN_CT=135",
+      "bash",
+      "-c",
+      'umask 077; exec bash "$1" "$2"',
+      "_",
+      SCRIPT,
+      sha,
+    ],
+    { cwd: repo, encoding: "utf8" },
+  );
   return {
     archive,
     sha,
