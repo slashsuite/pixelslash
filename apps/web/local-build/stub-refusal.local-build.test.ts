@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { Log, LogLevel, Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -15,8 +16,21 @@ import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
 
 const WEB_ROOT = resolve(import.meta.dirname, "..");
 const OUT = join(WEB_ROOT, ".wrangler/stub-refusal");
-// `vite build` points `wrangler deploy` at the build it just made; this one is thrown away.
 const DEPLOY_REDIRECT = join(WEB_ROOT, ".wrangler/deploy/config.json");
+const PREVIEW_OUTPUT = join(WEB_ROOT, ".cloudflare/output");
+
+// Even with --outDir, Vite replaces the shared preview and deploy targets. Move each
+// aside before the build. A failed restore leaves the original beside its destination.
+function withSavedOutput(path: string, build: () => void) {
+  const saved = existsSync(path) ? `${path}.saved-${randomUUID()}` : null;
+  if (saved) renameSync(path, saved);
+  try {
+    build();
+  } finally {
+    rmSync(path, { recursive: true, force: true });
+    if (saved) renameSync(saved, path);
+  }
+}
 
 type BuiltConfig = {
   main: string;
@@ -121,21 +135,18 @@ async function start(
 
 describe("a production build and the GitHub stand-in", () => {
   beforeAll(() => {
-    const redirect = existsSync(DEPLOY_REDIRECT) ? readFileSync(DEPLOY_REDIRECT) : null;
     const env = { ...process.env };
     delete env["CLOUDFLARE_ENV"];
     delete env["PIXELSLASH_E2E"];
-    try {
+    const build = () => {
       const built = spawnSync("bunx", ["vite", "build", "--outDir", OUT], {
         cwd: WEB_ROOT,
         env,
         encoding: "utf8",
       });
       if (built.status !== 0) throw new Error(`vite build: ${built.stderr || built.stdout}`);
-    } finally {
-      if (redirect) writeFileSync(DEPLOY_REDIRECT, redirect);
-      else rmSync(DEPLOY_REDIRECT, { force: true });
-    }
+    };
+    withSavedOutput(PREVIEW_OUTPUT, () => withSavedOutput(DEPLOY_REDIRECT, build));
   });
 
   afterAll(() => rmSync(OUT, { recursive: true, force: true }));
