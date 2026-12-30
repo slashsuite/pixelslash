@@ -4,6 +4,7 @@
 .pixelslash
 pixelslash-snapshots
 **/.wrangler
+**/.cloudflare
 **/dist
 **/.dev.vars
 docker/self-host/.env
