@@ -135,7 +135,7 @@ also carry it: with `PIXELSLASH_SENTRY_DSN` set, it goes into the tarball as a m
 
 1. Create a project in sentry.io (platform: Cloudflare Workers or JavaScript) and copy its DSN.
 2. Keep it in a secret store; set the variables any way you like.
-3. For pixelslash.dev, run `bunx wrangler secret put SENTRY_DSN --env production`.
+3. For pixelslash.dev, set the DSN using the [production Cloudflare instructions](#deploy-to-cloudflare-pixelslashdev).
    For a Proxmox self-host, set `PIXELSLASH_SENTRY_DSN` when running the
    [self-host release script](#run-it-on-the-proxmox-server), or put `SENTRY_DSN` in the container's
    `apps/web/.dev.vars.e2e` before updating it.
@@ -570,7 +570,8 @@ To start over, stop the server and remove `.wrangler/state`.
 ## Deploy to Cloudflare (pixelslash.dev)
 
 The sole managed review app runs on Cloudflare. It uses `env.production` in `wrangler.jsonc`: the
-Worker `pixelslash-web-production` on the custom domain `pixelslash.dev`, with D1, R2 and a Queue. It is a named env, built with
+Worker `pixelslash-web-production` on the custom domain `pixelslash.dev`, with D1 `pixelslash` (WEUR),
+R2 `pixelslash-blobs` and the queue `pixelslash-explain`. Build it with
 `CLOUDFLARE_ENV=production`. The production D1 ID and route are defined only in that environment.
 Proxmox self-hosts build with `env.e2e`. Deploy checks the generated Worker name and custom domain
 before applying migrations. (For your own account, use
@@ -980,7 +981,8 @@ pool. Preview only; the Cloudflare deploy does not run it.
 a client reaches it directly, so there is no pool socket to reset and the plugin is not on its path
 (it stays for `vite preview` on a development machine). A client whose keep-alive socket workerd closes right
 after a long answer can still see a reset; the CLI retries a network error for 30 s (1, 2, 4, 8 and 15 s), and a
-finalize is resumable. Whether the CT's workerd does that is checked by the CT run in `perf/README.md`.
+finalize is resumable. Independent operators can check for these resets with the
+[optional memory check](perf/README.md#ps-220-servets-in-place-of-vite-preview-desktop-ab).
 
 ### The bundle renderer (opt-in)
 

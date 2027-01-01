@@ -43,7 +43,7 @@ bunx moon run cli:test-built
 bunx moon run web:test-local-build
 ```
 
-Verify deployed smoke after each pixelslash.dev release. If you operate an independent self-host, run [deployed smoke](docs/contributor-reference.md#test-layers) after updating it. For capture, diff or report changes, run a real comparison and open and inspect its `report.html`.
+If you operate an independent self-host, run [deployed smoke](docs/contributor-reference.md#test-layers) after updating it. For capture, diff or report changes, run a real comparison and open and inspect its `report.html`.
 
 ## Flaky tests come first
 

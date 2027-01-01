@@ -34,11 +34,8 @@ own work but no customer sees it.
 
 Checked and not a dependency:
 
-- [Production Deploy](../.github/workflows/deploy.yml) runs automatically from main and verifies the
-  live commit and smoke on Cloudflare.
 - pixelslash.dev is the sole managed service. The [Proxmox self-host](../apps/web/SELF-HOST.md#on-your-own-box)
   is optional for independent operators.
-
 - The design-system judge runs on the customer's own machine, from their PATH
   (`packages/engine/src/judge.ts:4-7,38-46`).
 - The AI explain and summary calls use the model each project or org configures: the customer
@@ -81,8 +78,8 @@ In order. Each item is a draft ticket for the maintainer to open or drop; none i
    the queue and the zone; the GitHub App under the org and public; Sentry; the contact address on
    the product's domain. (Rows 4, 5, 6, 8.)
 2. **Point the CI docs at the org's capture image.** A docs change, no new service. (Row 2.)
-3. **Deploy from CI.** Done: the production workflow deploys from main and verifies the live commit
-   and smoke.
+3. **Deploy from CI.** Done: [Deploy](../.github/workflows/deploy.yml) deploys from main and verifies
+   the live commit and smoke.
 4. **Backups and restore.** Done: D1 point-in-time restore documented, a daily export of D1 to R2,
    and a tested restore (`apps/web/README.md`, "Backups and restore"). (Section 2, Backups.)
 5. **Monitoring.** A scheduled smoke against pixelslash.dev, an uptime check, a status page, and a
