@@ -274,6 +274,10 @@ test("a page the reviewer has moved or touched is never jumped to the change; a 
     const release = await hold(page, "script");
     await page.goto(first, { waitUntil: "commit" });
     await expect(page.getByRole("button", { name: "Next shot" })).toBeVisible();
+    // The server can stream the toolbar before the pictures give the page room to scroll.
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight))
+      .toBeGreaterThanOrEqual(60);
     await scrollTo(60);
     await release();
     await stayedAt(60);
