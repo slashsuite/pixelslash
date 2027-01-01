@@ -1,5 +1,6 @@
 import { actorBuild, actorUser } from "#/db/actor";
-import { buildProject, projectIdOf, skippedBuild } from "./build-target";
+import { buildProject, projectIdOf } from "./build-target";
+import { reuseCommitOf, skippedOf, startReused, startSkipped } from "./uncaptured";
 import { type Build, createBuild, finaliseBuild, putSnapshot } from "#/db/builds";
 import { putHeldSnapshots } from "#/db/held-snapshots";
 import { orgLimits, refuseOverPlan } from "#/db/plan-limits";
@@ -32,7 +33,7 @@ import { putProjectTwin } from "./twins-link";
 import { acceptBuild, reviewShot } from "./review";
 import { exportOrgEndpoint } from "./org-export";
 import { jsonBody } from "./json-body";
-import { BadRequest, object, parseFinalise, parseNewBuild } from "./validate";
+import { object, parseFinalise, parseNewBuild } from "./validate";
 import { knownImages } from "./known";
 import { belowMinimum } from "./cli-version";
 import { errorOf, failWith } from "./api-error";
@@ -63,14 +64,6 @@ import {
 
 export type { ApiDeps } from "./endpoint";
 
-/** `skipped: true`: the build stands for a run that captured nothing on purpose. */
-function skippedOf(body: unknown): boolean {
-  const skipped = object(body, "body").skipped;
-  if (skipped !== undefined && typeof skipped !== "boolean")
-    throw new BadRequest("skipped must be a boolean");
-  return skipped === true;
-}
-
 /**
  * A CLI that diffs says so with `clientDiff: true`, and is told where its project diffs. One that
  * does not say so cannot send results, so a `ci` project refuses it before any shot is uploaded
@@ -80,13 +73,7 @@ async function startBuild(ctx: Ctx): Promise<Response> {
   const body = await jsonBody(ctx.request);
   const input = parseNewBuild(body);
   const project = await buildProject(ctx.db, ctx.actor, body);
-  if (skippedOf(body)) {
-    const made = await skippedBuild(ctx.db, project.id, input);
-    await supersedeOlderHeads(ctx, project, input);
-    if (made.skipped && ctx.checkRuns)
-      await syncCheckRuns({ db: ctx.db, ...ctx.checkRuns }, [made.id]);
-    return json({ ...made, diffLocation: project.diffLocation }, made.skipped ? 201 : 200);
-  }
+  if (skippedOf(body)) return startSkipped(ctx, project, input);
   const renderPlan = parseRender(body);
   const refused = renderPlan === null ? null : renderRefusal(ctx, project.diffLocation);
   if (refused) return fail(409, refused);
@@ -98,6 +85,8 @@ async function startBuild(ctx: Ctx): Promise<Response> {
     return fail(426, "this project diffs in CI; upgrade the CLI");
   // A skipped build, above, counts toward the day's builds but is never refused: it holds nothing.
   await refuseOverPlan(ctx.db, await orgLimits(ctx.db, ctx.plans, project.orgId), project.orgId);
+  const reuseCommit = reuseCommitOf(body);
+  if (reuseCommit !== null) return startReused(ctx, project, input, reuseCommit);
   const id = await createBuild(ctx.db, project.id, { ...input, renderPlan });
   await endIfLate(ctx, project.id, id, { ...input, renderPlan });
   await endAbandoned(ctx, project.id);

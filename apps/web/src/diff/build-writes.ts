@@ -42,7 +42,7 @@ export async function markRemoved(deps: ProcessDeps, build: Build, removed: Base
 
 export type ProjectOfBuild = { defaultBranch: string; diffLocation: DiffLocation };
 
-export async function projectOf(db: Db, build: Build): Promise<ProjectOfBuild> {
+export async function projectOf(db: Db, build: Pick<Build, "projectId">): Promise<ProjectOfBuild> {
   const [project] = await db
     // A subproject's default branch is its parent's; its diff location is its own.
     .select({ defaultBranch: effectiveDefaultBranch(), diffLocation: projects.diffLocation })

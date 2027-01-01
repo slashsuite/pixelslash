@@ -46,7 +46,7 @@ export const MAX_ANCESTORS = 200;
 const MAX_TAGS = 50;
 const MAX_IGNORE = 200;
 
-function sha(v: unknown, where: string): string {
+export function sha(v: unknown, where: string): string {
   if (typeof v !== "string" || !SHA.test(v)) bad(where, "must be a lowercase hex git SHA");
   return v;
 }
