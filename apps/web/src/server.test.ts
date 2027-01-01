@@ -198,6 +198,7 @@ describe("the Worker's Explain queue", () => {
         ack: vi.fn(),
         retry: vi.fn(),
       }));
+      const originals = [...messages];
       const pending = Promise.withResolvers<void>();
       consume.mockReturnValueOnce(pending.promise);
       const result: unknown = Reflect.apply(queue, worker, [{ messages }, {}, {}]);
@@ -206,7 +207,8 @@ describe("the Worker's Explain queue", () => {
       pending.reject(error);
       await expect(result).rejects.toBe(error);
       expect(messages.map((m) => m.body)).toEqual(["one", "two"]);
-      for (const message of messages) {
+      for (const [index, message] of originals.entries()) {
+        expect(messages[index]).toBe(message);
         expect(message.ack).not.toHaveBeenCalled();
         expect(message.retry).not.toHaveBeenCalled();
       }

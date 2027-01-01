@@ -72,6 +72,7 @@ test("a suspended sync keeps its own database, alert marks, windows and purge er
   await a.build("feature", 20);
   await a.build("expired", 40);
   await a.build("main", 20, "main");
+  await a.build("recent-main", 10, "main");
   await a.build("newest", 2, "main");
   await a.db.update(orgs).set({ plan: "long" }).where(eq(orgs.id, a.org.id));
   const gone = await createOrg(a.db, a.user.id, "Gone");
@@ -109,7 +110,9 @@ test("a suspended sync keeps its own database, alert marks, windows and purge er
   expect(b.deps.webhookPost).not.toHaveBeenCalled();
   expect(b.data.size).toBe(1001);
   expect(list).toHaveBeenCalledWith(`orgs/${b.org.id}/images`);
-  expect(list).toHaveBeenCalledBefore(purge);
+  expect(must(list.mock.invocationCallOrder.at(-1))).toBeLessThan(
+    must(purge.mock.invocationCallOrder[0]),
+  );
   expect(logged).toHaveBeenCalledWith(
     expect.stringMatching(/^orphaned images dry run: would delete 1000,/),
   );
@@ -124,6 +127,7 @@ test("a suspended sync keeps its own database, alert marks, windows and purge er
   expect((await a.db.select().from(builds)).map((row) => row.id).toSorted()).toEqual([
     "feature",
     "newest",
+    "recent-main",
     "stale",
   ]);
   expect(a.deps.reportError).toHaveBeenCalledWith(failure, { sweep: "org-purge", orgId: gone.id });
@@ -153,6 +157,7 @@ test("overlapping deliveries retain their providers and leave settlement to the 
   const b = await provider("b");
   const messages = [delivery("one"), delivery("two")];
   const empty = [] as const;
+  const originals = [...messages];
   const pending = Promise.withResolvers<void>();
   a.deps.consumeExplain.mockReturnValueOnce(pending.promise);
   const first = runExplainBatch(a.deps, messages);
@@ -173,7 +178,8 @@ test("overlapping deliveries retain their providers and leave settlement to the 
   pending.reject(error);
   await expect(first).rejects.toBe(error);
   expect(messages.map((m) => m.body)).toEqual(["one", "two"]);
-  for (const message of messages) {
+  for (const [index, message] of originals.entries()) {
+    expect(messages[index]).toBe(message);
     expect(message.ack).not.toHaveBeenCalled();
     expect(message.retry).not.toHaveBeenCalled();
   }
