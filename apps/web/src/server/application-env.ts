@@ -163,13 +163,13 @@ export function createApplicationEnv(
   const releaseSha = (): string => readVars().SENTRY_RELEASE?.trim() ?? "";
 
   return {
-    database: services.database,
-    databaseBytes: services.databaseBytes,
-    blobStore: services.blobStore,
-    sweepStore: services.sweepStore,
-    explainQueue: services.explainQueue,
-    apiRateLimit: services.apiRateLimit,
-    signInRateLimit: services.signInRateLimit,
+    database: () => services.database(),
+    databaseBytes: () => services.databaseBytes(),
+    blobStore: () => services.blobStore(),
+    sweepStore: () => services.sweepStore(),
+    explainQueue: () => services.explainQueue(),
+    apiRateLimit: () => services.apiRateLimit(),
+    signInRateLimit: () => services.signInRateLimit(),
     retentionDays,
     retentionMainDays,
     plans,

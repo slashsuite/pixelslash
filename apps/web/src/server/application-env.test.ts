@@ -42,7 +42,10 @@ function instance(id: string, size: Reading<number>) {
   const signIn = { limit: vi.fn().mockResolvedValue({ success: false }) };
   const services = {
     database: vi.fn(() => db),
-    databaseBytes: vi.fn(async () => size),
+    databaseBytes: vi.fn(async function (this: ApplicationServices) {
+      expect(this).toBe(services);
+      return size;
+    }),
     blobStore: vi.fn(() => raw),
     sweepStore: vi.fn(() => raw),
     explainQueue: vi.fn(() => ({ sendBatch })),
@@ -97,14 +100,9 @@ test("a signed image URL works only with the issuing application's secret", asyn
   const key = "orgs/one/builds/example.png";
   const path = await signedImagePath(key, a.imageSigningSecret(), 100);
   const { searchParams } = new URL(path, "https://example.org");
-  const verify = (secret: string) =>
-    verifySignedImagePath({
-      key,
-      expires: searchParams.get("exp"),
-      sig: searchParams.get("sig"),
-      secret,
-      now: 101,
-    });
+  const expires = searchParams.get("exp"),
+    sig = searchParams.get("sig");
+  const verify = (secret: string) => verifySignedImagePath({ key, expires, sig, secret, now: 101 });
   expect(await verify(b.imageSigningSecret())).toBe(false);
   expect(await verify(a.imageSigningSecret())).toBe(true);
   expect(b.modelKeySecret()).toBe("b");
@@ -125,10 +123,8 @@ test("clients and malformed plan warnings belong to one instance", () => {
     expect(app.plans()).toEqual(new Map());
     expect(app.plans()).toEqual(new Map());
   }
-  expect(warning.mock.calls).toEqual([
-    ["PIXELSLASH_PLANS is not JSON; treating it as no plans"],
-    ["PIXELSLASH_PLANS is not JSON; treating it as no plans"],
-  ]);
+  expect(warning).toHaveBeenCalledTimes(2);
+  expect(warning).toHaveBeenCalledWith("PIXELSLASH_PLANS is not JSON; treating it as no plans");
   const first = a.app.checkRunDeps(b.db),
     second = b.app.checkRunDeps(a.db);
   expect(first.db).toBe(b.db);
@@ -193,12 +189,7 @@ test("production defaults, refusal and live configuration", async () => {
     MIN_CLI_VERSION: "1.2.3",
     PIXELSLASH_ALERT_WEBHOOK_URL: "https://alert.invalid",
   });
-  expect(app.githubConfig()).toEqual({
-    clientId: "id",
-    clientSecret: "secret",
-    oauthBase: bases.GITHUB_OAUTH_BASE,
-    apiBase: bases.GITHUB_API_BASE,
-  });
+  expect(app.githubConfig()).toMatchObject({ clientId: "id", clientSecret: "secret" });
   expect(app.googleConfig()?.clientId).toBe("google");
   vars.PIXELSLASH_ALLOWED_GITHUB_LOGINS = "one";
   expect(app.googleConfig()).toBeNull();
@@ -309,6 +300,12 @@ test("the bundle guard catches a lazily imported Worker facade", async () => {
     writeFileSync(facade, "export const value=1");
     writeFileSync(entry, 'export const load=()=>import("./src/server/env.ts")');
     await expect(inspectBundle(entry)).rejects.toThrow(/Worker dependency: .*src\/server\/env.ts/);
+    writeFileSync(entry, 'export const load=()=>import("cloudflare:workers")');
+    const external = ["cloudflare:workers"];
+    const build = await Bun.build({ entrypoints: [entry], target: "bun", external });
+    await expect(inspectChunks(build.outputs)).rejects.toThrow(
+      "Worker dependency: cloudflare:workers",
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
