@@ -1,0 +1,787 @@
+{
+ "corpus/identical-article": {
+  "overlay": "45a16a980d5336130b9118060b6a76a587ca1aea9f3bb1769b0922714355fbd0",
+  "diff": "520e0bf04b480cd3",
+  "measure": "41f4203699b28490"
+ },
+ "corpus/identical-dashboard": {
+  "overlay": "545c88430e4427ec0a5fd3458441333b9847e5ca277290299d5e64ea28ee5cbc",
+  "diff": "48c731b0f98977db",
+  "measure": "fe0a594d999e9cc9"
+ },
+ "corpus/identical-dashboard-fullpage": {
+  "overlay": "545c88430e4427ec0a5fd3458441333b9847e5ca277290299d5e64ea28ee5cbc",
+  "diff": "48c731b0f98977db",
+  "measure": "fe0a594d999e9cc9"
+ },
+ "corpus/identical-form": {
+  "overlay": "3e8338c55cd58b6bb5b5d03d2b8a30d5080c94a7bcd6ebd15fc624dfdc5bf57b",
+  "diff": "f2ec390ad8a629b2",
+  "measure": "6cd1537b3bb8f7ba"
+ },
+ "corpus/identical-form-hinting-none": {
+  "overlay": "3e8338c55cd58b6bb5b5d03d2b8a30d5080c94a7bcd6ebd15fc624dfdc5bf57b",
+  "diff": "f2ec390ad8a629b2",
+  "measure": "6cd1537b3bb8f7ba"
+ },
+ "corpus/noise-badge-pulse-frame": {
+  "overlay": "64b8c7111a7837edcd3f8e9850e3527bea471a52412abb6ee9ffeaa2ee53d13b",
+  "diff": "5c99c5cb2280628d",
+  "measure": "5c99c5cb2280628d"
+ },
+ "corpus/noise-banding-interpolation-article": {
+  "overlay": "45a16a980d5336130b9118060b6a76a587ca1aea9f3bb1769b0922714355fbd0",
+  "diff": "41f4203699b28490",
+  "measure": "41f4203699b28490"
+ },
+ "corpus/noise-banding-stops-dashboard": {
+  "overlay": "545c88430e4427ec0a5fd3458441333b9847e5ca277290299d5e64ea28ee5cbc",
+  "diff": "fe0a594d999e9cc9",
+  "measure": "fe0a594d999e9cc9"
+ },
+ "corpus/noise-caret-email": {
+  "overlay": "e64cfec13fb74ccd73e8df1d3f63fe2b0377f5ce61eb679f27f5d1a43cde4b57",
+  "diff": "dc8fdadfb66b183a",
+  "measure": "dc8fdadfb66b183a"
+ },
+ "corpus/noise-caret-first-name": {
+  "overlay": "6144a24a0987b93b62f264cd4adee818efe632339e83b0fd1c8fdbecc29cd331",
+  "diff": "a7f2d3ea291649e1",
+  "measure": "a7f2d3ea291649e1"
+ },
+ "corpus/noise-dither-article-2": {
+  "overlay": "45a16a980d5336130b9118060b6a76a587ca1aea9f3bb1769b0922714355fbd0",
+  "diff": "41f4203699b28490",
+  "measure": "41f4203699b28490"
+ },
+ "corpus/noise-dither-dashboard-1": {
+  "overlay": "545c88430e4427ec0a5fd3458441333b9847e5ca277290299d5e64ea28ee5cbc",
+  "diff": "fe0a594d999e9cc9",
+  "measure": "fe0a594d999e9cc9"
+ },
+ "corpus/noise-dither-form-1": {
+  "overlay": "3e8338c55cd58b6bb5b5d03d2b8a30d5080c94a7bcd6ebd15fc624dfdc5bf57b",
+  "diff": "6cd1537b3bb8f7ba",
+  "measure": "6cd1537b3bb8f7ba"
+ },
+ "corpus/noise-emoji-glyph-positioning-form": {
+  "overlay": "07bbf1fc00b1ac70e60365b683826da25b569619c405a0387be2d8ec05377e6b",
+  "diff": "b600ef87d158bcc2",
+  "measure": "b600ef87d158bcc2"
+ },
+ "corpus/noise-emoji-subpixel-dashboard": {
+  "overlay": "0cb6e72cb0f166ad2848a9b471f754ded2b038e083ad21900356f083c6376215",
+  "diff": "671800c273c645ab",
+  "measure": "671800c273c645ab"
+ },
+ "corpus/noise-geometric-precision-article": {
+  "overlay": "1610b6e1555302f708dad67ff7cca4222af2f7f0d714c4d64e5cd3fd432cdf7a",
+  "diff": "ebb1c6030171db41",
+  "measure": "ebb1c6030171db41"
+ },
+ "corpus/noise-hero-shimmer-frame": {
+  "overlay": "6c4e0327224e50eac1498eec1f66540c9f0648257995f74e662142495ed41f01",
+  "diff": "c3ce521669cdb104",
+  "measure": "c3ce521669cdb104"
+ },
+ "corpus/noise-hinting-full-vs-lcd-article": {
+  "overlay": "c07a8f42c7b8330a8996e99997d32783882a53937d33aadc14a8fdcc552b2e06",
+  "diff": "e51fe720c5d84d5c",
+  "measure": "e51fe720c5d84d5c"
+ },
+ "corpus/noise-hinting-none-vs-full-dashboard": {
+  "overlay": "9fab0c2e6722ab0803282ddcb69fd421af21321d4914f8f4014f9f8b79b782d3",
+  "diff": "c4eac73510d787ef",
+  "measure": "c4eac73510d787ef"
+ },
+ "corpus/noise-hinting-none-vs-lcd-form": {
+  "overlay": "0eaeede0c27490914574865345b87c6c4af8120f97e283a1373b0a6207907c49",
+  "diff": "fb7041d629fa879d",
+  "measure": "fb7041d629fa879d"
+ },
+ "corpus/noise-jpeg50-article": {
+  "overlay": "a7a7146ac7a8e80833b1c7ef0082cb3c7693b5761cf491ec40f7be0db6f0f9ac",
+  "diff": "5a7e081c80e61f14",
+  "measure": "5a7e081c80e61f14"
+ },
+ "corpus/noise-jpeg70-form": {
+  "overlay": "f2bf2601df9452d217a0ada5e397d9c49314115cdb7393b4df3a4393a3abadbc",
+  "diff": "b8fb57462917c8cd",
+  "measure": "b8fb57462917c8cd"
+ },
+ "corpus/noise-jpeg85-article": {
+  "overlay": "8e0174d21680db531a77e55500e2bd810c81af5de90b734da4b8c35b1a3c8a56",
+  "diff": "37940b4bee7bded0",
+  "measure": "37940b4bee7bded0"
+ },
+ "corpus/noise-jpeg95-dashboard": {
+  "overlay": "434e83610f6c4729cb03979308d22c13244d57136becfce659a485b70dd9bb6b",
+  "diff": "e5f780826551c092",
+  "measure": "e5f780826551c092"
+ },
+ "corpus/noise-shadow-blur-dashboard": {
+  "overlay": "545c88430e4427ec0a5fd3458441333b9847e5ca277290299d5e64ea28ee5cbc",
+  "diff": "fe0a594d999e9cc9",
+  "measure": "fe0a594d999e9cc9"
+ },
+ "corpus/noise-shadow-offset-form": {
+  "overlay": "3e8338c55cd58b6bb5b5d03d2b8a30d5080c94a7bcd6ebd15fc624dfdc5bf57b",
+  "diff": "6cd1537b3bb8f7ba",
+  "measure": "6cd1537b3bb8f7ba"
+ },
+ "corpus/noise-shift-article-main": {
+  "overlay": "f7213ec5f1902f31ccee3ec9b414bf72fe8045f4f7b2460faeca222d872994d1",
+  "diff": "99b099c0ceaa2032",
+  "measure": "99b099c0ceaa2032"
+ },
+ "corpus/noise-shift-dashboard-main": {
+  "overlay": "1a15cc81e3b2034c6f8d8f2081f6c9fdeea814185495067ee5ddcfe51a766e9f",
+  "diff": "8584630e5f84f1ea",
+  "measure": "8584630e5f84f1ea"
+ },
+ "corpus/noise-shift-dashboard-stats": {
+  "overlay": "a1709d47a7a2fce8dbadc2dfb28845ab07ccd3b89b2bf850d855142a719e5ce5",
+  "diff": "6ffae796dab2d7d6",
+  "measure": "6ffae796dab2d7d6"
+ },
+ "corpus/noise-shift-form-main": {
+  "overlay": "b5d6fa94085b6f01ab5e7be25d7d3350ad2f6e47a3b5061b44a8b24ea013c544",
+  "diff": "0c6c1e44bb0e7c95",
+  "measure": "0c6c1e44bb0e7c95"
+ },
+ "corpus/noise-spinner-frame": {
+  "overlay": "8e40ef28ac9057d19a69387138d5415450a1666ea8a437c2af7b1510ae5042e8",
+  "diff": "531b6fe92ee841b3",
+  "measure": "531b6fe92ee841b3"
+ },
+ "corpus/noise-subpixel-glyphs-article": {
+  "overlay": "cc825746da2d00134d1a77b6f155fd7a9d975f64ee29c54ea97ce19f49e786ac",
+  "diff": "befca308b1167461",
+  "measure": "befca308b1167461"
+ },
+ "corpus/noise-subpixel-glyphs-dashboard": {
+  "overlay": "b163c1e8a894d093cda8c224a3ae05e92d272a6919f00b61ed18921822b6c779",
+  "diff": "e37fa62e53dff54b",
+  "measure": "e37fa62e53dff54b"
+ },
+ "corpus/noise-webp75-form": {
+  "overlay": "57118b8ee916d9fe2c1582540e5df6442b103f1ddf0535790f7f3f9e0ae19146",
+  "diff": "76279d637febb50a",
+  "measure": "76279d637febb50a"
+ },
+ "corpus/noise-webp90-dashboard": {
+  "overlay": "71520be9302d3d27da4fad9d3eab07cf168b250377c3e749636ecaca61a967ea",
+  "diff": "2205a10a58bf3f82",
+  "measure": "2205a10a58bf3f82"
+ },
+ "corpus/real-border-1px-select": {
+  "overlay": "9c649f39df68f08271e940eba23799fd7263ec5b13b0473ab683028b28be5f79",
+  "diff": "dc66f851aaff0eb4",
+  "measure": "dc66f851aaff0eb4"
+ },
+ "corpus/real-border-1px-stat": {
+  "overlay": "f54a9893911a9da3427f075ac949fb8d987e8732ac66bb139eb8b74450e8d935",
+  "diff": "86d33b8b1b213f3b",
+  "measure": "86d33b8b1b213f3b"
+ },
+ "corpus/real-colour-1step-button": {
+  "overlay": "545c88430e4427ec0a5fd3458441333b9847e5ca277290299d5e64ea28ee5cbc",
+  "diff": "fe0a594d999e9cc9",
+  "measure": "fe0a594d999e9cc9"
+ },
+ "corpus/real-colour-1step-submit": {
+  "overlay": "3e8338c55cd58b6bb5b5d03d2b8a30d5080c94a7bcd6ebd15fc624dfdc5bf57b",
+  "diff": "6cd1537b3bb8f7ba",
+  "measure": "6cd1537b3bb8f7ba"
+ },
+ "corpus/real-colour-badge": {
+  "overlay": "d964cd5eb0e803f3dea2b76e7ac5da0224690abd5cba75e415dc4ec98ff94960",
+  "diff": "a50467bf3ff782a6",
+  "measure": "a50467bf3ff782a6"
+ },
+ "corpus/real-colour-banner-hue": {
+  "overlay": "961dfb384f4a72ba72a3e09b3123e3f833d572af1cab99580a20bca5300d1051",
+  "diff": "3de4e1b8da5edb3f",
+  "measure": "3de4e1b8da5edb3f"
+ },
+ "corpus/real-colour-body-text-subtle": {
+  "overlay": "b7686817a7e48b46c497abb9719ec437137166e0ebd81b1613590a6d814fd487",
+  "diff": "8ef6c57302b9a0f0",
+  "measure": "8ef6c57302b9a0f0"
+ },
+ "corpus/real-colour-button-clear": {
+  "overlay": "15c9223571b6b7227aa5b0e407624872a3e333b82aa1c9988eb00c31841da855",
+  "diff": "b1cf4ea29b0b9d29",
+  "measure": "b1cf4ea29b0b9d29"
+ },
+ "corpus/real-colour-button-subtle": {
+  "overlay": "42f3a656969add1ec8bac38684c7986903b67b61784abf98685188306004bb1d",
+  "diff": "7f242eae4cdde6aa",
+  "measure": "7f242eae4cdde6aa"
+ },
+ "corpus/real-colour-card-fade": {
+  "overlay": "0d29df5e472e1ee86be1c761a2a12274659d53217d923120c43baa7a8c19710c",
+  "diff": "d7a1ad212613d950",
+  "measure": "d7a1ad212613d950"
+ },
+ "corpus/real-colour-input-border": {
+  "overlay": "74d977b960a328dc1b1abcb4169a9c2a239ea76ae3074d2ff3915c9ceea4f9d2",
+  "diff": "48a68e637e36a6d5",
+  "measure": "48a68e637e36a6d5"
+ },
+ "corpus/real-fixture-pages-card-to-yellow": {
+  "overlay": "cfaad95c6d1bf7f0f7e6f3c4515b9ee250cdc8032a40606d485023cd02bc117b",
+  "diff": "edf8502d5fbb3237",
+  "measure": "edf8502d5fbb3237"
+ },
+ "corpus/real-glyph-meta-digit": {
+  "overlay": "878186f715b5e95ca64537d4b5a3162d43a65bd3f00d40c1addeb7ca1a7f08e0",
+  "diff": "1c579caf1265e516",
+  "measure": "1c579caf1265e516"
+ },
+ "corpus/real-glyph-row-label": {
+  "overlay": "76330037def4aaf452ee9dddb4430def26a1d9a79d3bba8e1aac8dde2bf5f7b1",
+  "diff": "ec260e0c7d90b447",
+  "measure": "ec260e0c7d90b447"
+ },
+ "corpus/real-icon-check-to-cross": {
+  "overlay": "08e75934f013ee5b29ff6af80721e6c51b5494bdf8fc6aeb4ad70d5f04a4cd7e",
+  "diff": "f7b1fd68cc0995cd",
+  "measure": "f7b1fd68cc0995cd"
+ },
+ "corpus/real-icon-info-glyph": {
+  "overlay": "ece85f2f8c8be3b3e0fe8d2ec89152e7a420b282b14e4e908ad191db49819211",
+  "diff": "906dbd25f825bdb7",
+  "measure": "906dbd25f825bdb7"
+ },
+ "corpus/real-icon-logo-plus": {
+  "overlay": "d4f745de40c65383b81d7e6ba0b39fe16d75f40c75019132340fb54b9611c673",
+  "diff": "f4ff3546e1e75ec5",
+  "measure": "f4ff3546e1e75ec5"
+ },
+ "corpus/real-missing-avatar": {
+  "overlay": "f5e9c39236830cba823e11855ca899128a2bdc0748310fa9ce343b8dc1754a0a",
+  "diff": "ec94096ebd0f95ce",
+  "measure": "ec94096ebd0f95ce"
+ },
+ "corpus/real-missing-button": {
+  "overlay": "880847d98869c0c5a07cb38b62b3c8772848da7cda85731295b4fa09f956ba64",
+  "diff": "bb27a211ee65b87f",
+  "measure": "bb27a211ee65b87f"
+ },
+ "corpus/real-missing-hero": {
+  "overlay": "8d535ba158b8f526e72469b43fcccc2d398f9baa764dfb7bbf308caef6ea5c74",
+  "diff": "1eeec05a5c05f750",
+  "measure": "1eeec05a5c05f750"
+ },
+ "corpus/real-missing-icon": {
+  "overlay": "48092ed405a557b9d66e9cf46a8b4b981d0629a7c6563d3b78eb31fb2e378f3a",
+  "diff": "dc69ec98645b980e",
+  "measure": "dc69ec98645b980e"
+ },
+ "corpus/real-missing-row-reflow": {
+  "overlay": "4f89a06fdaa387df10b973891eef9432af4a19b0c793e1ac7464d2e6067ff1e1",
+  "diff": "5eab7be873b2bf7a",
+  "measure": "5eab7be873b2bf7a"
+ },
+ "corpus/real-reflow-article-narrower": {
+  "overlay": "3a97f41061f8cc5f878fd997ef08e23d05e403e5b053c86f27d32e7ec01d7268",
+  "diff": "9df7930a45727c33",
+  "measure": "9df7930a45727c33"
+ },
+ "corpus/real-reflow-form-row-stack": {
+  "overlay": "2e40bd2b5a62f05b68549d40ce727e83fe08f573ec445dffc2cf11776a7dfda9",
+  "diff": "70abd404c28e77b3",
+  "measure": "70abd404c28e77b3"
+ },
+ "corpus/real-reflow-nav-right": {
+  "overlay": "5ed07ed75d4f49d93854bc1005b490e252ba9ec95ac1a25b8b2b8d13de47c434",
+  "diff": "c5f7206fde6fec5b",
+  "measure": "c5f7206fde6fec5b"
+ },
+ "corpus/real-reflow-stats-column": {
+  "overlay": "1782cfa235b8610bf91b57fe0b2651aae2628b319b95d13957ab8dd49573a300",
+  "diff": "519663c2a8d39a1b",
+  "measure": "519663c2a8d39a1b"
+ },
+ "corpus/real-size-append-paragraph": {
+  "overlay": "5e34db1d30ec73611c281fd18909e53ce3d05ceae42e67f5cd13c9e7e26f344b",
+  "diff": "8d65edd769a5f7ec",
+  "measure": "8d65edd769a5f7ec"
+ },
+ "corpus/real-size-append-section": {
+  "overlay": "09e07ee418cb07960f45228dbe8ce6d0ed57f724ecc876b62c624a303bfba72f",
+  "diff": "144ab4a1b02ef5cf",
+  "measure": "144ab4a1b02ef5cf"
+ },
+ "corpus/real-spacing-button-padding-1px": {
+  "overlay": "d05c0120f2c0b75b81fe60534bc23e4fdc16a3220e10d81b253d9b7d7c1d78d8",
+  "diff": "b443321fd172c034",
+  "measure": "b443321fd172c034"
+ },
+ "corpus/real-spacing-form-gap-1px": {
+  "overlay": "3e8338c55cd58b6bb5b5d03d2b8a30d5080c94a7bcd6ebd15fc624dfdc5bf57b",
+  "diff": "2d6dcead120be163",
+  "measure": "2d6dcead120be163"
+ },
+ "corpus/real-spacing-list-gap-1px": {
+  "overlay": "545c88430e4427ec0a5fd3458441333b9847e5ca277290299d5e64ea28ee5cbc",
+  "diff": "0b29386e480848e8",
+  "measure": "0b29386e480848e8"
+ },
+ "corpus/real-spacing-paragraph-margin-1px": {
+  "overlay": "eba0b18ef525eb394f1d6bb7a8c4b7af508b5f83bc28b92ac6180e56e679c693",
+  "diff": "56dc9c91ab9d99f5",
+  "measure": "56dc9c91ab9d99f5"
+ },
+ "corpus/real-text-button-longer": {
+  "overlay": "001be709c2e6a8d4b428b6e041f1c4c532bcd8ebf6eeede5447b9383f19508ff",
+  "diff": "3161f746a272fae9",
+  "measure": "3161f746a272fae9"
+ },
+ "corpus/real-text-lede": {
+  "overlay": "d4f853ed08ac873a6032683e9cfcf13cf1bb4657767f634cac520254c3324f8b",
+  "diff": "6a6d16c7ac5efb79",
+  "measure": "6a6d16c7ac5efb79"
+ },
+ "corpus/real-text-number": {
+  "overlay": "b5768022384e8cefa5a6a6c7f9bf684e7a984cbb42f0258a939d6f11fe4ed318",
+  "diff": "9c0b1e3ca1b7a065",
+  "measure": "9c0b1e3ca1b7a065"
+ },
+ "corpus/real-text-weight": {
+  "overlay": "51086bb8462d1948c2cc23ce5d616cf8e0a247e9f505ab3e0c26bdf7360cefef",
+  "diff": "f12db7cb3e1e6c4e",
+  "measure": "f12db7cb3e1e6c4e"
+ },
+ "corpus/real-text-word": {
+  "overlay": "6e69257c98d9408256abca5eb8021e97f1d208b64fb2b03abf969641285ebcff",
+  "diff": "349bb501aaa890da",
+  "measure": "349bb501aaa890da"
+ },
+ "corpus-holdout/identical-inbox": {
+  "overlay": "9d302663f9d115589ae95c8fd4342053acce762b40490752a000b55c155be9a1",
+  "diff": "50caef2301fa2e3f",
+  "measure": "7ea09775d5811f49"
+ },
+ "corpus-holdout/identical-pricing": {
+  "overlay": "e4e08b814e20cb3575e0d8cd5d4742e60233d005df8606b906fd805b4b267e25",
+  "diff": "47666ed662837da6",
+  "measure": "99c934d4b0b58985"
+ },
+ "corpus-holdout/identical-settings": {
+  "overlay": "56aa9b22a6dae6c09421927fd0911ead72dc965319cdfddf42c034cdf3a3abd2",
+  "diff": "67051a76975ebd8b",
+  "measure": "cfe947e1f753934b"
+ },
+ "corpus-holdout/identical-settings-hinting-none": {
+  "overlay": "56aa9b22a6dae6c09421927fd0911ead72dc965319cdfddf42c034cdf3a3abd2",
+  "diff": "67051a76975ebd8b",
+  "measure": "cfe947e1f753934b"
+ },
+ "corpus-holdout/noise-animation-frame-inbox": {
+  "overlay": "4b45642491bed45840764cd36069ac4c605535249799f31f6ff3334d3589b027",
+  "diff": "6a81e0a0c3a69e25",
+  "measure": "6a81e0a0c3a69e25"
+ },
+ "corpus-holdout/noise-animation-frame-pricing": {
+  "overlay": "76e2fd5f55fb20ec69d5c477016a76046b581e016e07a38e84cfea2141c62a50",
+  "diff": "1b3477c31fcf3c85",
+  "measure": "1b3477c31fcf3c85"
+ },
+ "corpus-holdout/noise-animation-frame-settings": {
+  "overlay": "45671c63d74fa1a962767e1ef1710a71bb475d2e79c0e34d8c066522fafe49bb",
+  "diff": "95c852004698cc52",
+  "measure": "95c852004698cc52"
+ },
+ "corpus-holdout/noise-banding-inbox": {
+  "overlay": "9d302663f9d115589ae95c8fd4342053acce762b40490752a000b55c155be9a1",
+  "diff": "7ea09775d5811f49",
+  "measure": "7ea09775d5811f49"
+ },
+ "corpus-holdout/noise-banding-pricing": {
+  "overlay": "e4e08b814e20cb3575e0d8cd5d4742e60233d005df8606b906fd805b4b267e25",
+  "diff": "99c934d4b0b58985",
+  "measure": "99c934d4b0b58985"
+ },
+ "corpus-holdout/noise-banding-settings": {
+  "overlay": "56aa9b22a6dae6c09421927fd0911ead72dc965319cdfddf42c034cdf3a3abd2",
+  "diff": "cfe947e1f753934b",
+  "measure": "cfe947e1f753934b"
+ },
+ "corpus-holdout/noise-caret-inbox": {
+  "overlay": "efec4b6ed3690d3c0585178f28080ce4c89232c205b8e687ee72517063f7ca54",
+  "diff": "88399818eebf96ad",
+  "measure": "88399818eebf96ad"
+ },
+ "corpus-holdout/noise-caret-pricing": {
+  "overlay": "e822586a6c1fc00e52a7989b89823cd6d335d2eff9c77f8c0d1944fc1506a154",
+  "diff": "f21ffbb2693a5226",
+  "measure": "f21ffbb2693a5226"
+ },
+ "corpus-holdout/noise-caret-settings": {
+  "overlay": "03ae0b82d752e37d5ab1c481adaf97d9951105e7603f12b445388638c3becc0f",
+  "diff": "eb6c025c759ac94b",
+  "measure": "eb6c025c759ac94b"
+ },
+ "corpus-holdout/noise-dither-inbox": {
+  "overlay": "9d302663f9d115589ae95c8fd4342053acce762b40490752a000b55c155be9a1",
+  "diff": "7ea09775d5811f49",
+  "measure": "7ea09775d5811f49"
+ },
+ "corpus-holdout/noise-dither-pricing": {
+  "overlay": "e4e08b814e20cb3575e0d8cd5d4742e60233d005df8606b906fd805b4b267e25",
+  "diff": "99c934d4b0b58985",
+  "measure": "99c934d4b0b58985"
+ },
+ "corpus-holdout/noise-dither-settings": {
+  "overlay": "56aa9b22a6dae6c09421927fd0911ead72dc965319cdfddf42c034cdf3a3abd2",
+  "diff": "cfe947e1f753934b",
+  "measure": "cfe947e1f753934b"
+ },
+ "corpus-holdout/noise-emoji-subpixel-inbox": {
+  "overlay": "289b3ada514dd5969f9a918e5d7fb860f08c392c37d1ce6866d06861a1ac0b6f",
+  "diff": "e292bb6398fc2b14",
+  "measure": "e292bb6398fc2b14"
+ },
+ "corpus-holdout/noise-emoji-subpixel-pricing": {
+  "overlay": "ea4dd8bb54c731bdc432dca0f0012a75854c804d00899a6128d19726a397bc6d",
+  "diff": "97acc0996c549df9",
+  "measure": "97acc0996c549df9"
+ },
+ "corpus-holdout/noise-emoji-subpixel-settings": {
+  "overlay": "4d8fd68d44ae5344ab8389aa114ea6827892abc30f15cbfb60b268564591bc74",
+  "diff": "eb31d8ec41a702e3",
+  "measure": "eb31d8ec41a702e3"
+ },
+ "corpus-holdout/noise-hinting-inbox": {
+  "overlay": "9d471bdd0d47f92bb2da8d51dd65986792775dc49f23dd68c10ee4ebbe144258",
+  "diff": "b919ee852edb1571",
+  "measure": "b919ee852edb1571"
+ },
+ "corpus-holdout/noise-hinting-pricing": {
+  "overlay": "cbeb4051a350a5647f0aa327c2c1d534c5288c4c2cd8b2b1e3b2163880303fc4",
+  "diff": "187bb9472aabe349",
+  "measure": "187bb9472aabe349"
+ },
+ "corpus-holdout/noise-hinting-settings": {
+  "overlay": "d5d85ad64a54396ab26bd5ada6efaf74c738b40a6206872ea9f05fdcc510e9ec",
+  "diff": "030bd708f13a13cb",
+  "measure": "030bd708f13a13cb"
+ },
+ "corpus-holdout/noise-jpeg80-inbox": {
+  "overlay": "267eba8fd9d63a5801d205e0b1f230fe65efeeb68bc210d49225ae2c151618eb",
+  "diff": "9569969240594fd9",
+  "measure": "9569969240594fd9"
+ },
+ "corpus-holdout/noise-jpeg80-pricing": {
+  "overlay": "7715dfb56152b10ff3451513da01710854c085fa4b1082ca85e6d531fa675b11",
+  "diff": "10d46fa56c62433e",
+  "measure": "10d46fa56c62433e"
+ },
+ "corpus-holdout/noise-jpeg80-settings": {
+  "overlay": "42bd89921f78debdc06c6d801811f99db4c931e3e5ab20aac4c02ebc79e42f16",
+  "diff": "6b0c73c00c0906be",
+  "measure": "6b0c73c00c0906be"
+ },
+ "corpus-holdout/noise-shadow-blur-inbox": {
+  "overlay": "9d302663f9d115589ae95c8fd4342053acce762b40490752a000b55c155be9a1",
+  "diff": "7ea09775d5811f49",
+  "measure": "7ea09775d5811f49"
+ },
+ "corpus-holdout/noise-shadow-blur-pricing": {
+  "overlay": "e4e08b814e20cb3575e0d8cd5d4742e60233d005df8606b906fd805b4b267e25",
+  "diff": "99c934d4b0b58985",
+  "measure": "99c934d4b0b58985"
+ },
+ "corpus-holdout/noise-shadow-blur-settings": {
+  "overlay": "56aa9b22a6dae6c09421927fd0911ead72dc965319cdfddf42c034cdf3a3abd2",
+  "diff": "cfe947e1f753934b",
+  "measure": "cfe947e1f753934b"
+ },
+ "corpus-holdout/noise-shift-container-inbox": {
+  "overlay": "e39cf5dc375ba7c40ea845e7b4b31af8e7056123332eab28365d9e7798ec5b3e",
+  "diff": "b371a79eeb0dfcb5",
+  "measure": "b371a79eeb0dfcb5"
+ },
+ "corpus-holdout/noise-shift-container-pricing": {
+  "overlay": "7c60411b850b9951e71908b90e24863c09907ca0ce4e4e30bafbc18d1ec3cc4c",
+  "diff": "4d084b020e0d643c",
+  "measure": "4d084b020e0d643c"
+ },
+ "corpus-holdout/noise-shift-container-settings": {
+  "overlay": "1c804606057a0a26b79f33a890d2fcab2985701cf7050f027b54b98b0e02ed3e",
+  "diff": "b2d55abd6b42b6d3",
+  "measure": "b2d55abd6b42b6d3"
+ },
+ "corpus-holdout/noise-shift-part-inbox": {
+  "overlay": "f652f9fd5095d7890cf5f81cade9bfd0f68884f2a11eb5d8188f4742a83c17e5",
+  "diff": "6d6872217fadf83f",
+  "measure": "6d6872217fadf83f"
+ },
+ "corpus-holdout/noise-shift-part-pricing": {
+  "overlay": "e7aa5d9d14f779e6cce5952a9d3c22676b08cd88dbdc25d1fba00811bc8d5eb3",
+  "diff": "85bf3a282c603302",
+  "measure": "85bf3a282c603302"
+ },
+ "corpus-holdout/noise-shift-part-settings": {
+  "overlay": "8ee76d0bb4e22139527d9979d079339018aa1d0f124dfc685e26a20caec31b36",
+  "diff": "6635a2808764b9f7",
+  "measure": "6635a2808764b9f7"
+ },
+ "corpus-holdout/noise-subpixel-glyphs-inbox": {
+  "overlay": "40f45f175a52e54641f6b4a4ddfada1f466ce65f8deadb2046c8a7226c6de7d6",
+  "diff": "67587ca5a64d7c93",
+  "measure": "67587ca5a64d7c93"
+ },
+ "corpus-holdout/noise-subpixel-glyphs-pricing": {
+  "overlay": "1bb2096b453e8ccfb01d337740692ff8e751dd0a3bbcf1bb8c34e25111ffa4f4",
+  "diff": "665609305155a372",
+  "measure": "665609305155a372"
+ },
+ "corpus-holdout/noise-subpixel-glyphs-settings": {
+  "overlay": "0b59b7e4103ec959bfbf2520505de1d675b89de9bfd91c5ec378d9ddeee7754e",
+  "diff": "7964cb1a816629c3",
+  "measure": "7964cb1a816629c3"
+ },
+ "corpus-holdout/noise-webp85-inbox": {
+  "overlay": "be08f288a83a459e8bfbc918eda2256db6f8ad28229c5572a12d9b865b042a3d",
+  "diff": "7cf1df54da85ca7f",
+  "measure": "7cf1df54da85ca7f"
+ },
+ "corpus-holdout/noise-webp85-pricing": {
+  "overlay": "e139ccfc8f02869025fdb155345de5786fa88f329524ad9fe05171ba81523638",
+  "diff": "639e602447ff3d77",
+  "measure": "639e602447ff3d77"
+ },
+ "corpus-holdout/noise-webp85-settings": {
+  "overlay": "0348153f3f4bdb2fdef0ebd1f806ecf841d9ac7b860a011371c16afe37250092",
+  "diff": "0a4df060e22a5600",
+  "measure": "0a4df060e22a5600"
+ },
+ "corpus-holdout/real-border-1px-inbox": {
+  "overlay": "b0260f41f1da5f0b0359aa5117b6d63dd1533172bc9d87a7080b12f8c4e92956",
+  "diff": "f4194f49c73a0f0c",
+  "measure": "f4194f49c73a0f0c"
+ },
+ "corpus-holdout/real-border-1px-pricing": {
+  "overlay": "e346f26e27084603535ee55e8cb9a310f570dc6831584ad64131d685befe80a3",
+  "diff": "46e32eade2b36e4e",
+  "measure": "46e32eade2b36e4e"
+ },
+ "corpus-holdout/real-border-1px-settings": {
+  "overlay": "93805730fb921755bd80b1b21e990d9cc284cc64f1659467f04fb04363d524b7",
+  "diff": "ec4a8865c9f965ef",
+  "measure": "ec4a8865c9f965ef"
+ },
+ "corpus-holdout/real-colour-1step-inbox": {
+  "overlay": "9d302663f9d115589ae95c8fd4342053acce762b40490752a000b55c155be9a1",
+  "diff": "7ea09775d5811f49",
+  "measure": "7ea09775d5811f49"
+ },
+ "corpus-holdout/real-colour-1step-pricing": {
+  "overlay": "e4e08b814e20cb3575e0d8cd5d4742e60233d005df8606b906fd805b4b267e25",
+  "diff": "99c934d4b0b58985",
+  "measure": "99c934d4b0b58985"
+ },
+ "corpus-holdout/real-colour-1step-settings": {
+  "overlay": "56aa9b22a6dae6c09421927fd0911ead72dc965319cdfddf42c034cdf3a3abd2",
+  "diff": "cfe947e1f753934b",
+  "measure": "cfe947e1f753934b"
+ },
+ "corpus-holdout/real-colour-button-clear-inbox": {
+  "overlay": "53a3322268c1e9afeab737eb37b054d055b696774c6db34478bcd4c2c4229402",
+  "diff": "9f11c474008bbade",
+  "measure": "9f11c474008bbade"
+ },
+ "corpus-holdout/real-colour-button-clear-pricing": {
+  "overlay": "cd5223ee42f6517553b4bbe35ea0605023dcaff0dcc68544747724fafb084ce4",
+  "diff": "f5c2703bd1e1155c",
+  "measure": "f5c2703bd1e1155c"
+ },
+ "corpus-holdout/real-colour-button-clear-settings": {
+  "overlay": "5e944fae9dd2ea191782f86173018a71ac441ec5adee5d9599b46cf317633c35",
+  "diff": "9ce15688c8512902",
+  "measure": "9ce15688c8512902"
+ },
+ "corpus-holdout/real-colour-button-subtle-inbox": {
+  "overlay": "a3b02604472b9129f598f74eef9444f125ce247dc5ec11d9865e21bc5e6f7602",
+  "diff": "e69a2a9f13cd8f87",
+  "measure": "e69a2a9f13cd8f87"
+ },
+ "corpus-holdout/real-colour-button-subtle-pricing": {
+  "overlay": "02079f5e4fe35c7ad2c89039830d4f0699811c9d128bc1bbb042ce4cae763819",
+  "diff": "c7fb8fc5e8937ee4",
+  "measure": "c7fb8fc5e8937ee4"
+ },
+ "corpus-holdout/real-colour-button-subtle-settings": {
+  "overlay": "5622c18e1e8bbf743b60a8c0e5e1d1e301156f9183237145ee1fc114a15d3173",
+  "diff": "1e2483b9d8519aaf",
+  "measure": "1e2483b9d8519aaf"
+ },
+ "corpus-holdout/real-colour-card-fade-inbox": {
+  "overlay": "40b3398866f6591fc84b9e26aba60aae42f07a1b725b682ff2543e5f6c35bc01",
+  "diff": "975429cd6e8154a7",
+  "measure": "975429cd6e8154a7"
+ },
+ "corpus-holdout/real-colour-card-fade-pricing": {
+  "overlay": "aa5f8ae2f631b2188285998ca095acb2b846437c5b1ccc38f4497427f639af62",
+  "diff": "7be7fb471972265f",
+  "measure": "7be7fb471972265f"
+ },
+ "corpus-holdout/real-colour-card-fade-settings": {
+  "overlay": "bbae9f34671a0769243da0b2ad9add7c2f943d1e5320639635e953c837bdeb80",
+  "diff": "4533d3fa60b5a384",
+  "measure": "4533d3fa60b5a384"
+ },
+ "corpus-holdout/real-glyph-inbox": {
+  "overlay": "e46376045e663d2e5f47b3f130b84bdebfdbe0fc7bcccc710bf4b7bb97044714",
+  "diff": "1b688450b1885c56",
+  "measure": "1b688450b1885c56"
+ },
+ "corpus-holdout/real-glyph-pricing": {
+  "overlay": "2a00240f7c44b33d261950a36ac8671d8816bbb0bc021f5d5682cd3530c20760",
+  "diff": "02119cba641d812a",
+  "measure": "02119cba641d812a"
+ },
+ "corpus-holdout/real-glyph-settings": {
+  "overlay": "5d113b3fbbccc742033e4c0570d262ae7b5142a184d0555a6125cee062910e8f",
+  "diff": "f132b25cd7373d12",
+  "measure": "f132b25cd7373d12"
+ },
+ "corpus-holdout/real-icon-swap-inbox": {
+  "overlay": "336aac142990e49d8ee97c4310e83c57cdb68c6cd2bc39762b7e0363ddc9d9b5",
+  "diff": "b4f8df88d345cf97",
+  "measure": "b4f8df88d345cf97"
+ },
+ "corpus-holdout/real-icon-swap-pricing": {
+  "overlay": "3818e4934496bb1148dd1aa74329cf9e57c05ffc86b0c4d8d3c62105a5741c4d",
+  "diff": "8b12cfd81bfee59d",
+  "measure": "8b12cfd81bfee59d"
+ },
+ "corpus-holdout/real-icon-swap-settings": {
+  "overlay": "e253282092fd30c4694e1c12076276449e841865434a0fa893cf58249c9b0ec9",
+  "diff": "3c2b270904f22e52",
+  "measure": "3c2b270904f22e52"
+ },
+ "corpus-holdout/real-missing-icon-inbox": {
+  "overlay": "32f7ad2d955ffb4a3ee2b84a78d98e12227576f3a1c017ddb6d2f1798eac9348",
+  "diff": "f872a52acb703e35",
+  "measure": "f872a52acb703e35"
+ },
+ "corpus-holdout/real-missing-icon-pricing": {
+  "overlay": "f5e8a6c45d889cd0c3bd8faaf4f0de7a2eb5fd838f0fb2aac5072f36af8b5a5e",
+  "diff": "47d110a596b6d30b",
+  "measure": "47d110a596b6d30b"
+ },
+ "corpus-holdout/real-missing-icon-settings": {
+  "overlay": "a53a4d3c877b3194f9946edb887e255a00dd7a113b90cdd68734620df9779d73",
+  "diff": "3c7a66467b3f2c6d",
+  "measure": "3c7a66467b3f2c6d"
+ },
+ "corpus-holdout/real-missing-row-reflow-inbox": {
+  "overlay": "0dfe8601a84c364bbe1f875560ff93f580d0f117cfea4d8778944c19d789ed5f",
+  "diff": "f75330017b07ceb8",
+  "measure": "f75330017b07ceb8"
+ },
+ "corpus-holdout/real-missing-row-reflow-pricing": {
+  "overlay": "9013db8d760f1a01b87e67d30eaf8431b9fe9e210d73947f829fe85a364b4f62",
+  "diff": "70160f4a7066716d",
+  "measure": "70160f4a7066716d"
+ },
+ "corpus-holdout/real-missing-row-reflow-settings": {
+  "overlay": "2b2ae4e67d9289940acb88958199a5b79d0ffe0e89b1e58c95c9fd2d2c28ec8a",
+  "diff": "1f583f73ce293c78",
+  "measure": "1f583f73ce293c78"
+ },
+ "corpus-holdout/real-reflow-stack-inbox": {
+  "overlay": "5558d0433f6873778d33275decc22463932e614071b3d43093ceb9af98ee95dc",
+  "diff": "004dfabe0fd2420a",
+  "measure": "004dfabe0fd2420a"
+ },
+ "corpus-holdout/real-reflow-stack-pricing": {
+  "overlay": "4fc14bf11648f30369ab44d7f9d79477986b579215824c9ee41aea6f00129565",
+  "diff": "2af1251463801d23",
+  "measure": "2af1251463801d23"
+ },
+ "corpus-holdout/real-reflow-stack-settings": {
+  "overlay": "b0d131ac3c9fd13fd98a0581a8dc4dadc3f55553428048dcb58465e41c2e3fad",
+  "diff": "f68e74851f46bdbf",
+  "measure": "f68e74851f46bdbf"
+ },
+ "corpus-holdout/real-size-append-inbox": {
+  "overlay": "923304da25d34199f0c12b5b3742cd378d5cce4e3b8481ed2fa24dc81b16ee0a",
+  "diff": "8a42eea2d9df80c4",
+  "measure": "8a42eea2d9df80c4"
+ },
+ "corpus-holdout/real-size-append-pricing": {
+  "overlay": "de51fc5b29aa15f5dffdb2dc1891a8de1eb3e4929b8371fe0c527edbd8de5c15",
+  "diff": "bd7722a989bf3ac3",
+  "measure": "bd7722a989bf3ac3"
+ },
+ "corpus-holdout/real-size-append-settings": {
+  "overlay": "0afbd2efd96345a18111fb348aaa70f2638effcf11d6520d7769678da88eade7",
+  "diff": "8174d717db6f2e8f",
+  "measure": "8174d717db6f2e8f"
+ },
+ "corpus-holdout/real-spacing-gap-1px-inbox": {
+  "overlay": "9d302663f9d115589ae95c8fd4342053acce762b40490752a000b55c155be9a1",
+  "diff": "a2c8c2a3236e7363",
+  "measure": "a2c8c2a3236e7363"
+ },
+ "corpus-holdout/real-spacing-gap-1px-pricing": {
+  "overlay": "e4e08b814e20cb3575e0d8cd5d4742e60233d005df8606b906fd805b4b267e25",
+  "diff": "9fe9ef25b9b1285a",
+  "measure": "9fe9ef25b9b1285a"
+ },
+ "corpus-holdout/real-spacing-gap-1px-settings": {
+  "overlay": "56aa9b22a6dae6c09421927fd0911ead72dc965319cdfddf42c034cdf3a3abd2",
+  "diff": "239af547e4384861",
+  "measure": "239af547e4384861"
+ },
+ "corpus-holdout/real-spacing-padding-1px-inbox": {
+  "overlay": "9d302663f9d115589ae95c8fd4342053acce762b40490752a000b55c155be9a1",
+  "diff": "2b0d112b61167432",
+  "measure": "2b0d112b61167432"
+ },
+ "corpus-holdout/real-spacing-padding-1px-pricing": {
+  "overlay": "e4e08b814e20cb3575e0d8cd5d4742e60233d005df8606b906fd805b4b267e25",
+  "diff": "d9eb9fac8bb207ff",
+  "measure": "d9eb9fac8bb207ff"
+ },
+ "corpus-holdout/real-spacing-padding-1px-settings": {
+  "overlay": "56aa9b22a6dae6c09421927fd0911ead72dc965319cdfddf42c034cdf3a3abd2",
+  "diff": "243f15535ff75fe6",
+  "measure": "243f15535ff75fe6"
+ },
+ "corpus-holdout/real-text-number-inbox": {
+  "overlay": "fd55dd9d5b2471c52a1b012a011eeaa3958b7b60e4b76ec2f10573b0e010d5c0",
+  "diff": "87c8890f837235e2",
+  "measure": "87c8890f837235e2"
+ },
+ "corpus-holdout/real-text-number-pricing": {
+  "overlay": "02b530e1a1192085aa110171839f7c9f48e44829cd8696c2e8127eec70acb3ce",
+  "diff": "2fb9a12aea6722cb",
+  "measure": "2fb9a12aea6722cb"
+ },
+ "corpus-holdout/real-text-number-settings": {
+  "overlay": "3a6dee4fdfa3c5683ef9954da1866f8d6387d6b82f36dcdf82cd6107910bba81",
+  "diff": "f78a6073cc85b57d",
+  "measure": "f78a6073cc85b57d"
+ },
+ "corpus-holdout/real-text-word-inbox": {
+  "overlay": "92a291409d4757580676b9882e429312575413e8e2fc34d80e0f6d5eacda06df",
+  "diff": "65879e3e0373d3af",
+  "measure": "65879e3e0373d3af"
+ },
+ "corpus-holdout/real-text-word-pricing": {
+  "overlay": "e618a682c17b9b25af45293b8b6879d2fda921dc6314864c57c2a97e317335aa",
+  "diff": "6403fa64f9f096ab",
+  "measure": "6403fa64f9f096ab"
+ },
+ "corpus-holdout/real-text-word-settings": {
+  "overlay": "42c34f106c924913f2585c6103e19bec4dafcd37e90afe3a109d3787732cd535",
+  "diff": "d080a91792d13d2b",
+  "measure": "d080a91792d13d2b"
+ }
+}

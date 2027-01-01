@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import bun15 from "./fixtures/pngjs-golden-bun15.json" with { type: "json" };
 
 /**
  * What pngjs's `diffPngs` and `measurePngs` returned for each corpus pair before PS-210, from
@@ -45,3 +46,17 @@ function goldenOf(text: string): Record<string, Golden> {
 export const golden = goldenOf(
   readFileSync(join(import.meta.dirname, "fixtures/pngjs-golden.json"), "utf8"),
 );
+
+// Bun 1.5 changed deflate bytes. Re-encode the verified original RGBA with PNG.sync.write
+// under 1.5 and substitute its SHA in the original diff and measure before hashing them.
+// Keep counts and corpus membership in one place. Never accept either encoding on mismatch.
+if (typeof Bun !== "undefined" && Bun.semver.order(Bun.version, "1.5.0") >= 0) {
+  const hashes: Record<string, Pick<Golden, "overlay" | "diff" | "measure">> = bun15;
+  for (const [name, answer] of Object.entries(golden)) {
+    const entry = hashes[name];
+    if (!entry) throw new Error(`missing Bun 1.5 hashes for ${name}`);
+    answer.overlay = entry.overlay;
+    answer.diff = entry.diff;
+    answer.measure = entry.measure;
+  }
+}
