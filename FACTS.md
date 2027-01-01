@@ -1,6 +1,6 @@
 # PixelSlash facts
 
-Checked against main at 60267973 on 2027-01-01.
+Checked against main at 160c0185 on 2027-01-01.
 
 ## What it is
 PixelSlash shows what changed on a web page between two versions of it, Main and Branch, as a report you open in a browser, and can send those shots to a review app where a person accepts or rejects each change. It is in alpha, and the command line tool is at version 0.11.1.
@@ -41,6 +41,7 @@ PixelSlash shows what changed on a web page between two versions of it, Main and
 - `retention-windows`: the review app can delete pull request builds, and default-branch builds, past a window of days you set for each (the pull request window can also be set per org by its plan), and images no shot names any more; both windows are off unless set, it never deletes a project's newest default-branch build or a test's current accepted shot, and it deletes nothing until told to.
 - `database-size-alert`: past 70% of the 10 GB database cap the review app logs a warning every hour, marks the size on its admin page and, with a webhook URL set, posts once a day; it deletes nothing.
 - `org-owner-role`: an organization's members are owners or members; only an owner removes a member, changes a role, issues or revokes an org token and sets the org's AI model, any member invites and can leave, and an organization always keeps at least one owner.
+- `org-create`: with a personal token, `pixelslash org create NAME` creates an organization you own or returns the id of the single matching organization you own among your live memberships. Pass that id to `pixelslash project create NAME --org ID`.
 - `org-export`: an owner can download an organization's projects, builds, review decisions, flaky shots and review settings as one JSON file, from the organizations page or `GET /api/v1/orgs/:id/export` with a personal token; the file holds no images.
 - `plan-limits`: the review app can hold each organization to a plan's limits on builds a day, changed shots a month and shots per build, and refuses an upload over one with a message that says which limit and when it resets; plans are off unless the server's operator defines them.
 - `api-v1`: the review app has an HTTP API under `/api/v1`, which may still change while PixelSlash is in alpha.

@@ -844,6 +844,7 @@ pixelslash status [--build ID | --commit SHA | --branch NAME] [--dir DIR] [--wai
 pixelslash parity --build ID [--manifest PATH] [--server URL] [--token-path PATH] [--project ID|NAME] [--config FILE] [--json]
 pixelslash parity --release android|ios [--project ID|NAME] [--manifest PATH] [--server URL] [--token-path PATH] [--config FILE] [--json]
 pixelslash flakes [--server URL] [--token-path PATH] [--project ID|NAME] [--subproject NAME] [--config FILE] [--json]
+pixelslash org create NAME [--server URL] [--token-path PATH] [--config FILE] [--json]
 pixelslash project create NAME [--org NAME] [--parent PROJECT] [--server URL] [--token-path PATH] [--config FILE] [--json]
 pixelslash project list [--server URL] [--token-path PATH] [--config FILE] [--json]
 pixelslash flake ID [--runs N] [--out DIR] [--write | --suggest] [--resolve [--note TEXT]] [--json] [--server URL] [--token-path PATH] [--project ID|NAME] [--subproject NAME] [--config FILE]
@@ -869,9 +870,9 @@ pixelslash --version
 | Code | Meaning |
 | --- | --- |
 | 0 | ok. For `status`: every changed shot accepted, or nothing changed. |
-| 1 | **NEW design-system violations on Branch, or the run itself failed** (invariant 3): a capture that failed (a page that is down, a `start` command that died, a `setup` that threw), a Figma failure, a `dev` lock the run could not take, `upload`'s refused upload or a build the server `errored` (PS-228), and `project create`'s server that refuses it. A pixel-only run that completes is 0, and a crash is 7, never 1. No other remote command uses 1. |
+| 1 | **NEW design-system violations on Branch, or the run itself failed** (invariant 3): a capture that failed (a page that is down, a `start` command that died, a `setup` that threw), a Figma failure, a `dev` lock the run could not take, `upload`'s refused upload or a build the server `errored` (PS-228), and any server failure for `org create` or `project create` (including a refused token or an unreachable server). A pixel-only run that completes is 0, and a crash is 7, never 1. No other remote command uses 1. |
 | 2 | A usage error: a bad flag or duration, no server, not logged in, no project picked, more than one build picked. |
-| 3 | **The server did not give what was asked**: a refused, expired or revoked token (401), an id the token cannot reach (404), a server error, or a server that cannot be reached. For `status`, also a build that `errored`, a build status it does not know, and no build at the commit or branch. `install-browser` also exits 3 when the install fails. |
+| 3 | **The server did not give what was asked**: a refused, expired or revoked token (401), an id the token cannot reach (404), a server error, or a server that cannot be reached. For `org create` and `project create` these failures exit 1. For `status`, also a build that `errored`, a build status it does not know, and no build at the commit or branch. `install-browser` also exits 3 when the install fails. |
 | 4 | `status`: a reviewer rejected a shot, so the build `failed`. |
 | 5 | `status`: the build still waits, for processing or for review. Under `--wait`, still waiting at `--timeout`. |
 | 6 | `flake`: the shot is still unstable here, some run differed from the first. Not 1, which means new violations or a failed run. |
@@ -1194,6 +1195,20 @@ pixelslash upload pixelslash-snapshots --wait --timeout 30m
 
 To keep the upload and the wait in separate steps (a separate job, or a retry of the wait alone), run `pixelslash upload pixelslash-snapshots`, then `pixelslash status --wait` from the same working dir: it reads the build from `pixelslash-snapshots/build.json`. A job with no shot dir names the build with `--build`, `--commit "$COMMIT_SHA"` or `--branch NAME`. This calls no GitHub or GitLab API and comments on no PR; the job's own pass or fail is the signal.
 
+### Create an organization and its first project
+
+With a personal token, run the following commands to make yourself the owner and pass the returned id to `project create --org`.
+
+```sh
+pixelslash org create "Lab Team"
+ORG_ID=$(pixelslash org create "Lab Team" --json | jq -r .id)
+pixelslash project create web --org "$ORG_ID"
+```
+
+`org create` trims the name and matches case exactly among your live memberships. A single match you own prints `already exists` with the same name and id. Concurrent API requests by the same user for the same name create only one organization. Names can repeat across accounts and the dashboard still allows duplicates. If you belong to several matching organizations or don't own the match, the server refuses the request.
+
+`--json` prints `api_version`, `id`, `name` and the boolean `created`. Both success cases exit 0. A server failure, including a refusal or an unreachable server, exits 1. A usage error exits 2.
+
 ### A monorepo: one org token
 
 A monorepo has many projects, and one `psci_` token per project is tedious. Mint one **org token** (`psorg_…`) under Organizations → Tokens (an owner of the org can; it is shown once and can be revoked there), keep it as the CI's one secret, and name the project on each step. `project create` makes the project if the org has none of that name and otherwise says it exists, so it is safe to run on every build:
@@ -1333,6 +1348,7 @@ Send the token as `Authorization: Bearer <token>`. There are three kinds, and th
 | `GET /api/v1/builds/:id/render` | render | n/a | `200 { id, plan }`: the render plan the build was opened with; a build no longer `uploading` (superseded, or errored) is a 400, so a renderer that missed the cancel renders nothing |
 | `POST /api/v1/builds/:id/render-error` | render | JSON `{ error }`: why the render failed | `200 { id, status }`: a build still uploading is `errored`, its error `render failed: <error>`, and its bundle is deleted; one whose finalise landed first is left as it is, its own status answered |
 | `GET /api/v1/projects` | CI, org or personal | n/a | `200 { projects: [project], next_cursor: null }`: a personal token's projects, ordered by org then name; an org token's org's; a CI token's project and its subprojects. Each row's `parent_project_id` is the top-level project a subproject belongs to, `null` for a top-level project |
+| `POST /api/v1/orgs` | personal | JSON `{ name }` only, 1 to 100 characters after trimming. Missing or invalid token returns 401, CI or org token 403, invalid body 400 | `201 { api_version, id, name, created: true }` with the caller as owner, or 200 with `created: false` for one owned match. An ambiguous or non-owner match returns 409 |
 | `POST /api/v1/projects` | org or personal | JSON `{ name, org?, parent? }`: `name` is 1 to 100 characters; `org` (an id or exact name) is needed only when a personal token belongs to several orgs, and an org token's is its own; `parent` (an id, or the exact name of a top-level project in the org) makes the project a subproject of it, named uniquely under it. A subproject as `parent` is a 400 (depth is two); an unknown one a 404 | `201 { …project, created: true }` for a new project, `200 { …project, created: false }` for the one of that name already in the org (idempotent). A project's `ci` token is a 403; an unknown `org` a 404 |
 | `GET /api/v1/projects/:id/builds` | CI, org or personal | `branch?`, `status?` (`uploading`, `processing`, `changes`, `passed`, `failed`, `errored`), `limit?`, `cursor?` | `200 { builds: [build], next_cursor }`, newest first |
 | `GET /api/v1/builds/:id` | CI, org or personal | n/a | `200 { build: { …build, snapshots: [snapshot], twins? } }`, snapshots in review order. A snapshot also carries `device` (the device label of a native shot, else `null`) and `scale` (its device pixel ratio, else `null`). `twins` pairs the build's shots with the same name and theme on another platform ([Twins](#twins-across-platforms)); it is **absent** unless a second platform is in play, so a web-only build's reply is unchanged |
@@ -1348,7 +1364,7 @@ Send the token as `Authorization: Bearer <token>`. There are three kinds, and th
 | `POST /api/v1/builds/:id/accept-all` | personal | n/a | `200 { status, build_ids }`, as above: the web app's **Accept all**. A skipped flaky shot is left as it is. A build with a rejected shot is `failed` and cannot be accepted (409), nor can a build that is not `changes` or `passed`. A CI or org token gets 403; a build of a project the user is not a member of is a 404 |
 | `GET /api/v1/orgs/:id/export` | personal | n/a | `200` a JSON download (`Content-Disposition: attachment`, `Cache-Control: no-store`), the same file the organizations page's **Export JSON** saves: `{ version: 1, exportedAt, org: { id, name }, projects: [{ id, name, githubRepo, defaultBranch, createdAt, config, flakes, builds: [{ id, branch, commitSha, status, createdAt, finishedAt, decidedAt, shots }] }] }`. `config` is the review UI's overrides and ignore boxes as `pixelslash.config.json` routes; each shot carries its key, `diffStatus` (`unchanged` for a shot held as its baseline), `baselineSnapshotId`, `reviewState`, `reviewedAt` and `reviewer`. Records only: no images, blob keys or tokens. The file carries its own `version`, not `api_version`. It is sent as it is read: a read that fails midway breaks off the download, so a file that arrives whole was read to the end. A build deleted during the download, by retention for example, is left out. Only an owner exports: a member who is not an owner, or a CI or org token, is a 403; a non-member or a deleted org a 404 |
 
-There are no write endpoints besides the four upload ones, creating a project by name (`POST /api/v1/projects`), linking a twin project (`PUT /api/v1/projects/:id/twin`), resolving a flake, marking a detection flag exported, and the two review decisions (`snapshots/:id/review`, `builds/:id/accept-all`), which take a personal token as the web app takes a signed-in person. The two `baselines` endpoints are `POST` only because they take a list; they change nothing.
+There are no write endpoints besides the four upload ones, creating an organization (`POST /api/v1/orgs`), creating a project by name (`POST /api/v1/projects`), linking a twin project (`PUT /api/v1/projects/:id/twin`), resolving a flake, marking a detection flag exported, and the two review decisions (`snapshots/:id/review`, `builds/:id/accept-all`), which take a personal token as the web app takes a signed-in person. The two `baselines` endpoints are `POST` only because they take a list; they change nothing.
 
 **The upload endpoints** (`me`, `builds`, `known`, `snapshots`, `finalize`) are the ones the shipped CLI speaks. They keep their camelCase keys, carry no `api_version`, and answer an error as `{ "error": "<message>" }`. The errors a client acts on beside their status also carry a `code` next to the message: `image_unknown` (a `409` on a snapshot sent by hash, above) and `unknown_subproject` (a `404` on `POST /api/v1/builds` whose `subproject` names none) and `plan_limit` (a `402` on `POST /api/v1/builds` or `finalize` when the org's plan refuses it: its builds a day or changed shots a month are used up, or the build holds more shots than the plan allows; the message names the limit and when it resets, and the CLI prints it and does not retry). A client that ignores `code` reads the same answer as before.
 

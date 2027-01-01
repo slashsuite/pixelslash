@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, notExists, sql } from "drizzle-orm";
 import { SNAPSHOT_GROUPS } from "#/lib/snapshot-groups";
 import { inChunks } from "./chunks";
 import { type Db, NotFoundError } from "./db";
@@ -20,6 +20,44 @@ export async function createOrg(db: Db, userId: string, name: string): Promise<O
   if (!org) throw new Error("org insert returned nothing");
   await db.insert(members).values({ orgId: org.id, userId, role: "owner" });
   return org;
+}
+
+/** API retries share a name only within the caller's live memberships. */
+export async function ensureOrg(db: Db, userId: string, name: string) {
+  const id = crypto.randomUUID();
+  const matches = db
+    .select({ id: orgs.id, role: members.role })
+    .from(members)
+    .innerJoin(orgs, eq(orgs.id, members.orgId))
+    .where(and(eq(members.userId, userId), eq(orgs.name, name), isNull(orgs.deletedAt)))
+    .limit(2);
+
+  // Keep the absence check inside the write transaction. Only a newly inserted
+  // org has the candidate id, so a retry cannot promote an existing member.
+  const createdAt = sql`unixepoch() * 1000`.as("createdAt");
+  const candidate = db
+    .select({
+      id: sql`${id}`.as("id"),
+      name: sql`${name}`.as("name"),
+      createdAt,
+      isSmoke: sql`0`.as("isSmoke"),
+      deletedAt: sql`null`.as("deletedAt"),
+      plan: sql`null`.as("plan"),
+    })
+    .from(users)
+    .where(and(eq(users.id, userId), notExists(matches)));
+  const role = sql`'owner'`.as("role");
+  const owner = db
+    .select({ orgId: orgs.id, userId: sql`${userId}`.as("userId"), role, createdAt })
+    .from(orgs)
+    .where(eq(orgs.id, id));
+  const [, , [only, second]] = await db.batch([
+    db.insert(orgs).select(candidate),
+    db.insert(members).select(owner),
+    matches,
+  ]);
+  if (!only || second || only.role !== "owner") return null;
+  return { id: only.id, name, created: only.id === id };
 }
 
 /** A project's newest build, whatever its branch, with what its shots came to. */
