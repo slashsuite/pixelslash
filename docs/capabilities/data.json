@@ -532,7 +532,7 @@
       "label": "Orgs, projects, builds, snapshots",
       "ps": {
         "v": "y",
-        "note": "D1 tables, org invites, per-project tokens",
+        "note": "D1 tables, CLI org creation with a personal token, org invites, per-project tokens",
         "commit": "2082085"
       },
       "t": {

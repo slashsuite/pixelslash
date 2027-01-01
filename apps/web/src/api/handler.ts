@@ -12,6 +12,7 @@ import { endAbandoned } from "./abandoned";
 import { bearer } from "./authorize";
 import { snapshotForm } from "./snapshot-form";
 import { parseBatch } from "./validate-batch";
+import { createOrgByName } from "./org-create";
 import { createProjectByName } from "./project-create";
 import { listFlakes, resolveProjectFlake } from "./flakes";
 import { getParity } from "./parity";
@@ -171,11 +172,8 @@ async function me(ctx: Ctx): Promise<Response> {
 }
 
 const reads = (ctx: Ctx): ReadCtx & { store: RawBlobStore } => ({
-  db: ctx.db,
+  ...picks(ctx),
   store: ctx.store,
-  actor: ctx.actor,
-  origin: new URL(ctx.request.url).origin,
-  imageSecret: ctx.imageSecret,
   query: new URL(ctx.request.url).searchParams,
 });
 
@@ -238,6 +236,7 @@ export const ENDPOINTS: readonly Endpoint[] = [
     run: async (ctx, p) => buildBaselines(picks(ctx), at(p, 0), await jsonBody(ctx.request)),
   },
   { method: "POST", path: "/api/v1/baselines", run: (ctx) => preview(ctx) },
+  { method: "POST", path: "/api/v1/orgs", run: createOrgByName },
   { method: "GET", path: "/api/v1/projects", run: (ctx) => listProjects(reads(ctx)) },
   {
     method: "POST",

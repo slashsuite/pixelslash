@@ -55,6 +55,7 @@ import { reportToSentry } from "./sentry.ts";
 import { DEV_USAGE, runDev } from "./dev.ts";
 import type { KeyInput } from "./dev-loop.ts";
 import { FLAKE_USAGE, FLAKES_USAGE, runFlake, runFlakes } from "./flake.ts";
+import { ORG_USAGE, runOrg } from "./org.ts";
 import { PROJECT_USAGE, runProject } from "./project.ts";
 import { IMPORT_USAGE, runImport } from "./import.ts";
 import { INIT_USAGE, runInit } from "./init.ts";
@@ -208,6 +209,7 @@ const COMMANDS: Record<string, Command> = {
   },
   flakes: { usage: FLAKES_USAGE, run: runFlakes },
   flake: { usage: FLAKE_USAGE, run: runFlake },
+  org: { usage: ORG_USAGE, run: runOrg },
   project: { usage: PROJECT_USAGE, run: runProject },
 };
 
