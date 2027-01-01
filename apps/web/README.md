@@ -135,8 +135,8 @@ also carry it: with `PIXELSLASH_SENTRY_DSN` set, it goes into the tarball as a m
 
 1. Create a project in sentry.io (platform: Cloudflare Workers or JavaScript) and copy its DSN.
 2. Keep it in a secret store; set the variables any way you like.
-3. On Cloudflare, set the secret with `bunx wrangler secret put SENTRY_DSN` (add `--env production`
-   for pixelslash.dev). For a Proxmox self-host, set `PIXELSLASH_SENTRY_DSN` when running the
+3. For pixelslash.dev, run `bunx wrangler secret put SENTRY_DSN --env production`.
+   For a Proxmox self-host, set `PIXELSLASH_SENTRY_DSN` when running the
    [self-host release script](#run-it-on-the-proxmox-server), or put `SENTRY_DSN` in the container's
    `apps/web/.dev.vars.e2e` before updating it.
 4. For the CLI, set `PIXELSLASH_SENTRY_DSN` where it runs (CI secrets); see "Error reporting" in [`docs/cli.md`](../../docs/cli.md).
