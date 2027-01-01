@@ -2,6 +2,8 @@ import { UploadError } from "./errors.ts";
 import type { SnapshotEntry } from "./snapshot.ts";
 import { type Client, isObj, send } from "./upload-client.ts";
 import { batchItem } from "./upload-form.ts";
+import type { HashedShot } from "./upload-known.ts";
+import { inOrder } from "./in-order.ts";
 
 /**
  * Shots the server already holds, registered many to a request: `POST
@@ -14,7 +16,42 @@ import { batchItem } from "./upload-form.ts";
 export const MAX_BATCH = 1000;
 
 /** A shot waiting to be registered: its entry, its PNG's hash and the judge's sentence. The PNG stays on disk. */
-type HeldShot = { e: SnapshotEntry; hash: string; note: string | null };
+type HeldShot = HashedShot & { note: string | null };
+
+/**
+ * The first thing an upload sends to a server whose open reply says `settlesUnchanged`: every shot
+ * by hash, for the server to store the ones that are their baselines over again. Those are done: no
+ * baseline is asked for, nothing is measured and no PNG is sent. Returns them, and gives `settled`
+ * the count of each request. A shot with a metrics file is not among those asked.
+ */
+export async function settleUnchanged(
+  client: Client,
+  buildId: string,
+  shots: HashedShot[],
+  settled: (count: number) => void,
+): Promise<Set<SnapshotEntry>> {
+  const asked = shots.filter((s) => !s.e.metrics);
+  const parts: HashedShot[][] = [];
+  for (let at = 0; at < asked.length; at += MAX_BATCH) parts.push(asked.slice(at, at + MAX_BATCH));
+  const all = new Set<SnapshotEntry>();
+  await inOrder(parts, async (part) => {
+    const snapshots = part.map((s) => batchItem(s.e, s.hash, null));
+    const reply = await send(client, {
+      step: "settle unchanged shots",
+      method: "POST",
+      path: `/api/v1/builds/${buildId}/snapshots/batch`,
+      body: JSON.stringify({ onlyUnchanged: true, snapshots }),
+    });
+    const named = new Set<unknown>(
+      isObj(reply) && Array.isArray(reply.unchanged) ? reply.unchanged : [],
+    );
+    const done = part.filter((_, i) => named.has(i));
+    for (const { e } of done) all.add(e);
+    settled(done.length);
+    return true;
+  });
+  return all;
+}
 
 /**
  * Register `shots` in one request. Returns the hashes the server no longer holds, which the caller

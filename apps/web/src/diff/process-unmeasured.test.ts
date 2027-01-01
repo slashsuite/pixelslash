@@ -76,6 +76,24 @@ describe("a build with shots it did not measure", () => {
     expect(moved.error).toContain("Upload from CI or the pinned capture image");
   });
 
+  test("the count it names includes a shot settled without a row", async () => {
+    const ctx = await context();
+    const shots = [
+      { name: "home", png: white },
+      { name: "pricing", png: white },
+    ];
+    await upload(ctx, { branch: "main", commit: sha(1), shots });
+    const moved = await upload(ctx, {
+      ...onBranch(2),
+      shots: [
+        { name: "home", png: white, held: true },
+        { name: "pricing", png: white, fingerprint: NEW_FONTS },
+      ],
+    });
+    expect(moved.status).toBe("errored");
+    expect(moved.error).toContain("1 of 2 shots were captured in another environment");
+  });
+
   test("a shot whose result never landed errors the build, it does not pass", async () => {
     const ctx = await context();
     await upload(ctx, { branch: "main", commit: sha(1), shots: [{ png: white }] });

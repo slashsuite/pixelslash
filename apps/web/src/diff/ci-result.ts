@@ -1,5 +1,9 @@
 import { changedOf } from "@slashsuite/pixelslash-engine/diff";
+import { and, eq } from "drizzle-orm";
+import type { Db } from "#/db/db";
+import { heldShot } from "#/db/markers";
 import type { DiffOptions, DiffRegion, DiffResult, IgnoreRect, RegionMove } from "#/db/schema";
+import { buildShots } from "#/db/schema-unchanged-shots";
 
 /**
  * A CI project's results (ob 1727): the CLI diffs each shot against the baseline the server picked
@@ -48,6 +52,16 @@ export function refusedMessage(refused: string[], total: number): string {
     `this project diffs in CI and ${refused.length} of ${total} shots have no usable result; ` +
     `re-run the CI job. ${named}${more}`
   );
+}
+
+/** Error the build when CI results were refused, of every shot it holds, with a row or without. */
+export async function assertNoneRefused(db: Db, buildId: string, refused: string[]) {
+  if (refused.length === 0) return;
+  const total = await db.$count(
+    buildShots,
+    and(eq(buildShots.buildId, buildId), heldShot(buildShots)),
+  );
+  throw new Error(refusedMessage(refused, total));
 }
 
 type Obj = Record<string, unknown>;
@@ -239,11 +253,13 @@ function uploadOf(stored: unknown): CiUpload | null {
   return { engineVersion, image: { width, height }, results };
 }
 
-/** Whether the upload stored a result for this baseline, checked or not. */
-export const hasResultFor = (stored: unknown, baselineId: string): boolean =>
-  isObj(stored) &&
-  Array.isArray(stored.results) &&
-  stored.results.some((r) => isObj(r) && r.baselineId === baselineId);
+/** The baselines the upload stored a result for, checked or not. */
+export const sentBaselineIds = (stored: unknown): string[] =>
+  isObj(stored) && Array.isArray(stored.results)
+    ? stored.results.flatMap((r) =>
+        isObj(r) && typeof r.baselineId === "string" ? r.baselineId : [],
+      )
+    : [];
 
 /** A shot as an error names it. */
 export const shotLabel = (shot: { name: string; viewport: string; theme: string }) =>

@@ -104,7 +104,7 @@ async function startBuild(ctx: Ctx): Promise<Response> {
   await supersedeOlderHeads(ctx, project, input);
   // A self-host fires no cron: a new build is when the server looks for bundle builds its renderer lost.
   await reconcileSometimes(ctx);
-  return json({ id, diffLocation: project.diffLocation }, 201);
+  return json({ id, diffLocation: project.diffLocation, settlesUnchanged: true }, 201);
 }
 
 async function addSnapshot(ctx: Ctx, build: Build, owner: BuildOwner): Promise<Response> {
@@ -115,8 +115,9 @@ async function addSnapshot(ctx: Ctx, build: Build, owner: BuildOwner): Promise<R
 
 /** Shots whose PNGs the project holds, registered together (many in one request); see `putHeldSnapshots`. */
 async function addHeldSnapshots(ctx: Ctx, build: Build): Promise<Response> {
-  const sent = parseBatch(await jsonBody(ctx.request));
-  return json(await putHeldSnapshots({ db: ctx.db, timer: ctx.timer }, build, sent));
+  const { sent, onlyUnchanged } = parseBatch(await jsonBody(ctx.request));
+  const deps = { db: ctx.db, timer: ctx.timer };
+  return json(await putHeldSnapshots(deps, build, sent, onlyUnchanged));
 }
 
 async function closeBuild(ctx: Ctx, build: Build, owner: BuildOwner): Promise<Response> {

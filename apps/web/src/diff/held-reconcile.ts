@@ -43,7 +43,9 @@ async function reconcile(
   const holds = await holdsFor(db, build);
   const keys = new Set(entries.map(snapshotKeyOf));
   const ownRows = rows.map(snapshotKeyOf);
-  const hold = holds && (await holdOf(db, build, { baselines, ...holds, keys, ownRows }));
+  const hold =
+    holds &&
+    (await holdOf(db, build, { baselines, onBranch: holds.onBranch, ci: holds.ci, keys, ownRows }));
   let rowed = false;
   const writes: BatchItem<"sqlite">[] = [];
   for (const entry of entries) {

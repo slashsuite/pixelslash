@@ -93,7 +93,7 @@ describe("the batch endpoint", () => {
       ),
     });
     expect(reply.status).toBe(200);
-    expect(await reply.json()).toEqual({ stored: 6, missing: [] });
+    expect(await reply.json()).toEqual({ stored: 6, missing: [], unchanged: [] });
     // A changed shot has a PNG the project does not hold: it goes by PUT.
     const changed = snapshotForm(metaOf(6), bytesOf(99));
     expect(
@@ -156,7 +156,7 @@ describe("the batch endpoint", () => {
         { ...metaOf(7), sha256: absent },
       ],
     });
-    expect(await reply.json()).toEqual({ stored: 2, missing: [absent] });
+    expect(await reply.json()).toEqual({ stored: 2, missing: [absent], unchanged: [] });
     const rows = await rowsOf(s, build);
     expect(rows.map((r) => r.name)).toEqual(["shot-0", "shot-2"]);
   });
@@ -172,7 +172,7 @@ describe("the batch endpoint", () => {
       sha256: hash,
     }));
     const reply = await batch(s.deps, build, s.acme.token, { snapshots: shots });
-    expect(await reply.json()).toEqual({ stored: 60, missing: [] });
+    expect(await reply.json()).toEqual({ stored: 60, missing: [], unchanged: [] });
     expect(inserts.length).toBeGreaterThan(1);
     for (const q of inserts) expect(q.split("?").length - 1).toBeLessThanOrEqual(MAX_PARAMS);
     expect(await rowsOf(s, build)).toHaveLength(60);
@@ -192,6 +192,7 @@ describe("the batch endpoint", () => {
     expect(await (await batch(s.deps, build, s.acme.token, body)).json()).toEqual({
       stored: 1,
       missing: [],
+      unchanged: [],
     });
     await batch(s.deps, build, s.acme.token, body);
     const rows = await rowsOf(s, build);

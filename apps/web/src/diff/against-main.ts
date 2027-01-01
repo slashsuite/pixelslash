@@ -10,8 +10,9 @@ import type { SnapshotWrites } from "#/db/snapshot-writes";
 import type { BlobStore } from "#/storage/blobs";
 import type { Budget } from "./budget";
 import { maskedMatch } from "#/db/masked-match";
-import { CiResultError, hasResultFor, refusedMessage, shotLabel } from "./ci-result";
+import { CiResultError, assertNoneRefused, sentBaselineIds, shotLabel } from "./ci-result";
 import { type Comparer, type SnapshotRow, ciComparer, serverComparer } from "./compare";
+import { measuredAs } from "./measured-as";
 
 /**
  * A branch shot against main (ob 1723), for the branch page's final review: the newest accepted
@@ -75,15 +76,16 @@ const owesMain = (shot: SnapshotRow, main: BaselineSnapshot) =>
   maskedMatch(shot) && shot.baselineSnapshotId !== main.id;
 
 /** The CI run's result against main's shot, refused by name when it sent none. */
-function ciMain(blobs: BlobStore): Comparer {
-  const check = ciComparer(blobs);
-  return (shot, main) => {
-    if (!hasResultFor(shot.ciResults, main.id))
+function ciMain(deps: { blobs: BlobStore; db: Db }): Comparer {
+  const check = ciComparer(deps);
+  return async (shot, main) => {
+    const id = await measuredAs(deps.db, shot.ciResults, main);
+    if (!sentBaselineIds(shot.ciResults).includes(id))
       throw new CiResultError(
         `no result against main's shot ${main.id}, which this shot needs because it matched its ` +
           "baseline only through an ignore area it does not declare; re-run the CI job with the latest CLI",
       );
-    return check(shot, main);
+    return check(shot, { ...main, id });
   };
 }
 
@@ -147,7 +149,7 @@ export async function measureAgainstMain(
   budget: Budget | null,
 ) {
   const compare = budget ? serverComparer(deps) : null;
-  const ci = budget ? null : ciMain(deps.blobs);
+  const ci = budget ? null : ciMain(deps);
   const refused: string[] = [];
   const rows = await deps.db
     .select()
@@ -170,5 +172,5 @@ export async function measureAgainstMain(
     if (deps.writes.full) await deps.writes.flush();
     return true;
   });
-  if (refused.length > 0) throw new Error(refusedMessage(refused, rows.length));
+  await assertNoneRefused(deps.db, buildId, refused);
 }

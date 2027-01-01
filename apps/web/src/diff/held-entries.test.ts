@@ -298,7 +298,9 @@ describe("a held shot and a PUT of the same key", () => {
     await hold();
     expect(await entries(ctx, feature)).toHaveLength(1);
     const finalise = async () => {
-      await ctx.db.update(builds).set({ status: "processing" }).where(eq(builds.id, feature.id));
+      // The row and the entry are one shot: a build still missing another is not closed.
+      await expect(finaliseBuild(ctx.db, feature, 2)).rejects.toThrow("holds 1 snapshots");
+      await finaliseBuild(ctx.db, feature, 1);
     };
     await put({ beforeDrop: finalise });
     expect(await entries(ctx, feature)).toEqual([]);
@@ -317,7 +319,7 @@ describe("a held shot and a PUT of the same key", () => {
     expect(await entries(ctx, feature)).toHaveLength(1);
     await finaliseBuild(ctx.db, feature, 1);
     // `feature` is the build as read before the finalise: still uploading. The key sent again
-    // with an ignore area takes a row, so the batch would drop its entry first.
+    // with an ignore area takes a row, and its entry is dropped only once that row is written.
     const ignore = [{ x: 0, y: 0, width: 4, height: 4 }];
     const sent = [
       { input: inputOf(held("home", white, { ignore })), sha256: await sha256Bytes(white.buffer) },

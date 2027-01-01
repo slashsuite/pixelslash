@@ -3,6 +3,7 @@ import type { Db } from "#/db/db";
 import type { Build } from "#/db/builds";
 import { isMarker } from "#/db/markers";
 import { snapshots } from "#/db/schema";
+import { buildShots } from "#/db/schema-unchanged-shots";
 import type { ProjectOfBuild } from "./build-writes";
 
 /**
@@ -89,13 +90,13 @@ async function uncomparedReason(db: Db, held: number, rebaselined: Unmeasured[])
 export async function assertMeasured(db: Db, build: Build, project: ProjectOfBuild): Promise<void> {
   const rows: Unmeasured[] = await db
     .select({
-      diffStatus: snapshots.diffStatus,
-      rebaselineNeeded: snapshots.rebaselineNeeded,
-      envFingerprint: snapshots.envFingerprint,
-      baselineSnapshotId: snapshots.baselineSnapshotId,
+      diffStatus: buildShots.diffStatus,
+      rebaselineNeeded: buildShots.rebaselineNeeded,
+      envFingerprint: buildShots.envFingerprint,
+      baselineSnapshotId: buildShots.baselineSnapshotId,
     })
-    .from(snapshots)
-    .where(eq(snapshots.buildId, build.id));
+    .from(buildShots)
+    .where(eq(buildShots.buildId, build.id));
   const held = rows.filter((row) => !isMarker(row)).length;
   const none = rows.filter((row) => row.diffStatus === null && !row.rebaselineNeeded).length;
   if (none > 0) throw new Error(`${none} of ${held} shots have no result; re-run this build`);

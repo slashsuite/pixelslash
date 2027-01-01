@@ -104,7 +104,13 @@ test("a pick that carries an open change holds nothing, on any branch", async ()
   expect(picked.carry).not.toBeNull();
   const [base] = await ctx.db.select().from(snapshots).where(eq(snapshots.id, picked.shot.id));
   // Off the main check, so the carry alone decides.
-  const hold = await holdOf(ctx.db, next, { baselines, onBranch: false, keys, ownRows: [] });
+  const hold = await holdOf(ctx.db, next, {
+    baselines,
+    onBranch: false,
+    ci: false,
+    keys,
+    ownRows: [],
+  });
   expect(heldBase(must(base), hold)).toBeNull();
   const uncarried = new Map([[key, { ...picked, carry: null }]]);
   expect(heldBase(must(base), { ...hold, baselines: { ...baselines, byKey: uncarried } })).toBe(
@@ -144,7 +150,13 @@ test("a shot whose pick moves to main's past a rebase is not held against the pi
   expect(must(baselines.byKey.get(key)).shot.id).toBe(must(prior).id);
   expect(baselines.ownMoved?.has(key)).toBe(true);
   // Off the main check, and with a base equal to the shot field by field, so the move alone decides.
-  const hold = await holdOf(ctx.db, next, { baselines, onBranch: false, keys, ownRows: [] });
+  const hold = await holdOf(ctx.db, next, {
+    baselines,
+    onBranch: false,
+    ci: false,
+    keys,
+    ownRows: [],
+  });
   const bases = new Map([[must(prior).id, must(rebased)]]);
   expect(heldBase(must(rebased), { ...hold, bases })).toBeNull();
   const unmoved = { ...baselines, ownMoved: new Set<string>() };

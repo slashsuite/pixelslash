@@ -1,5 +1,4 @@
 import { join } from "node:path";
-import { fetchBaselines } from "./baselines-client.ts";
 import type { BaselinePick, DiffLocation } from "./ci-diff.ts";
 import type { ChangeNoter } from "./change-note.ts";
 import { DEFAULT_FLAKE_RETRIES } from "./config-flake.ts";
@@ -22,6 +21,7 @@ import {
 import { type Client, isObj, send } from "./upload-client.ts";
 import { checkOutcome, finalise } from "./upload-finalise.ts";
 import { readShot } from "./upload-form.ts";
+import { pickShots } from "./upload-pick.ts";
 import { shotSender } from "./upload-send.ts";
 import { withDiffPool } from "./diff-pool.ts";
 import { changeNote, measurePng, sameAsBaselines } from "./upload-measure.ts";
@@ -133,6 +133,8 @@ export type OpenBuild = {
   id: string;
   /** Where the project diffs; absent from a server from before ob 1727, which always diffs itself. */
   diffLocation: DiffLocation | undefined;
+  /** Whether the server stores unchanged shots from their hashes alone; absent from an older one. */
+  settlesUnchanged?: boolean;
 };
 
 /**
@@ -161,7 +163,11 @@ export async function openBuild(
   if (!isObj(body) || typeof body.id !== "string")
     throw new UploadError("upload failed: server did not return a build id");
   const at = body.diffLocation;
-  return { id: body.id, diffLocation: at === "ci" || at === "server" ? at : undefined };
+  return {
+    id: body.id,
+    diffLocation: at === "ci" || at === "server" ? at : undefined,
+    settlesUnchanged: body.settlesUnchanged === true,
+  };
 }
 
 /** What the upload adds to the timings it sends: its shots' steps, its worker count and the load it began at. */
@@ -240,15 +246,15 @@ async function sendShots(
   const warn = deps.warn ?? (() => {});
   const log = requestLog();
   const client = uploadClient(opts, deps, log);
-  const { id, diffLocation } = await open(client);
+  const build = await open(client);
+  const { id, diffLocation } = build;
   progress.opened = true;
   progress.buildId = id;
-  // A server from before ob 1727 has no baselines endpoint and diffs every build itself.
-  const picked = diffLocation
-    ? await fetchBaselines(client, { path: `/api/v1/builds/${id}/baselines` }, manifest.snapshots)
-    : { diffLocation: "server", settlesSameBytes: false, picks: [] };
-  const ci = picked.diffLocation === "ci";
-  const settles = picked.settlesSameBytes;
+  const shots = { dir: opts.dir, entries: manifest.snapshots };
+  const { settled, left, picks, settles, ci } = await pickShots(client, build, shots, (count) => {
+    progress.measured += count;
+    progress.sent += count;
+  });
   const flakes = flakePass({
     dir: opts.dir,
     retries: opts.flakeRetries ?? DEFAULT_FLAKE_RETRIES,
@@ -258,13 +264,16 @@ async function sendShots(
     warn,
   });
   await clearFlakeOutput(opts.dir);
-  const known = await knownImages(client, id, opts.dir, manifest.snapshots);
-  const timed: ShotTiming[] = [];
+  const known = await knownImages(client, id, left);
   const pooled = pooledOf(deps);
-  const queue = manifest.snapshots.map((e, i) => ({ e, pick: picked.picks[i], pooled: pooled(e) }));
+  const queue = left.map(({ e }, i) => ({ e, pick: picks[i], pooled: pooled(e) }));
   const stop = { on: false };
   const measuring = needsMeasure(ci, flakes.retries, deps.describe);
   if (measuring && diffLocation) progress.changed = 0;
+  const timed: ShotTiming[] = Array.from(settled, (e) => {
+    if (measuring) flakes.measured();
+    return { name: identity(e) };
+  });
   const sender = shotSender(client, id, { dir: opts.dir, known, sent: () => progress.sent++ });
   const run = { flakes, describe: deps.describe, warn, progress };
   // Takes the next shot off the shared queue until it is empty or the run stops.

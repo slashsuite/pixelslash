@@ -70,11 +70,11 @@ describe("measureShot measures against what the server named", () => {
 });
 
 /** A server whose project diffs at `where`, holding one baseline for every shot. */
-function server(where: "ci" | "server") {
+function server(where: "ci" | "server", opened = where) {
   const baseline = png();
   const fake = fakeServer((c: Call) => {
     if (c.method === "POST" && c.url.endsWith("/api/v1/builds"))
-      return Response.json({ id: "b1", diffLocation: where }, { status: 201 });
+      return Response.json({ id: "b1", diffLocation: opened }, { status: 201 });
     if (c.url.endsWith("/baselines")) {
       const keys = keysOf(c.body);
       return Response.json({
@@ -94,11 +94,11 @@ function server(where: "ci" | "server") {
   return fake;
 }
 
-async function upload(where: "ci" | "server") {
+async function upload(where: "ci" | "server", opened = where) {
   const { dir: cwd } = await repo(1, 1);
   const dir = await snapshotDir([entry("home")]);
   await Bun.write(join(dir, "home/desktop.png"), png(true));
-  const fake = server(where);
+  const fake = server(where, opened);
   await uploadSnapshots(
     { dir, server: "https://ps.example", token: "psci_t", git: gitOpts(cwd) },
     { fetch: fake.fetch },
@@ -125,6 +125,11 @@ describe("uploadSnapshots to a project that diffs in CI (ob 1727)", () => {
       expect.objectContaining({ baselineId: "s0", status: "changed" }),
     ]);
     expect(formOf(put).get("diff:s0")).toBeInstanceOf(File);
+  });
+
+  test("a project switched to CI after the open is sent its results", async () => {
+    const put = (await upload("ci", "server")).find((c) => c.method === "PUT");
+    expect(metaOf(put?.body).ci?.results).toHaveLength(1);
   });
 
   test("a server project still gets its pick fetched, but nothing is diffed or sent", async () => {
