@@ -1,6 +1,6 @@
 # PixelSlash facts
 
-Checked against main at 160c0185 on 2027-01-01.
+Checked against main at 1f39a9e3 on 2027-01-02.
 
 ## What it is
 PixelSlash shows what changed on a web page between two versions of it, Main and Branch, as a report you open in a browser, and can send those shots to a review app where a person accepts or rejects each change. It is in alpha, and the command line tool is at version 0.11.1.
@@ -32,6 +32,7 @@ PixelSlash shows what changed on a web page between two versions of it, Main and
 - `exit-codes`: exit codes are a fixed contract for CI ([the table](docs/cli.md#exit-codes-and-the-failed-line)): a compare run exits 0 when it finishes, whatever changed in pixels, 1 on new design-system violations on Branch or when the run failed, 2 on a usage error and 7 on a crash, never 1.
 - `local-unless-upload`: shots leave the machine only through `pixelslash upload` or `--upload`, and then only to the server you name.
 - `upload-to-review-app`: `pixelslash upload` sends shots to a PixelSlash review app, which diffs them against the default branch and holds the build for a person to accept or reject each change; during a long upload it prints its progress on stderr every 15 seconds.
+- `reuse-passed-build`: after a merge, `pixelslash upload --reuse COMMIT` makes the default branch's build from the pull request's build that already passed, when both commits hold the same files, so no web shot is captured or sent again; it refuses native shots.
 - `review-app-keyboard`: in the review app, `j` and `k` move through a build, `a` accepts and `r` rejects.
 - `github-status-and-comment`: the review app posts a commit status on GitHub and keeps one comment per pull request; it does not react to anything on GitHub.
 - `block-ci-on-review`: `pixelslash status --wait` makes a CI job wait until a person has decided.

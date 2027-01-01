@@ -109,7 +109,7 @@ export {
   type UploadProgress,
   type UploadResult,
 } from "./upload.ts";
-export { uploadSkipped, type SkippedOptions } from "./upload-skipped.ts";
+export { uploadReused, uploadSkipped, type SkippedOptions } from "./upload-skipped.ts";
 export { uploadBundle } from "./upload-bundle.ts";
 export {
   renderBundle,

@@ -53,6 +53,16 @@ async function git(cwd: string, args: string[]): Promise<string | undefined> {
   return (await proc.exited) === 0 ? out.trim() : undefined;
 }
 
+/** `commit`'s full SHA, when the commit checked out here holds exactly the files `commit` does. */
+export async function sameFilesCommit(cwd: string, commit: string): Promise<string> {
+  const named = ["rev-parse", "--verify", "-q", "--end-of-options"];
+  const sha = await git(cwd, [...named, `${commit}^{commit}`]);
+  if (!sha) throw new UploadError(`${commit} is not a commit in this checkout: fetch it first`);
+  if ((await git(cwd, [...named, `${sha}^{tree}`])) !== (await git(cwd, [...named, "HEAD^{tree}"])))
+    throw new UploadError(`${sha.slice(0, 7)} and HEAD hold different files: capture instead`);
+  return sha;
+}
+
 function prFromRef(ref: string | undefined): number | null {
   const m = /^refs\/pull\/(\d+)\//.exec(ref ?? "");
   return m?.[1] ? Number(m[1]) : null;

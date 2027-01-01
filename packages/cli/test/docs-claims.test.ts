@@ -50,8 +50,8 @@ describe("upload's own flags", () => {
     }),
   );
 
-  test("are the bundle, brief and skipped flags", () => {
-    expect(own).toEqual(["--brief", "--brief-text", "--bundle", "--skipped"]);
+  test("are the bundle, brief, reuse and skipped flags", () => {
+    expect(own).toEqual(["--brief", "--brief-text", "--bundle", "--reuse", "--skipped"]);
   });
 
   test("each opens a line of cli.md that says what it does", () => {

@@ -7,7 +7,7 @@ import { jsonObject } from "./json-support.ts";
 
 afterAll(cleanup);
 
-/** `--subproject`, `upload.subproject`, `upload --skipped` and `project create --parent`. */
+/** `--subproject`, `upload.subproject`, `upload --skipped`, `upload --reuse` and `project create --parent`. */
 
 const SERVER = "https://ps.example";
 const CI = { PIXELSLASH_TOKEN: "psci_env" };
@@ -94,6 +94,47 @@ describe("pixelslash upload --skipped", () => {
     expect(api.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /api/v1/builds"]);
     expect(sent(api)).toMatchObject({ skipped: true, subproject: "e2e", branch: "feat" });
     expect(cap.stdout).toMatch(/recorded a skipped run \(no shots\)\nbuild: build-1/);
+  });
+});
+
+const reuseArgv = (commit: string) => ["upload", "--reuse", commit, "--server", SERVER];
+
+/** A server from before `reuseCommit`: it opens a build that waits for shots. */
+const oldServer = async () => Response.json({ id: "build-1", diffLocation: "ci" }, { status: 201 });
+
+describe("pixelslash upload --reuse", () => {
+  test("names the commit with the same files by its full SHA, and sends no shot", async () => {
+    const [cwd, api, cap] = [await gitRepo(), fakeUploadApi(), capture()];
+    expect(await run(reuseArgv("main"), cap.io, { fetch: api.fetch, cwd, env: CI })).toBe(0);
+    expect(api.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /api/v1/builds"]);
+    const main = await Bun.$`git rev-parse main`.cwd(cwd).text();
+    expect(sent(api)).toMatchObject({ reuseCommit: main.trim(), clientDiff: true });
+    expect(cap.stdout).toMatch(/reused the build of [0-9a-f]{7} \(no shots sent\)\nbuild: build-1/);
+  });
+
+  test("asks the server for nothing when the files differ or the commit is not here", async () => {
+    const [cwd, api, cap] = [await gitRepo(), fakeUploadApi(), capture()];
+    await Bun.write(join(cwd, "a.txt"), "a");
+    await Bun.$`git add a.txt && git -c user.name=t -c user.email=t@example.com commit -qm f1`.cwd(
+      cwd,
+    );
+    expect(await run(reuseArgv("main"), cap.io, { fetch: api.fetch, cwd, env: CI })).toBe(1);
+    expect(await run(reuseArgv("f".repeat(40)), cap.io, { fetch: api.fetch, cwd, env: CI })).toBe(
+      1,
+    );
+    expect(cap.stderr).toContain("hold different files");
+    expect(cap.stderr).toContain("is not a commit in this checkout");
+    expect(api.calls).toEqual([]);
+  });
+
+  test("fails on a server that ignored the field and waits for shots", async () => {
+    const [cwd, cap] = [await gitRepo(), capture()];
+    expect(await run(reuseArgv("main"), cap.io, { fetch: oldServer, cwd, env: CI })).toBe(1);
+    expect(cap.stderr).toContain("cannot reuse a build");
+  });
+
+  test("needs its commit", async () => {
+    expect(await run(["upload", "--reuse", "--server", SERVER], capture().io, {})).toBe(2);
   });
 });
 
