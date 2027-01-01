@@ -12,10 +12,17 @@ export function pathFor(dir: string, id: string) {
   check(uuid.test(id));
   return join(dir, id);
 }
+function owned(stat: fs.Stats) {
+  return stat.uid === process.getuid?.() && !(stat.mode & 0o077);
+}
+export function privateFile(stat: fs.Stats) {
+  check(owned(stat) && stat.isFile() && stat.nlink === 1);
+}
 export function privateEntry(path: string, directory = false) {
-  const stat = fs.lstatSync(path);
-  check(directory ? stat.isDirectory() : stat.isFile() && stat.nlink === 1);
-  check(stat.uid === process.getuid?.() && !(stat.mode & 0o077));
+  const stat = fs.lstatSync(path, { throwIfNoEntry: false });
+  check(stat);
+  if (directory) check(owned(stat) && stat.isDirectory());
+  else privateFile(stat);
   return stat;
 }
 export function syncDir(dir: string) {
@@ -70,9 +77,7 @@ export function verify(dir: string, row: Payload, contents: boolean) {
   try {
     if (contents) {
       const next = chunks(fd, row);
-      while (next()) {
-        /* consume one block at a time */
-      }
+      while (next()) continue;
     }
   } finally {
     fs.closeSync(fd);
@@ -208,13 +213,21 @@ export function reclaim(dir: string, ids: string[]) {
   }
   if (paths.length) syncDir(dir);
 }
+// A kill between link and unlink leaves exactly the final name and its staging alias.
+function disposable(dir: string, name: string, id: string) {
+  const stat = fs.lstatSync(join(dir, name));
+  if (!stat.isFile() || !owned(stat)) return false;
+  if (stat.nlink === 1) return true;
+  const other = fs.lstatSync(join(dir, name === id ? id + ".part" : id), { throwIfNoEntry: false });
+  return stat.nlink === 2 && other?.ino === stat.ino && other.dev === stat.dev;
+}
 export function recover(dir: string, referenced: (id: string) => boolean) {
   const entries = fs.opendirSync(dir);
   try {
     for (let entry = entries.readSync(); entry; entry = entries.readSync()) {
       const id = entry.name.replace(/\.part$/, "");
       if (!uuid.test(id) || referenced(id)) continue;
-      check(entry.isFile());
+      if (!disposable(dir, entry.name, id)) continue;
       fs.unlinkSync(join(dir, entry.name));
     }
   } finally {

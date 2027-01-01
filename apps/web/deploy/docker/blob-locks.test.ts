@@ -153,3 +153,14 @@ test("maintenance yields immediately and close stops queued retries", () =>
       lock.close();
     }
   }));
+
+test("attachment inspects transient journal entries only once", () =>
+  scratch(async (f) => {
+    await f.open().close();
+    const journal = join(f.root, "index.sqlite-journal");
+    fs.writeFileSync(journal, "", { mode: 0o600 });
+    const calls = vi.spyOn(fs, "lstatSync");
+    const maintenance = f.open("maintenance");
+    expect(calls.mock.calls.filter(([path]) => path === journal)).toHaveLength(1);
+    expect(await maintenance.org.has("x")).toBe(false);
+  }));

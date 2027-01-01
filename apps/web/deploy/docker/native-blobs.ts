@@ -94,7 +94,7 @@ function session(options: Options) {
       try {
         options.diagnostic?.({ code: "cleanup-deferred", operation });
       } catch {
-        /* Diagnostics cannot change a committed result. */
+        return;
       }
     }
   }

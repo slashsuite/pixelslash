@@ -150,6 +150,9 @@ test("orphan grace uses durable publication time including dedup and overwrite",
     expect(await org.has("images/older")).toBe(true);
     await close();
     const { raw } = f.open("existing");
+    expect(
+      (await raw.list("orgs/a/images")).find((b) => b.key.endsWith("/older"))?.uploaded,
+    ).toEqual(new Date(now - 86400001));
     const db = emptyOrg();
     const plan = await planOrphans(db, (id) => orgSweepBlobs(raw, id), { now: new Date(now) });
     expect(plan.orphans.map((b) => b.key)).toEqual(["images/exact", "images/older"]);
@@ -161,3 +164,13 @@ function emptyOrg() {
     async () => [],
   );
 }
+
+test("maintenance cannot expose corrupt metadata through either listing", () =>
+  scratch(async (f) => {
+    const { org, close } = f.open();
+    await org.put("images/x", bytes("x"), "image/png");
+    await close();
+    f.catalog((db) => db.run("UPDATE objects SET size=-1"));
+    await expect(f.open("maintenance").org.list("images")).rejects.toThrow("Invalid blob storage");
+    await expect(f.open("dry-run").org.listPage("images")).rejects.toThrow("Invalid blob storage");
+  }));

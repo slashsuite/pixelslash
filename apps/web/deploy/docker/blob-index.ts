@@ -7,6 +7,7 @@ import {
   pathFor,
   prepareRoot,
   privateEntry,
+  privateFile,
   syncDir,
   verify,
   recover,
@@ -44,7 +45,7 @@ function connect(path: string, mode: Mode) {
     const side = fs.lstatSync(path + suffix, { throwIfNoEntry: false });
     if (side) {
       check(suffix === "-journal");
-      privateEntry(path + suffix);
+      privateFile(side);
     }
   }
   const db = new Database(path, { readonly: mode === "dry-run", create: false });
@@ -52,8 +53,9 @@ function connect(path: string, mode: Mode) {
     db.run("PRAGMA busy_timeout=0");
     check(scalar(db, "PRAGMA locking_mode") === "normal");
     check(scalar(db, "PRAGMA journal_mode") === "delete");
-    db.run("PRAGMA synchronous=FULL");
-    check(scalar(db, "PRAGMA synchronous") === 2 && scalar(db, "PRAGMA busy_timeout") === 0);
+    // EXTRA also syncs the journal directory before old bytes can be reclaimed.
+    db.run("PRAGMA synchronous=EXTRA");
+    check(scalar(db, "PRAGMA synchronous") === 3 && scalar(db, "PRAGMA busy_timeout") === 0);
     return db;
   } catch (error) {
     db.close();
@@ -193,10 +195,10 @@ export function remove(db: Database, keys: string[]) {
 export function list(db: Database, dir: string, page: boolean) {
   const rows = db
     .query<Row, [string, string]>(
-      "SELECT key,size,uploaded FROM objects WHERE key>=? AND key<? ORDER BY key" +
-        (page ? " LIMIT 1001" : ""),
+      "SELECT * FROM objects WHERE key>=? AND key<? ORDER BY key" + (page ? " LIMIT 1001" : ""),
     )
     .all(dir + "/", dir + "0");
+  for (const row of rows) validate(row);
   const more = page && rows.length > 1000;
   if (more) rows.pop();
   return {

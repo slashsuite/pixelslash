@@ -59,10 +59,10 @@ test.each(["missing", "truncated", "symlink", "id"])(
         id: () => f.catalog((db) => db.run("UPDATE objects SET id='../../outside'")),
       };
       corrupt[problem]!();
-      await expect(org.has("x")).rejects.toThrow(/Invalid|ENOENT/);
-      await expect(org.get("x")).rejects.toThrow(/Invalid|ENOENT/);
+      await expect(org.has("x")).rejects.toThrow("Invalid blob storage");
+      await expect(org.get("x")).rejects.toThrow("Invalid blob storage");
       await close();
-      expect(() => f.open("existing")).toThrow(/Invalid|ENOENT/);
+      expect(() => f.open("existing")).toThrow("Invalid blob storage");
       expect(fs.readFileSync(garbage, "utf8")).toBe("retained");
       expect(fs.readFileSync(sentinel, "utf8")).toBe("abc");
     }),
@@ -75,17 +75,17 @@ test("only fresh creation initializes and both databases must be recognized", ()
       | "maintenance"
       | "dry-run"
     )[]) {
-      expect(() => f.open(mode)).toThrow(/Invalid|ENOENT/);
+      expect(() => f.open(mode)).toThrow("Invalid blob storage");
       expect(fs.existsSync(f.root)).toBe(false);
     }
     await f.open().close();
     expect(() => f.open()).toThrow("EEXIST");
     f.catalog((db) => db.run("PRAGMA user_version=2"));
-    expect(() => f.open("existing")).toThrow(/Invalid|ENOENT/);
-    expect(() => f.open("maintenance")).toThrow(/Invalid|ENOENT/);
+    expect(() => f.open("existing")).toThrow("Invalid blob storage");
+    expect(() => f.open("maintenance")).toThrow("Invalid blob storage");
     f.catalog((db) => db.run("PRAGMA user_version=1"));
     fs.unlinkSync(join(f.root, "guard.sqlite"));
-    expect(() => f.open("existing")).toThrow(/Invalid|ENOENT/);
+    expect(() => f.open("existing")).toThrow("Invalid blob storage");
     expect(fs.existsSync(join(f.root, "guard.sqlite"))).toBe(false);
   }));
 
@@ -122,7 +122,7 @@ test("short writes complete and sink failure cancels upstream", () =>
       cancel,
     });
     writes.mockImplementationOnce(() => 0);
-    await expect(org.put("x", source, "text/plain")).rejects.toThrow(/Invalid|ENOENT/);
+    await expect(org.put("x", source, "text/plain")).rejects.toThrow("Invalid blob storage");
     expect(cancel).toHaveBeenCalledOnce();
     expect(source.locked).toBe(false);
     expect(f.files()).toHaveLength(1);
@@ -192,7 +192,7 @@ test("streamed recovery and reads verify every block", () =>
     );
     expect(hash.digest("hex")).toBe(digest.digest("hex"));
     expect(count).toBe(1048576);
-    expect(elapsed).toBeGreaterThanOrEqual(0);
+
     process.stdout.write(
       JSON.stringify({ files: f.files().length, bytes: count, elapsedMs: elapsed }) + "\n",
     );
@@ -206,9 +206,9 @@ test("same-length corruption errors at EOF and prevents cleanup", () =>
     const garbage = join(f.dir(), randomUUID());
     fs.writeFileSync(garbage, "retained");
     expect(await org.has("x")).toBe(true);
-    await expect(text(org.get("x"))).rejects.toThrow(/Invalid|ENOENT/);
+    await expect(text(org.get("x"))).rejects.toThrow("Invalid blob storage");
     await close();
-    expect(() => f.open("existing")).toThrow(/Invalid|ENOENT/);
+    expect(() => f.open("existing")).toThrow("Invalid blob storage");
     expect(fs.existsSync(garbage)).toBe(true);
   }));
 
@@ -261,4 +261,18 @@ test("failed catalog write rolls back without losing the prior mapping", () =>
     await expect(org.put("x", bytes("bad"), "text/plain")).rejects.toThrow("forced");
     expect(await text(org.get("x"))).toBe("old");
     expect(f.files()).toHaveLength(1);
+  }));
+
+test("recovery distinguishes private interrupted links from foreign UUID names", () =>
+  scratch(async (f) => {
+    await f.open().close();
+    const dir = f.dir();
+    const foreign = randomUUID();
+    fs.writeFileSync(join(dir, foreign), "keep");
+    fs.chmodSync(join(dir, foreign), 0o644);
+    const abandoned = join(dir, randomUUID());
+    fs.writeFileSync(abandoned, "payload", { mode: 0o600 });
+    fs.linkSync(abandoned, abandoned + ".part");
+    await f.open("existing").close();
+    expect(f.files()).toEqual([foreign]);
   }));
