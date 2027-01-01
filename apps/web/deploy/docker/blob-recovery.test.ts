@@ -47,7 +47,7 @@ test.each(["missing", "truncated", "symlink", "id"])(
       const sentinel = join(f.base, "outside");
       fs.writeFileSync(sentinel, "abc", { mode: 0o600 });
       const garbage = join(f.dir(), randomUUID());
-      fs.writeFileSync(garbage, "retained");
+      fs.writeFileSync(garbage, "retained", { mode: 0o600 });
       const corrupt: Record<string, () => void> = {
         missing: () => fs.unlinkSync(path),
         truncated: () => fs.truncateSync(path, 1),
@@ -202,14 +202,18 @@ test("same-length corruption errors at EOF and prevents cleanup", () =>
   scratch(async (f) => {
     const { org, close } = f.open();
     await org.put("x", bytes("abc"), "text/plain");
-    fs.writeFileSync(join(f.dir(), f.files()[0]!), "bad");
+    const path = join(f.dir(), f.files()[0]!);
+    fs.writeFileSync(path, "bad");
     const garbage = join(f.dir(), randomUUID());
-    fs.writeFileSync(garbage, "retained");
+    fs.writeFileSync(garbage, "retained", { mode: 0o600 });
     expect(await org.has("x")).toBe(true);
     await expect(text(org.get("x"))).rejects.toThrow("Invalid blob storage");
     await close();
     expect(() => f.open("existing")).toThrow("Invalid blob storage");
     expect(fs.existsSync(garbage)).toBe(true);
+    fs.writeFileSync(path, "abc");
+    await f.open("existing").close();
+    expect(fs.existsSync(garbage)).toBe(false);
   }));
 
 function metadata(uploaded: number | null) {
