@@ -161,3 +161,58 @@ describe("the Worker's scheduled sweep", () => {
     expect((await db.select().from(orgs)).map((o) => o.id)).toEqual([org.id]);
   });
 });
+
+describe("the Worker's Explain queue", () => {
+  test("forwards even an empty batch and waits for the selected consumer", async () => {
+    const d1 = memoryD1();
+    const { org } = await seededStore({ db: d1.db });
+    const key = `orgs/${org.id}/images/a`;
+    const bucket = r2Bucket(new Map([[key, { key, size: 1, uploaded: new Date() }]]));
+    bindings.env = {
+      ...env(d1, bucket),
+      MODEL_KEY_SECRET: "test",
+      PIXELSLASH_PUBLIC_URL: "https://web.invalid",
+    };
+    const { default: worker } = await import("./server");
+    const queue = must(worker.queue);
+    const modelFetch = vi.fn(async () => new Response());
+    const getter = vi.spyOn(await import("#/server/env"), "modelFetch").mockReturnValue(modelFetch);
+    const consume = vi
+      .spyOn(await import("#/ai/explain-queue"), "consumeExplain")
+      .mockResolvedValue(undefined);
+    try {
+      const empty = [] as const;
+      await Reflect.apply(queue, worker, [{ messages: empty }, {}, {}]);
+      const [deps, batch] = must(consume.mock.calls[0]);
+      expect(batch).toBe(empty);
+      expect(await deps.db.select().from(orgs)).toMatchObject([{ id: org.id }]);
+      expect(await deps.blobs(org.id).has("images/a")).toBe(true);
+      expect(await deps.blobs("other").has("images/a")).toBe(false);
+      expect(deps.modelKeySecret).toBe("test");
+      expect(deps.modelFetch).toBe(modelFetch);
+      expect(deps.checkRuns?.publicUrl).toBe("https://web.invalid");
+      expect(Reflect.get(must(deps.checkRuns), "db")).toBe(deps.db);
+      const messages = ["one", "two"].map((body) => ({
+        body,
+        attempts: 1,
+        ack: vi.fn(),
+        retry: vi.fn(),
+      }));
+      const pending = Promise.withResolvers<void>();
+      consume.mockReturnValueOnce(pending.promise);
+      const result: unknown = Reflect.apply(queue, worker, [{ messages }, {}, {}]);
+      expect(must(consume.mock.calls[1])[1]).toBe(messages);
+      const error = new Error("delivery failed");
+      pending.reject(error);
+      await expect(result).rejects.toBe(error);
+      expect(messages.map((m) => m.body)).toEqual(["one", "two"]);
+      for (const message of messages) {
+        expect(message.ack).not.toHaveBeenCalled();
+        expect(message.retry).not.toHaveBeenCalled();
+      }
+    } finally {
+      consume.mockRestore();
+      getter.mockRestore();
+    }
+  });
+});
