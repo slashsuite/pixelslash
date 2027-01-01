@@ -57,23 +57,35 @@ function intersect(chunks: RemovedKey[][]): RemovedKey[] {
 
 export type BaselinesReply = {
   diffLocation: DiffLocation;
+  /**
+   * The server settles a shot with its baseline's own bytes by hash, so a `ci` project needs no
+   * result for it. False when it does not say: an older server refuses a shot with no result.
+   */
+  settlesSameBytes: boolean;
   picks: BaselinePick[];
   /** Undefined when the server does not say (any before ob 1732): nothing is then claimed. */
   removed: RemovedKey[] | undefined;
 };
 
-type Chunk = { picks: BaselinePick[]; ci: boolean; removed: RemovedKey[] | undefined };
+type Chunk = {
+  picks: BaselinePick[];
+  ci: boolean;
+  settles: boolean;
+  removed: RemovedKey[] | undefined;
+};
 
 function readChunk(client: Client, reply: unknown): Chunk {
-  const sent: unknown[] = isObj(reply) && Array.isArray(reply.baselines) ? reply.baselines : [];
+  const body = isObj(reply) ? reply : {};
+  const sent: unknown[] = Array.isArray(body.baselines) ? body.baselines : [];
   if (sent.length === 0 || !sent.every(isBaselinePick))
     throw new UploadError(
       `${client.verb ?? "upload"} failed: fetch baselines: the server's reply has no baselines`,
     );
-  const named = isObj(reply) && Array.isArray(reply.removed) ? reply.removed : undefined;
+  const named = Array.isArray(body.removed) ? body.removed : undefined;
   return {
     picks: sent,
-    ci: isObj(reply) && reply.diff_location === "ci",
+    ci: body.diff_location === "ci",
+    settles: body.settles_same_bytes === true,
     removed: named?.filter(isRemovedKey),
   };
 }
@@ -109,6 +121,7 @@ export async function fetchBaselines(
   const named = chunks.flatMap((c) => (c.removed ? [c.removed] : []));
   return {
     diffLocation: chunks.some((c) => c.ci) ? "ci" : "server",
+    settlesSameBytes: chunks.every((c) => c.settles),
     picks: chunks.flatMap((c) => c.picks),
     removed: named.length === chunks.length ? intersect(named) : undefined,
   };

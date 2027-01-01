@@ -1,9 +1,9 @@
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { asc, count, eq } from "drizzle-orm";
+import { count, eq } from "drizzle-orm";
 import { afterAll, describe, expect, test } from "vitest";
 import { setDiffLocation } from "#/db/orgs";
-import { builds, orgs, projects, snapshots } from "#/db/schema";
+import { snapshots } from "#/db/schema";
 import { revokeCiToken } from "#/db/tokens";
 import { png } from "../e2e/png";
 import {
@@ -14,6 +14,7 @@ import {
   removeTemps,
   seed,
   serverUrl,
+  shotsOf,
   tempDir,
   withoutTiming,
   wrangler,
@@ -52,37 +53,6 @@ function snapshotDir() {
   };
   writeFileSync(join(dir, "manifest.json"), JSON.stringify({ version: 1, snapshots: [entry] }));
   return dir;
-}
-
-/** Every shot of a build, with its build's status and branch and its org: what an upload landed. */
-function shotsOf(buildId: string) {
-  return db()
-    .select({
-      id: snapshots.id,
-      name: snapshots.name,
-      viewport: snapshots.viewport,
-      theme: snapshots.theme,
-      imageKey: snapshots.imageKey,
-      baselineKey: snapshots.baselineKey,
-      diffKey: snapshots.diffKey,
-      diffStatus: snapshots.diffStatus,
-      diffResult: snapshots.diffResult,
-      envFingerprint: snapshots.envFingerprint,
-      metricsKey: snapshots.metricsKey,
-      measuredBy: snapshots.measuredBy,
-      engineVersion: snapshots.engineVersion,
-      status: builds.status,
-      branch: builds.branch,
-      orgId: projects.orgId,
-      project: projects.name,
-      org: orgs.name,
-    })
-    .from(snapshots)
-    .innerJoin(builds, eq(builds.id, snapshots.buildId))
-    .innerJoin(projects, eq(projects.id, builds.projectId))
-    .innerJoin(orgs, eq(orgs.id, projects.orgId))
-    .where(eq(snapshots.buildId, buildId))
-    .orderBy(asc(snapshots.name));
 }
 
 async function shotCount(buildId: string) {
@@ -224,12 +194,25 @@ describe("the CLI against the local build", () => {
     await setDiffLocation(db(), userId, projectId, "ci");
 
     const dir = snapshotDir();
-    expect(cliUpload(dir, token).code).toBe(0);
-    const again = cliUpload(dir, token);
-    expect(withoutTiming(again.stderr)).toBe("");
-    expect(again.code).toBe(0);
-    const [row] = await shotsOf(buildIdOf(again.stdout));
-    expect(row).toMatchObject({ status: "changes", diffStatus: "unchanged", measuredBy: "ci" });
+    const landed = async () => {
+      const sent = cliUpload(dir, token);
+      expect([sent.code, withoutTiming(sent.stderr)]).toEqual([0, ""]);
+      return (await shotsOf(buildIdOf(sent.stdout)))[0];
+    };
+    expect(await landed()).toMatchObject({ status: "changes" });
+    // The same bytes again: the CLI sends no result, and the server settles the shot by hash.
+    const same = {
+      status: "changes",
+      diffStatus: "unchanged",
+      measuredBy: "server",
+      diffKey: null,
+    };
+    expect(await landed()).toMatchObject(same);
+
+    // Other bytes: the CLI measures them and sends its result with the mask.
+    writeFileSync(join(dir, "home/desktop.png"), png(1, 1));
+    const row = await landed();
+    expect(row).toMatchObject({ status: "changes", measuredBy: "ci" });
     expect(row?.engineVersion).toMatch(/^\d+\.\d+\.\d+/);
     expect(row?.diffKey).toMatch(/\.diff\.png$/);
   });

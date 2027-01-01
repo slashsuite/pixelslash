@@ -244,4 +244,15 @@ export function withoutSame(pick: BaselinePick, sha256: string): BaselinePick {
   };
 }
 
+/**
+ * Whether the server can settle this PNG by hash, with no result sent: every shot it named, main's
+ * included, has the PNG's own sha256 and a known size, so whichever of them finalise reads is the
+ * same bytes. False when it named no baseline.
+ */
+export function allSame(pick: BaselinePick, sha256: string): boolean {
+  const { baseline, accepted, main, main_behind_area: behind } = pick;
+  const named = [baseline, accepted, main, behind].filter((p): p is PickedShot => p != null);
+  return baseline !== null && named.every((p) => p.sha256 === sha256 && p.size != null);
+}
+
 export { ENGINE_VERSION };

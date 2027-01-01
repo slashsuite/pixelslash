@@ -4,10 +4,10 @@ import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/sqlite-proxy";
 import { inject } from "vitest";
-import { members, orgs, projects, users } from "#/db/schema";
+import { builds, members, orgs, projects, snapshots, users } from "#/db/schema";
 import { issueCiToken } from "#/db/tokens";
 import { ROOT, STATE, WEB, run } from "./paths";
 
@@ -160,4 +160,35 @@ export function tempDir(prefix: string): string {
 
 export function removeTemps() {
   for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true });
+}
+
+/** Every shot of a build, with its build's status and branch and its org: what an upload landed. */
+export function shotsOf(buildId: string) {
+  return db()
+    .select({
+      id: snapshots.id,
+      name: snapshots.name,
+      viewport: snapshots.viewport,
+      theme: snapshots.theme,
+      imageKey: snapshots.imageKey,
+      baselineKey: snapshots.baselineKey,
+      diffKey: snapshots.diffKey,
+      diffStatus: snapshots.diffStatus,
+      diffResult: snapshots.diffResult,
+      envFingerprint: snapshots.envFingerprint,
+      metricsKey: snapshots.metricsKey,
+      measuredBy: snapshots.measuredBy,
+      engineVersion: snapshots.engineVersion,
+      status: builds.status,
+      branch: builds.branch,
+      orgId: projects.orgId,
+      project: projects.name,
+      org: orgs.name,
+    })
+    .from(snapshots)
+    .innerJoin(builds, eq(builds.id, snapshots.buildId))
+    .innerJoin(projects, eq(projects.id, builds.projectId))
+    .innerJoin(orgs, eq(orgs.id, projects.orgId))
+    .where(eq(snapshots.buildId, buildId))
+    .orderBy(asc(snapshots.name));
 }

@@ -147,6 +147,9 @@ async function reply(
   return Response.json({
     api_version: API_VERSION,
     diff_location: owner.diffLocation,
+    // Finalise settles a shot with its baseline's own bytes by hash (`ciComparer`), so a CLI sends
+    // no result for it. A server that does not say so refuses a shot with no result.
+    settles_same_bytes: true,
     baselines,
     removed,
   });

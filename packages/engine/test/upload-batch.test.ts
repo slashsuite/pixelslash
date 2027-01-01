@@ -47,7 +47,13 @@ const claimsAll = (c: Call) =>
  * A server that picks, for every key, a baseline of `bytes` whose hash it states as `sha256`
  * (`undefined` leaves the field out), and serves those bytes.
  */
-function picking(where: "ci" | "server", baseline: Buffer, sha256: string | null | undefined) {
+function picking(
+  where: "ci" | "server",
+  baseline: Buffer,
+  sha256: string | null | undefined,
+  /** What the reply and each entry say beside that, as a server that settles same bytes does. */
+  { reply = {}, entry: more = {} }: { reply?: object; entry?: object } = {},
+) {
   return (c: Call): Response | undefined => {
     if (c.method === "POST" && c.url.endsWith("/api/v1/builds"))
       return Response.json({ id: "b1", diffLocation: where }, { status: 201 });
@@ -58,6 +64,7 @@ function picking(where: "ci" | "server", baseline: Buffer, sha256: string | null
       return Response.json({
         api_version: 1,
         diff_location: where,
+        ...reply,
         baselines: keys.map((key: unknown) => ({
           key,
           baseline: {
@@ -65,10 +72,12 @@ function picking(where: "ci" | "server", baseline: Buffer, sha256: string | null
             image_url: "/images/orgs/o/s0.png?exp=1&sig=s",
             fingerprint: FP,
             ignore: [],
+            size: { width: 16, height: 16 },
             ...(sha256 === undefined ? {} : { sha256 }),
           },
           carry: null,
           accepted: null,
+          ...more,
         })),
       });
     }
@@ -101,6 +110,18 @@ async function uploader(fetch: (u: string, i?: RequestInit) => Promise<Response>
       },
     );
   return { upload, warnings };
+}
+
+/** A `ci` project's upload of the same two shots, sent twice; the calls of the second. */
+async function twiceOnCi(says: { reply?: object; entry?: object }) {
+  const same = png();
+  const { dir } = await dirOf(names(2), () => same);
+  const server = fakeServer(picking("ci", same, sha256Of(same), says), { batch: true });
+  const { upload } = await uploader(server.fetch, dir);
+  await upload();
+  server.calls.length = 0;
+  await upload();
+  return server.calls;
 }
 
 describe("a baseline with the shot's own bytes", () => {
@@ -146,7 +167,43 @@ describe("a baseline with the shot's own bytes", () => {
     });
   });
 
-  test("a CI project still fetches the baseline and sends its result and mask", async () => {
+  test("is not measured for a CI project whose server settles same bytes: one batch, no PUT", async () => {
+    const calls = await twiceOnCi({ reply: { settles_same_bytes: true } });
+    expect(images(calls)).toHaveLength(0);
+    expect(puts(calls)).toHaveLength(0);
+    expect(batches(calls).map((c) => batchedOf(c).length)).toEqual([2]);
+    for (const m of batches(calls).flatMap(batchedOf)) expect(m).not.toHaveProperty("ci");
+    expect(finalised(calls)).toBe(2);
+  });
+
+  test("is measured for a CI project when another shot finalise may read is not those bytes", async () => {
+    const other = {
+      id: "s1",
+      image_url: "/images/orgs/o/s1.png?exp=1&sig=s",
+      fingerprint: FP,
+      ignore: [],
+      sha256: "0".repeat(64),
+      size: { width: 16, height: 16 },
+    };
+    const reply = { settles_same_bytes: true };
+    await inOrder(
+      [
+        { accepted: other, carry: "s0" },
+        { main: other },
+        { main_behind_area: other },
+        { accepted: { ...other, sha256: sha256Of(png()), size: null }, carry: "s0" },
+      ],
+      async (entry_) => {
+        const calls = await twiceOnCi({ reply, entry: entry_ });
+        expect(batches(calls)).toHaveLength(0);
+        expect(puts(calls)).toHaveLength(2);
+        for (const c of puts(calls)) expect(metaOf(c.body).ci?.results.length).toBeGreaterThan(0);
+        return true;
+      },
+    );
+  });
+
+  test("a CI project whose server does not say so still fetches it and sends its result and mask", async () => {
     const same = png();
     const { dir } = await dirOf(names(1), () => same);
     const server = fakeServer(picking("ci", same, sha256Of(same)), { batch: true });

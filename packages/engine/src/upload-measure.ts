@@ -3,6 +3,7 @@ import {
   type BaselinePick,
   type CiResult,
   type PickedShot,
+  allSame,
   measureShotWith,
   withoutSame,
 } from "./ci-diff.ts";
@@ -45,7 +46,8 @@ export async function sameAsBaselines(
 /**
  * One PNG of a shot measured against its pick. A baseline with this PNG's own bytes is unchanged:
  * it is not fetched or diffed. A CI project sends a result and its mask for every baseline, so it
- * measures them all. `counted` says the shot was measured, changed or not.
+ * measures them all, unless the server settles the shot by hash (`settles`) and every shot it named
+ * is this PNG: then nothing is measured or sent. `counted` says the shot was measured, changed or not.
  */
 export async function measurePng(
   client: Client,
@@ -54,20 +56,31 @@ export async function measurePng(
     png: Buffer;
     pick: BaselinePick | undefined;
     ci: boolean;
+    settles: boolean;
     measuring: boolean;
     mains: Map<string, Buffer>;
   },
   timing: ShotTiming,
 ) {
-  const { e, png, pick, ci, measuring, mains } = shot;
+  const { e, png, pick, ci, settles, measuring, mains } = shot;
   const hash = sha256Of(png);
-  const todo = pick && !ci ? withoutSame(pick, hash) : pick;
+  const todo = pick && toMeasure(pick, hash, { ci, settles });
   const results =
     todo && measuring ? await measureTimed(client, { e, png, pick: todo, mains }, timing) : [];
   const counted = results.length > 0 || (measuring && todo !== pick);
   // A result against main's shot for a masked match is not the shot's verdict.
   const changed = results.find((r) => r.status === "changed" && r.against !== "main");
   return { hash, results, changed, counted };
+}
+
+/** What of the pick is left to measure: nothing in a `ci` project once the server settles the shot itself. */
+function toMeasure(
+  pick: BaselinePick,
+  hash: string,
+  { ci, settles }: { ci: boolean; settles: boolean },
+): BaselinePick | undefined {
+  if (!ci) return withoutSame(pick, hash);
+  return settles && allSame(pick, hash) ? undefined : pick;
 }
 
 /** The judge's sentence for a changed shot; a model that fails is said and the shot goes without. */
