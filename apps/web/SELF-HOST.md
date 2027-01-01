@@ -17,6 +17,16 @@ of these options:
 All three take uploads from the same CLI. Nothing here needs our account, zone or bucket: every name below is
 yours to choose, and the ones in `wrangler.jsonc` are only defaults.
 
+## Worker liveness
+
+Docker checks `GET /health` on `127.0.0.1` at the container's `PORT` every 30 seconds. The Worker
+returns HTTP 200 with `Content-Type: text/plain`, `Cache-Control: no-store` and exactly `pixelslash-ok`
+without a newline. The probe allows four seconds for the full response and rejects redirects.
+
+This public endpoint also works on Cloudflare. It confirms the Worker can answer requests without
+rendering a page or looking up a session. A healthy container does not establish that sign-in, the
+database or blob storage is ready. Verify those separately with a sign-in and a test upload.
+
 ## What anyone who can reach it can do
 
 Read this before you put it on the internet.

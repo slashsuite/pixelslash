@@ -96,10 +96,26 @@ function startWithStub(name: string, env: Record<string, string>, volume?: strin
   );
 }
 
+async function healthy(url: string): Promise<boolean> {
+  try {
+    const response = await fetch(`${url}/health`, {
+      redirect: "error",
+      signal: AbortSignal.timeout(4000),
+    });
+    return (
+      response.status === 200 &&
+      /^text\/plain(?:\s*;\s*charset=[^;\s,]+)?$/i.test(
+        response.headers.get("content-type") ?? "",
+      ) &&
+      Buffer.from(await response.arrayBuffer()).equals(Buffer.from("pixelslash-ok"))
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function up(url: string) {
-  await expect
-    .poll(async () => (await fetch(url).catch(() => null))?.status ?? 0, { timeout: 120_000 })
-    .toBe(200);
+  await expect.poll(() => healthy(url), { timeout: 120_000 }).toBe(true);
 }
 
 const temps: string[] = [];

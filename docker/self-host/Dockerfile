@@ -58,5 +58,5 @@ VOLUME /data
 EXPOSE 3000
 WORKDIR /opt/pixelslash/apps/web
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
-  CMD ["bun", "-e", "const r = await fetch(`http://127.0.0.1:${process.env.PORT}/`); process.exit(r.status < 500 ? 0 : 1)"]
+  CMD ["bun", "-e", "try { const r = await fetch(`http://127.0.0.1:${process.env.PORT}/health`, { redirect: 'error', signal: AbortSignal.timeout(4000) }); process.exit(r.status === 200 && /^text\\/plain(?:\\s*;\\s*charset=[^;\\s,]+)?$/i.test(r.headers.get('content-type') ?? '') && Buffer.from(await r.arrayBuffer()).equals(Buffer.from('pixelslash-ok')) ? 0 : 1) } catch { process.exit(1) }"]
 CMD ["bun", "deploy/docker/start.ts"]
