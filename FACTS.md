@@ -1,6 +1,6 @@
 # PixelSlash facts
 
-Checked against main at 590c50e3 on 2026-12-28.
+Checked against main at 657ca016 on 2027-01-01.
 
 ## What it is
 PixelSlash shows what changed on a web page between two versions of it, Main and Branch, as a report you open in a browser, and can send those shots to a review app where a person accepts or rejects each change. It is in alpha, and the command line tool is at version 0.11.1.
@@ -57,7 +57,7 @@ PixelSlash shows what changed on a web page between two versions of it, Main and
 - `npm-playwright-helper`: the Playwright helper installs from npm as `@slashsuite/pixelslash-playwright` and runs on Node.
 - `capture-image`: the capture image is published as `ghcr.io/slashsuite/pixelslash-capture`, one tag per release.
 - `from-source`: from a clone of the repository with Bun: `bun install`, then `bun run pixelslash`.
-- `hosted-review-app`: the review app is hosted at pixelslash.dev, with sign-in by GitHub or Google, under terms of service, a privacy policy and a data processing agreement that the app links to.
+- `hosted-review-app`: pixelslash.dev is the sole managed instance of the review app and runs on Cloudflare Workers, with sign-in by GitHub or Google, under terms of service, a privacy policy and a data processing agreement that the app links to.
 - `self-host-cloudflare`: the review app runs on your own Cloudflare account (Workers, D1, R2), following `apps/web/SELF-HOST.md`.
 - `self-host-docker`: the review app runs in Docker, one image and one volume with `docker compose up` in `docker/self-host/`, with no Cloudflare account.
 - `self-host-sign-in-allowlist`: a self-hosted review app can limit sign-in to a list of GitHub logins (`PIXELSLASH_ALLOWED_GITHUB_LOGINS`) and, in Docker, signs in behind a proxy that ends TLS at the URL in `PIXELSLASH_PUBLIC_URL`.

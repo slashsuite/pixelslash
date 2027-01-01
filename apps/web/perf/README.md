@@ -239,7 +239,7 @@ PS-214's settled workerd on the CT (850 to 960 MB at 200 and 500 shots against 4
 here), and on the CT's figure `serve.ts` (115) + workerd (960) is ~1.07 GB: a cap lowered by the
 saving would sit under it. Lowering needs the CT's own numbers.
 
-**Owed after the land**: deploy with `deploy/ssh/release.sh` (PS-225), then `perf/run.sh` on the CT (check
-`df -h /` first, the disk note above) and read the settled workerd, the cgroup peak, and whether
-any finalize hits `ECONNRESET` (`journalctl -u pixelslash-web`, and the driver stops on a failed
-request). That is the PS-217 Q10 number and the basis for any lower cap.
+**Optional check for independent self-host operators.** Before lowering a memory cap on your own test
+instance, check free disk space (`df -h /`, see the disk note above) and run
+`perf/run.sh <out-dir> --server <test-url> --ssh <ssh-command> --ct <container-id>`. Check settled workerd memory, the cgroup peak and `journalctl -u pixelslash-web` for
+`ECONNRESET` during finalize. The driver stops on a failed request.
