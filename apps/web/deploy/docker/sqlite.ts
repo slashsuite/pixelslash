@@ -49,8 +49,8 @@ async function retry<T>(attempt: () => T, i = 0): Promise<T> {
   }
 }
 
-// Prepare one repository statement per call. Reserve transaction control for
-// the batch owner, including when a raw query starts with comments.
+// Retrying a multi-statement exec after SQLITE_BUSY could repeat statements
+// that already committed before the lock was encountered.
 function execute(connection: Database, { sql, params, method }: Query): Rows {
   const first = sql.replace(/^(?:[\s;]|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)+/u, "");
   if (/^(?:begin|savepoint|end|commit|rollback|release)\b/iu.test(first))
