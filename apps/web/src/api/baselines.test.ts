@@ -33,9 +33,14 @@ describe("the baselines endpoints", () => {
       }),
     );
     expect(preview.status).toBe(200);
-    const body: { diff_location: string; baselines: BaselinePick[]; removed: unknown[] } =
-      await preview.json();
+    const body: {
+      diff_location: string;
+      settles_same_bytes: boolean;
+      baselines: BaselinePick[];
+      removed: unknown[];
+    } = await preview.json();
     expect(body.diff_location).toBe("ci");
+    expect(body.settles_same_bytes).toBe(true);
     expect(body.removed).toEqual([]);
     expect(await held.db.select().from(builds)).toEqual(before);
 

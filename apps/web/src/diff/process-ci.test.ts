@@ -118,6 +118,28 @@ describe("a project that diffs in CI", () => {
     expect(r.build?.error).toMatch(/re-run the CI job/);
   });
 
+  test("a shot sent with no result is settled by hash when its bytes are the baseline's", async () => {
+    const held = await ciProject();
+    const deps = { ...held.deps, diff: noDiff };
+    const token = held.acme.token;
+    const none = { tamper: () => undefined };
+    await run(held, token, { branch: "main", commit: sha(1), png: white }, deps);
+    const same = await run(held, token, { ...branch(2, white), ...none }, deps);
+    expect(same.build).toMatchObject({ status: "passed", error: null });
+    expect(same.row).toMatchObject({
+      diffStatus: "unchanged",
+      mainDiffStatus: "unchanged",
+      measuredBy: "server",
+      diffKey: null,
+      diffError: null,
+    });
+    // The same bytes as an open change carry it, as a measured shot does.
+    const open = await run(held, token, branch(3, red), deps);
+    const carried = await run(held, token, { ...branch(4, red), ...none }, deps);
+    expect(carried.row).toMatchObject({ diffStatus: "unchanged", carriedFrom: open.row.id });
+    expect(carried.build?.status).toBe("changes");
+  });
+
   test("a shot that cannot reuse its own diff is not measured against main, and main is never diffed", async () => {
     const held = await ciProject();
     const deps = { ...held.deps, diff: noDiff };

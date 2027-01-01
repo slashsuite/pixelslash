@@ -78,6 +78,16 @@ function sameBytes(
   return shot.imageSize && baseline.imageSize ? shot.imageSize : null;
 }
 
+/** The result of `sameBytes`: unchanged, known from the uploads' hashes, nothing read and no overlay. */
+const settledByHash = (size: { width: number; height: number }): Measured => ({
+  changed: false,
+  diffResult: summarizeDiff(identicalResult(size)),
+  measuredBy: "server",
+  engineVersion: ENGINE_VERSION,
+  diffKey: async () => null,
+  cacheHit: true,
+});
+
 /**
  * A shot over a size limit: an outcome of what was uploaded, not a server fault (PS-328), so it is
  * stored and shown but never reported. A re-run cannot help it.
@@ -153,15 +163,7 @@ export function serverComparer(deps: {
     // The same bytes, known from the uploads' hashes: unchanged, with nothing read and no overlay.
     // A shot without a hash or a size (older, or a marker) is read like any other.
     const size = sameBytes(shot, baseline);
-    if (size)
-      return {
-        changed: false,
-        diffResult: summarizeDiff(identicalResult(size)),
-        measuredBy: "server",
-        engineVersion: ENGINE_VERSION,
-        diffKey: async () => null,
-        cacheHit: true,
-      };
+    if (size) return settledByHash(size);
     const [main, branch] = await Promise.all([
       readBlob(deps.blobs, baseline.imageKey),
       readBlob(deps.blobs, shot.imageKey),
@@ -262,10 +264,14 @@ async function storedSize(
 /**
  * A CI project's comparison: the result the CLI sent for this baseline, checked against the
  * baseline's own size, never re-measured. The size is the one its upload recorded; only a shot
- * stored without one has its header read from storage, never the whole image.
+ * stored without one has its header read from storage, never the whole image. A shot sent with no
+ * result is settled here when its bytes are the baseline's, by the hashes the server itself took;
+ * any other shot without one is refused.
  */
 export function ciComparer(blobs: BlobStore): Comparer {
   return async (shot, baseline) => {
+    const same = shot.ciResults ? null : sameBytes(shot, baseline);
+    if (same) return settledByHash(same);
     const size = baseline.imageSize ?? (await storedSize(blobs, baseline.imageKey));
     const checked = checkCiResult(shot.ciResults, { id: baseline.id, size }, shot.diffOptions);
     return {

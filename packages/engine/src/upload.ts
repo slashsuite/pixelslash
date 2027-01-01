@@ -246,8 +246,9 @@ async function sendShots(
   // A server from before ob 1727 has no baselines endpoint and diffs every build itself.
   const picked = diffLocation
     ? await fetchBaselines(client, { path: `/api/v1/builds/${id}/baselines` }, manifest.snapshots)
-    : { diffLocation: "server", picks: [] };
+    : { diffLocation: "server", settlesSameBytes: false, picks: [] };
   const ci = picked.diffLocation === "ci";
+  const settles = picked.settlesSameBytes;
   const flakes = flakePass({
     dir: opts.dir,
     retries: opts.flakeRetries ?? DEFAULT_FLAKE_RETRIES,
@@ -270,7 +271,7 @@ async function sendShots(
   const worker = async (): Promise<void> => {
     const next = queue.shift();
     if (!next || stop.on) return;
-    const shot = await measureOne(client, { ...next, dir: opts.dir, ci, measuring }, run);
+    const shot = await measureOne(client, { ...next, dir: opts.dir, ci, settles, measuring }, run);
     progress.measured++;
     timed.push(shot.timing);
     await sender.send(shot);
@@ -317,6 +318,7 @@ async function measureOne(
     pick: BaselinePick | undefined;
     dir: string;
     ci: boolean;
+    settles: boolean;
     measuring: boolean;
     pooled: boolean;
   },
@@ -327,7 +329,7 @@ async function measureOne(
     progress: UploadProgress;
   },
 ) {
-  const { e, pick, ci, pooled } = shot;
+  const { e, pick, ci, settles, pooled } = shot;
   const { flakes, progress } = run;
   const read = await readShot(shot.dir, e);
   const { file, metrics } = read;
@@ -341,7 +343,7 @@ async function measureOne(
     e.ignore = fresh.ignore;
     await Bun.write(file, png);
   }
-  const m = await measurePng(client, { e, png, pick, ci, measuring, mains }, timing);
+  const m = await measurePng(client, { e, png, pick, ci, settles, measuring, mains }, timing);
   if (m.counted) flakes.measured();
   const { changed, results, hash } = m;
   if (changed) progress.changed = (progress.changed ?? 0) + 1;
