@@ -15,8 +15,6 @@ merge gap reaches, so a blob that bridges a clean row comes out whole. The answe
 whole-overlap answer, field, boxes and overlay; `wasmDiff`'s `tiles: false` runs the old
 `diff` and `blob_boxes` for an A/B. The exports keep their arguments, so the native harness calls
 them unchanged.
-It gives the result the pngjs diff gave before PS-210, byte for byte, overlay included
-(`packages/engine/test/fixtures/pngjs-golden.json` holds that answer for every bench corpus pair).
 Everything else stays in JS (`packages/engine/src/diff-wasm.ts`): chunk parsing (pngjs's checks
 and error messages), inflate (the runtime's zlib), the ignore mask, merging boxes, noise, shift
 labels, the floors, and the encode's deflate (zlib at pngjs's level and strategy) and PNG chunks.
@@ -26,6 +24,29 @@ It is the one diff, in the CLI (Bun) and in the server (workerd). `#diff-module`
 and under the `workerd` condition `diff-module.workerd.ts` imports it, so the Worker's bundle carries
 it as a compiled module. There is no JS fallback: a module that will not load or instantiate fails
 with an error that names `diff.wasm`.
+
+## Exact PNG reference encodings
+
+The direct and banded engine tests use the full legacy pngjs answers in
+[`pngjs-golden.json`](../../packages/engine/test/fixtures/pngjs-golden.json). The fixture dates to
+before PS-210 and was refreshed for pairs with intact block moves when `moved` regions came in.
+Each answer holds
+changed-pixel, antialiased-pixel and region counts, an overlay SHA-256 and whole-result hashes
+for diff and measure. [`golden.ts`](../../packages/engine/test/golden.ts) selects
+[`pngjs-golden-bun15.json`](../../packages/engine/test/fixtures/pngjs-golden-bun15.json) only when Bun
+is present and `Bun.semver.order` compares its version at or above `1.5.0`. The newer fixture
+overrides `overlay`, `diff` and `measure`, leaving counts intact. Both committed fixtures contain
+the same 157 corpus keys. The loader iterates the legacy keys and requires an override for
+each of them when it selects the newer fixture.
+
+The 1.4.4 and 1.5.0 encodings have equal decoded dimensions and RGBA, equal filtered scanlines
+after inflating IDAT, and equal non-overlay result metadata across the corpus. All 157 overlay
+and measure hashes differ. The nine identical pairs retain their whole-diff hashes because
+their diff overlays are null. The separate [web test](../../apps/web/src/diff/wasm.test.ts)
+selects one of two whole-diff hashes for each of its six cases at the same version boundary
+before evaluating the cases. Both suites assert exact hashes for the selected encoding with
+no fallback. See the [benchmark reproduction procedure](../../bench/README.md#reproduce-the-bun-15-comparison)
+for the exact pngjs re-encoding checks on the two pinned runtimes.
 
 ## Building
 
