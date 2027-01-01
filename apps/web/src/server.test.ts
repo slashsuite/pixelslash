@@ -13,12 +13,72 @@ import { memoryD1, seededStore } from "#/test/store";
 // them. Not `d1Db()`: booting workerd took 3 to 4 of the default 5 seconds, so a loaded run timed out.
 const bindings = vi.hoisted(() => ({ env: {} as Record<string, unknown> }));
 vi.mock("cloudflare:workers", () => bindings);
-vi.mock("@tanstack/react-start/server-entry", () => ({ default: { fetch: () => new Response() } }));
+const startFetch = vi.hoisted(() => vi.fn(() => new Response("Start")));
+vi.mock("@tanstack/react-start/server-entry", () => ({ default: { fetch: startFetch } }));
 const reported = vi.hoisted(() => vi.fn());
 vi.mock("#/server/sentry", async (original) => ({
   ...(await original<typeof import("#/server/sentry")>()),
   reportError: reported,
 }));
+
+async function dispatch(request: Request): Promise<Response> {
+  bindings.env = {
+    GITHUB_OAUTH_BASE: "https://github.com",
+    GITHUB_API_BASE: "https://api.github.com",
+  };
+  const { default: worker } = await import("./server");
+  const response: unknown = await Reflect.apply(worker.fetch, worker, [request, bindings.env, {}]);
+  if (!(response instanceof Response)) throw new Error("expected a Worker response");
+  return response;
+}
+
+describe("Worker liveness", () => {
+  test.each(["/health", "/health?probe=1"])(
+    "answers %s without data bindings or rendering",
+    async (path) => {
+      startFetch.mockClear();
+      const url = `https://pixelslash.dev${path}`;
+      const responses = await Promise.all([
+        dispatch(new Request(url)),
+        dispatch(new Request(url, { headers: { cookie: "ps_session=unused" } })),
+      ]);
+      await Promise.all(
+        responses.map(async (response) => {
+          expect(response.status).toBe(200);
+          expect(Object.fromEntries(response.headers)).toEqual({
+            "content-type": "text/plain",
+            "cache-control": "no-store",
+          });
+          expect(new Uint8Array(await response.arrayBuffer())).toEqual(
+            new TextEncoder().encode("pixelslash-ok"),
+          );
+        }),
+      );
+      expect(startFetch).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([
+    ["GET", "/health/"],
+    ["GET", "/Health"],
+    ["GET", "/healthz"],
+    ["HEAD", "/health"],
+    ["POST", "/health"],
+    ["OPTIONS", "/health"],
+    ["GET", "/"],
+    ["GET", "/api/v1/builds"],
+  ])("passes %s %s to Start", async (method, path) => {
+    const request = new Request(`https://pixelslash.dev${path}`, { method });
+    expect(await (await dispatch(request)).text()).toBe("Start");
+    expect(startFetch).toHaveBeenCalledWith(request);
+  });
+
+  test("still redirects moved pages", async () => {
+    const response = await dispatch(new Request("https://pixelslash.dev/docs"));
+    expect(response.status).toBe(301);
+    expect(response.headers.get("location")).toBe("https://slashslash.build/pixelslash/docs");
+  });
+});
 
 type Listed = { key: string; size: number; uploaded: Date };
 

@@ -72,7 +72,13 @@ async function retentionSweep(db: Db, storeFor: (orgId: string) => SweepBlobStor
  */
 export default withOptionalSentry({
   fetch: (request) => {
-    const to = movedTo(new URL(request.url), request.method);
+    const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/health") {
+      return new Response("pixelslash-ok", {
+        headers: { "Content-Type": "text/plain", "Cache-Control": "no-store" },
+      });
+    }
+    const to = movedTo(url, request.method);
     if (to) return Response.redirect(to, 301);
     return handler.fetch(request);
   },
