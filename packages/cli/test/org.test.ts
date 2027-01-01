@@ -70,6 +70,8 @@ test("create sends only the name and uses config, token file and server override
   );
   expect(api.seen[1]?.url.href).toBe("https://override.example" + path);
   expect(JSON.parse(await invoke("--json"))).toEqual(repeat);
+  api.replies[path] = { ...repeat, name: USER_TOKEN };
+  expect(await invoke("--json")).not.toContain(USER_TOKEN);
 });
 
 test("server refusal exits 1 without printing even an echoed credential", async () => {
@@ -86,4 +88,17 @@ test("server refusal exits 1 without printing even an echoed credential", async 
   expect(cap.stdout).toBe("");
   expect(cap.stderr).toContain("ambiguous");
   expect(cap.stderr).not.toContain(USER_TOKEN);
+});
+
+test("an unreachable server exits 1", async () => {
+  const cap = capture();
+  const code = await run(["org", "create", "Lab"], cap.io, {
+    env: { PIXELSLASH_TOKEN: USER_TOKEN, PIXELSLASH_SERVER: SERVER },
+    fetch: async () => {
+      throw new Error("offline");
+    },
+  });
+  expect(code).toBe(1);
+  expect(cap.stdout).toBe("");
+  expect(cap.stderr).toContain("offline");
 });

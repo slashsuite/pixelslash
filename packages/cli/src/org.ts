@@ -6,7 +6,7 @@ import type { Io } from "./run.ts";
 
 export const ORG_USAGE = `pixelslash org create NAME [--server URL] [--token-path PATH] [--config FILE] [--json]
 Create an organization with a personal token. Pass its id to project create --org.
-Exit 0 for a new organization or one you already own, 1 on server refusal, 2 on usage error.`;
+Exit 0 for a new organization or one you already own, 1 if the server refuses, fails or cannot be reached, 2 on usage error.`;
 
 export async function runOrg(argv: string[], io: Io, deps: RemoteDeps = {}): Promise<number> {
   const [verb, name, ...more] = argv;
@@ -23,15 +23,9 @@ export async function runOrg(argv: string[], io: Io, deps: RemoteDeps = {}): Pro
     throw e;
   }
   const { body } = reply;
-  const result = {
-    api_version: body.api_version,
-    id: str(body.id),
-    name: str(body.name),
-    created: body.created === true,
-  };
   const output = json
-    ? JSON.stringify(result)
-    : `${result.created ? "created" : "already exists"}: ${result.name} ${result.id}`;
+    ? reply.text
+    : `${body.created === true ? "created" : "already exists"}: ${str(body.name)} ${str(body.id)}`;
   io.stdout.write(`${output.replaceAll(remote.token, "[redacted]")}\n`);
   return 0;
 }

@@ -870,9 +870,9 @@ pixelslash --version
 | Code | Meaning |
 | --- | --- |
 | 0 | ok. For `status`: every changed shot accepted, or nothing changed. |
-| 1 | **NEW design-system violations on Branch, or the run itself failed** (invariant 3): a capture that failed (a page that is down, a `start` command that died, a `setup` that threw), a Figma failure, a `dev` lock the run could not take, `upload`'s refused upload or a build the server `errored` (PS-228), and a server refusal for `org create` or `project create`. A pixel-only run that completes is 0, and a crash is 7, never 1. No other remote command uses 1. |
+| 1 | **NEW design-system violations on Branch, or the run itself failed** (invariant 3): a capture that failed (a page that is down, a `start` command that died, a `setup` that threw), a Figma failure, a `dev` lock the run could not take, `upload`'s refused upload or a build the server `errored` (PS-228), and any server failure for `org create` or `project create` (including a refused token or an unreachable server). A pixel-only run that completes is 0, and a crash is 7, never 1. No other remote command uses 1. |
 | 2 | A usage error: a bad flag or duration, no server, not logged in, no project picked, more than one build picked. |
-| 3 | **The server did not give what was asked**: a refused, expired or revoked token (401), an id the token cannot reach (404), a server error, or a server that cannot be reached. For `status`, also a build that `errored`, a build status it does not know, and no build at the commit or branch. `install-browser` also exits 3 when the install fails. |
+| 3 | **The server did not give what was asked**: a refused, expired or revoked token (401), an id the token cannot reach (404), a server error, or a server that cannot be reached. For `org create` and `project create` these failures exit 1. For `status`, also a build that `errored`, a build status it does not know, and no build at the commit or branch. `install-browser` also exits 3 when the install fails. |
 | 4 | `status`: a reviewer rejected a shot, so the build `failed`. |
 | 5 | `status`: the build still waits, for processing or for review. Under `--wait`, still waiting at `--timeout`. |
 | 6 | `flake`: the shot is still unstable here, some run differed from the first. Not 1, which means new violations or a failed run. |
@@ -1207,7 +1207,7 @@ pixelslash project create web --org "$ORG_ID"
 
 `org create` trims the name and matches case exactly among your live memberships. A single match you own prints `already exists` with the same name and id. Concurrent API requests by the same user for the same name create only one organization. Names can repeat across accounts and the dashboard still allows duplicates. If you belong to several matching organizations or don't own the match, the server refuses the request.
 
-`--json` prints `api_version`, `id`, `name` and the boolean `created`. Both success cases exit 0. A server refusal exits 1 and a usage error exits 2.
+`--json` prints `api_version`, `id`, `name` and the boolean `created`. Both success cases exit 0. A server failure, including a refusal or an unreachable server, exits 1. A usage error exits 2.
 
 ### A monorepo: one org token
 
