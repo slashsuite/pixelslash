@@ -279,10 +279,58 @@ comparable.
 `--engine`, and `--decoder` and `--overlay`, are usage errors: the pngjs and napi-image engines, and
 their decoders and overlay encoders, are gone (PS-210, PS-211). The runner's `--decode` is accepted
 and ignored. When the WASM diff landed (PS-209) its verdict and
-regions matched the pngjs reference on all 157 pairs; since PS-210 it reads every PNG pngjs read,
-and `packages/engine/test/fixtures/pngjs-golden.json` holds pngjs's whole result, overlay included,
-for each of them. The pairs with a block that moved intact were refreshed when `moved` regions came
-in: those pixels left the red and the counts on purpose.
+regions matched the pngjs reference on all 157 pairs. Since PS-210 it reads every PNG pngjs read.
+The reference answers for pairs with a block that moved intact were refreshed when `moved` regions
+came in, taking those pixels out of the red and the counts.
+
+### Exact PNG reference encodings
+
+[`pngjs-golden.json`](../packages/engine/test/fixtures/pngjs-golden.json) holds the full legacy
+answers for all 157 corpus pairs. Each entry records the changed-pixel, antialiased-pixel and region
+counts, the overlay SHA-256 and hashes of the whole diff and measure results. Those whole-result
+hashes use the overlay's SHA-256 in place of its bytes when an overlay is present.
+[`golden.ts`](../packages/engine/test/golden.ts) selects
+[`pngjs-golden-bun15.json`](../packages/engine/test/fixtures/pngjs-golden-bun15.json) only when Bun is
+present and its version compares at or above `1.5.0` using `Bun.semver.order`. It overrides only
+`overlay`, `diff` and `measure`, preserving the counts and pair membership. The two committed
+fixtures have the same 157 keys. The loader requires an override for each legacy pair on Bun 1.5
+and later and iterates only the legacy keys. The direct and banded tests assert the selected
+answer exactly, with no fallback to the other encoding.
+
+The Bun 1.4.4 and 1.5.0 comparison verified equal decoded overlay dimensions and RGBA, equal
+inflated IDAT bytes (including each row's filter byte) and equal result metadata apart from the
+overlay across all 157 pairs. All overlay and measure hashes differ. Exactly nine whole-diff
+hashes stay equal, one for each identical pair whose diff returns a null overlay.
+The [web reference test](../apps/web/src/diff/wasm.test.ts) has six separate cases with two
+whole-diff hashes each. It selects one hash per case at the same Bun version boundary before
+running the cases, with no fallback. In both suites the expected overlay bytes come from exact
+pngjs re-encoding on the selected pinned runtime. The comparison establishes byte equality with
+that encoder on those two pins.
+
+#### Reproduce the Bun 1.5 comparison
+
+1. Use separate disposable checkout roots for main revisions
+   `e7f6e1f3fb037698bae210b804b280ec3028c2bd` (Bun 1.4.4) and
+   `a6a26d546fd43ac4c3a9009a68b185ceb1c0a7df` (Bun 1.5.0, with the same tree as the revision
+   tested before merge, `57466a695641993c84bc095c5e36b6cb26f04eb5`). In each root confirm
+   `bun --version` and `bunx --version` match its `.tool-versions` pin, then run
+   `bun install --frozen-lockfile`.
+2. On 1.4.4 run the direct diff and measure on every pair named by the legacy fixture and the diff
+   on the six web test cases with their test inputs and ignore areas. Verify the legacy counts
+   and hashes, and save the verified overlay PNGs and result objects with overlays represented
+   by their SHA-256 values (or null) in scratch storage. Decode the overlays with
+   `PNG.sync.read` and confirm that `PNG.sync.write` reproduces the saved bytes on 1.4.4.
+3. On 1.5.0 independently decode and re-encode the verified 1.4.4 overlays with pngjs. Compare
+   the decoded dimensions and RGBA and the inflated, concatenated IDAT payloads with the
+   originals. Replace only the overlay SHA-256 in each saved result that has an overlay, keeping
+   null overlays and all other fields. Hash the resulting objects as the tests do. Compare
+   every derived override and each derived web hash with the committed expectations.
+4. On each pin check that the direct and banded corpus results and the six web diff results
+   match the corresponding reference bytes wherever they return overlays. Compare all
+   non-overlay result fields with the saved results, including the corpus counts and regions.
+   Run the focused reference tests with `bun --bun vitest run test/diff-wasm.test.ts
+   test/diff-banded.test.ts` from `packages/engine` and `bun --bun vitest run src/diff/wasm.test.ts`
+   from `apps/web`. Keep the scratch output separate from the committed fixtures.
 
 ### Scoring: `bench -- --impl`
 
