@@ -135,9 +135,10 @@ also carry it: with `PIXELSLASH_SENTRY_DSN` set, it goes into the tarball as a m
 
 1. Create a project in sentry.io (platform: Cloudflare Workers or JavaScript) and copy its DSN.
 2. Keep it in a secret store; set the variables any way you like.
-3. If you operate a Proxmox self-host, deploy it with: `PIXELSLASH_SENTRY_DSN=<dsn> apps/web/deploy/ssh/release.sh "$(git rev-parse HEAD)"`
-   (see the [self-host release steps](#run-it-on-the-proxmox-server)). Or put `SENTRY_DSN=<dsn>` in the CT's
-   `apps/web/.dev.vars.e2e` and deploy the current sha again.
+3. On Cloudflare, set the secret with `bunx wrangler secret put SENTRY_DSN` (add `--env production`
+   for pixelslash.dev). For a Proxmox self-host, set `PIXELSLASH_SENTRY_DSN` when running the
+   [self-host release script](#run-it-on-the-proxmox-server), or put `SENTRY_DSN` in the container's
+   `apps/web/.dev.vars.e2e` before updating it.
 4. For the CLI, set `PIXELSLASH_SENTRY_DSN` where it runs (CI secrets); see "Error reporting" in [`docs/cli.md`](../../docs/cli.md).
 
 ## Operator health (`/_admin`, PS-330)
@@ -290,7 +291,7 @@ the sweeps above, or plan a move.
 `release.sh` asks the CT how much is free under `/home/pixelslash` before it builds anything, and refuses
 under 1 GiB with the free space it found; nothing is built or sent. A release unpacks and installs beside the
 serving one, and a full disk fails the app's own writes too. `update.sh` then removes what the CT holds for
-nothing: the old checkout's `node_modules` (each release installs its own) and Miniflare's local trace store
+nothing: `node_modules` in the shared directory (each release installs its own) and Miniflare's local trace store
 (`.wrangler/state/v3/observability`). The deploy's D1 calls (`wrangler d1 --local`) wrote it; they now run with
 `X_LOCAL_OBSERVABILITY=false`, so it does not grow back. `serve.ts` and `deploy/retention.ts` call Miniflare's
 API, which keeps no trace store unless asked.
@@ -570,9 +571,9 @@ To start over, stop the server and remove `.wrangler/state`.
 
 The sole managed review app runs on Cloudflare. It uses `env.production` in `wrangler.jsonc`: the
 Worker `pixelslash-web-production` on the custom domain `pixelslash.dev`, with D1, R2 and a Queue. It is a named env, built with
-`CLOUDFLARE_ENV=production`, so the top level keeps its placeholder D1 id and no route: `vite dev`, the
-unnamed build, e2e and Miniflare self-hosts use the default configuration. Deploy checks the generated
-Worker name and custom domain before applying migrations. (For your own account, use
+`CLOUDFLARE_ENV=production`. The production D1 ID and route are defined only in that environment.
+Proxmox self-hosts build with `env.e2e`. Deploy checks the generated Worker name and custom domain
+before applying migrations. (For your own account, use
 [`SELF-HOST.md`](SELF-HOST.md).) It is still a production build to the stub guard: it refuses to start
 pointed at anything but github.com.
 
@@ -805,7 +806,7 @@ without port forwarding, a public tunnel or public DNS.
 | --- | --- |
 | Dashboard | `http://<ct-address>:3000` |
 | Stand-in | `http://<ct-address>:4174` (the browser is sent there to sign in) |
-| Container | A systemd container with a static address on your Proxmox host. Set `CT` to its container ID and `SSH_HOST` to your Proxmox host. |
+| Container | An unprivileged systemd container with a static address on your Proxmox host. Enable startup on boot if you want it to start with the host. Set `CT` to its container ID and `SSH_HOST` to your Proxmox host. |
 | Releases | `/home/pixelslash/releases/<sha>/`, user `pixelslash`, one per deploy, built on the machine that deploys; `releases/current` is the one serving. The last 3 are kept. Bun is in `~pixelslash/.bun`, Node 24 (for wrangler) in `/usr/local`. |
 | Shared directory | `/home/pixelslash/pixelslash` holds persistent state and configuration for the release scripts. |
 | State | D1 and R2 in the shared directory's `apps/web/.wrangler/state` on the CT's disk; every release's `apps/web/.wrangler/state` links to it, so it is kept across restarts, deploys and rollbacks. |

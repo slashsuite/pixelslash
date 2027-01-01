@@ -173,7 +173,8 @@ server's speed); one corpus, one set of sizes, and a single run per N (plus the 
 and no Node-to-workerd hop. This section is what that measured **on a development machine, not on the CT**:
 a builder could not deploy a branch to the CT (`update.sh` reset it to `origin/main`; since PS-225
 `release.sh` deploys any clean commit), and a 500-shot
-run adds about 2.6 GB to a disk that had 2.9 GB free after PS-214. The CT run is still owed (below).
+run adds about 2.6 GB to a disk that had 2.9 GB free after PS-214. Independent operators can use
+the optional memory check below for their own instance.
 
 **Method.** Same harness, same corpus, same commit (**88ee718**'s product code plus `serve.ts`), one
 arm after the other on a fresh `.wrangler/state` and fresh units: `rss-burst.ts --local 1` drives
@@ -241,5 +242,7 @@ saving would sit under it. Lowering needs the CT's own numbers.
 
 **Optional check for independent self-host operators.** Before lowering a memory cap on your own test
 instance, check free disk space (`df -h /`, see the disk note above) and run
-`perf/run.sh <out-dir> --server <test-url> --ssh <ssh-command> --ct <container-id>`. Check settled workerd memory, the cgroup peak and `journalctl -u pixelslash-web` for
+`perf/run.sh out-dir --server "$TEST_URL" --ssh "$SSH_COMMAND" --ct "$CT"` from `apps/web`. Set
+`SSH_COMMAND` to the full command that connects to your test instance's Proxmox host. Check settled
+workerd memory, the cgroup peak and `journalctl -u pixelslash-web` for
 `ECONNRESET` during finalize. The driver stops on a failed request.

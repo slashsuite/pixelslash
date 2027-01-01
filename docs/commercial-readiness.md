@@ -16,16 +16,14 @@ own work but no customer sees it.
 
 | # | Dependency | Where it is | Who notices | Hosted replacement |
 | --- | --- | --- | --- | --- |
-| 1 | The Storybook bundle renderer runs only on a server on the maintainer's home network. Production has `RENDER_URL` empty, so a bundle upload to pixelslash.dev is refused with 409. | `apps/web/wrangler.jsonc` (production `RENDER_URL`), `apps/web/src/api/render.ts:71-72`, `apps/web/deploy/ssh/render-worker.ts`, `apps/web/deploy/ssh/pixelslash-render.service`, `docs/storybook-bundle-render.md:3,55,116` | Customer-facing | A container host that runs Chromium on demand (Cloudflare Containers, Fly Machines or Cloud Run) |
+| 1 | The Storybook bundle renderer is available on self-hosted instances that enable it. Production has `RENDER_URL` empty, so a bundle upload to pixelslash.dev is refused with 409. | `apps/web/wrangler.jsonc` (production `RENDER_URL`), `apps/web/src/api/render.ts:71-72`, `apps/web/deploy/ssh/render-worker.ts`, `apps/web/deploy/ssh/pixelslash-render.service`, `docs/storybook-bundle-render.md:3,55,116` | Customer-facing | A container host that runs Chromium on demand (Cloudflare Containers, Fly Machines or Cloud Run) |
 | 2 | The CI docs tell customers to pull the capture image from a personal registry namespace, while `image.yml` publishes it under the org. | `docs/ci/pin-versions.md:30,31,35,45,60`, `docs/ci/github-actions.md:55,118`, `docs/ci/gitlab.md:57`, `docs/ci/jenkins.md:57`, `docs/ci/circleci.md:57`, `docs/ci/any-ci.md:59`; `.github/workflows/image.yml:4,20` | Customer-facing | No new service: point the docs at the org image |
-| 3 | Production deploys automatically from main. | [Deploy workflow](../.github/workflows/deploy.yml) | Customer-facing | The workflow deploys to Cloudflare, checks the live commit and runs smoke at pixelslash.dev. |
 | 4 | The Cloudflare account that holds the Worker, D1, R2, the queue and the pixelslash.dev zone is a personal account. | `apps/web/wrangler.jsonc:118` (route), the production bindings in the same file | Customer-facing (billing, access, bus factor) | A Cloudflare account owned by the business, the resources moved or recreated there |
 | 5 | The GitHub App "PixelSlash Review" may be owned by a personal account and set to private. | `apps/web/github-app/manifest.json:5-6`, `apps/web/github-app/README.md:65-73,94-95` | Customer-facing (a private app cannot be installed on a customer org) | The app registered under the org and made public |
 | 6 | Which Sentry account the DSN points at is not recorded in the repo. | `apps/web/wrangler.jsonc:67-69`, `packages/cli/src/sentry.ts` | Customer-facing when an error goes unseen | A Sentry organisation owned by the business |
 | 7 | The storage size alert posts to `PIXELSLASH_ALERT_WEBHOOK_URL`, a secret; the repo does not record whether production sets it, or where it goes. | `apps/web/src/lib/size-alert.ts:6`, `apps/web/README.md:241-246`, `apps/web/wrangler.jsonc:101-102` | Customer-facing (the database fills with no warning) | A webhook to a monitored channel |
 | 8 | The security and conduct contact is an address on another of the maintainer's domains. | `SECURITY.md:7`, `CODE_OF_CONDUCT.md:39` | Customer-facing | An address on the product's own domain |
 | 9 | The docs site the app links to, slashslash.build, is built from another repo and reads files from this one by path. | `AGENTS.md` ("Files another site reads by path"), `apps/web/src/server/moved.ts` | Customer-facing | Already hosted; its ownership moves with the Cloudflare account |
-| 10 | Optional Proxmox self-hosting for independent operators. | [Self-host guide](../apps/web/SELF-HOST.md#on-your-own-box) | Self-host operators | pixelslash.dev is the sole managed service and deploys to Cloudflare. |
 | 11 | The `visual` job uploads our dogfood shots to pixelslash.dev. | `.github/workflows/ci.yml:281-330` | Dev only | None: it is our own usage of the product |
 | 12 | The `ui-review` workflow uses a model key whose owner the repo does not record, and a reusable workflow pinned to `@main`. | `.github/workflows/ui-review.yml:34,47` | Dev only | An org-owned key, and the workflow pinned to a commit |
 | 13 | `SITE_IMAGES_TOKEN` is a personal access token. | `.github/workflows/site-images.yml:6-11,65` | Dev only | A GitHub App installation token |
@@ -35,6 +33,11 @@ own work but no customer sees it.
 | 17 | npm publishing uses OIDC, but the first publish of a new package needs a token and the maintainer's second factor. | `.github/workflows/release.yml:7-16,140,165` | Dev only | An npm org with a second owner |
 
 Checked and not a dependency:
+
+- [Production Deploy](../.github/workflows/deploy.yml) runs automatically from main and verifies the
+  live commit and smoke on Cloudflare.
+- pixelslash.dev is the sole managed service. The [Proxmox self-host](../apps/web/SELF-HOST.md#on-your-own-box)
+  is optional for independent operators.
 
 - The design-system judge runs on the customer's own machine, from their PATH
   (`packages/engine/src/judge.ts:4-7,38-46`).
@@ -79,7 +82,7 @@ In order. Each item is a draft ticket for the maintainer to open or drop; none i
    the product's domain. (Rows 4, 5, 6, 8.)
 2. **Point the CI docs at the org's capture image.** A docs change, no new service. (Row 2.)
 3. **Deploy from CI.** Done: the production workflow deploys from main and verifies the live commit
-   and smoke. (Row 3.)
+   and smoke.
 4. **Backups and restore.** Done: D1 point-in-time restore documented, a daily export of D1 to R2,
    and a tested restore (`apps/web/README.md`, "Backups and restore"). (Section 2, Backups.)
 5. **Monitoring.** A scheduled smoke against pixelslash.dev, an uptime check, a status page, and a
