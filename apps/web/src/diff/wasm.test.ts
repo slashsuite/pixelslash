@@ -106,14 +106,14 @@ const cases: Case[] = [
   },
 ];
 
-const bun15 = Bun.semver.order(Bun.version, "1.5.0") >= 0;
+const expectedHash = Bun.semver.order(Bun.version, "1.5.0") >= 0 ? "wantBun15" : "want";
 
 describe("the server diff gives pngjs's result byte for byte (PS-204, PS-210)", () => {
   test.each(cases)(
     "$name",
-    ({ main, branch, ignore = {}, want, wantBun15 }) => {
+    ({ main, branch, ignore = {}, [expectedHash]: want }) => {
       const got = diffPngs(main, branch, {}, ignore);
-      expect(resultHash(got)).toBe(bun15 ? wantBun15 : want);
+      expect(resultHash(got)).toBe(want);
     },
     60_000,
   );
