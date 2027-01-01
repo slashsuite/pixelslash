@@ -12,12 +12,14 @@ import {
 } from "@slashsuite/pixelslash-engine/diff";
 import { release } from "@slashsuite/pixelslash-engine/release";
 import type { BaselineSnapshot } from "#/db/baselines";
+import type { Db } from "#/db/db";
 import type { DiffLocation, DiffResult, IgnoreRect, ResolvedDiff, snapshots } from "#/db/schema";
 import { msBetween } from "#/db/server-timings";
 import { snapshotStem } from "#/db/stem";
 import type { BlobStore } from "#/storage/blobs";
 import { callGate } from "./call-gate";
 import { checkCiResult } from "./ci-result";
+import { measuredAs } from "./measured-as";
 
 /**
  * The two ways a shot is compared with a baseline (ob 1727): measured here with the engine, or
@@ -268,12 +270,13 @@ async function storedSize(
  * result is settled here when its bytes are the baseline's, by the hashes the server itself took;
  * any other shot without one is refused.
  */
-export function ciComparer(blobs: BlobStore): Comparer {
+export function ciComparer({ blobs, db }: { blobs: BlobStore; db: Db }): Comparer {
   return async (shot, baseline) => {
     const same = shot.ciResults ? null : sameBytes(shot, baseline);
     if (same) return settledByHash(same);
     const size = baseline.imageSize ?? (await storedSize(blobs, baseline.imageKey));
-    const checked = checkCiResult(shot.ciResults, { id: baseline.id, size }, shot.diffOptions);
+    const id = await measuredAs(db, shot.ciResults, baseline);
+    const checked = checkCiResult(shot.ciResults, { id, size }, shot.diffOptions);
     return {
       changed: checked.changed,
       diffResult: checked.diffResult,

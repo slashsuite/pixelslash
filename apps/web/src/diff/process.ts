@@ -15,7 +15,7 @@ import { SnapshotWrites } from "#/db/snapshot-writes";
 import { written } from "./written";
 import { type PartTimer, timeIf } from "#/server/server-timing";
 import type { BlobStore } from "#/storage/blobs";
-import { CiResultError, refusedMessage, shotLabel } from "./ci-result";
+import { CiResultError, assertNoneRefused, shotLabel } from "./ci-result";
 import { claim, dead, refuseRecovery } from "./claim";
 import { RunTimer } from "./run-timer";
 import { shotsToMeasure } from "./held-reconcile";
@@ -276,7 +276,7 @@ async function diffOrRecord(
  * diff's budget (`DiffCeilingError`), so no finalise outlasts the CLI's wait, which on Workers
  * would cancel the run with the request; the next finalise checks the rest.
  */
-async function measureFromCi(deps: RunDeps, rows: SnapshotRow[], baselines: Baselines) {
+async function measureFromCi(deps: RunDeps, id: string, rows: SnapshotRow[], baselines: Baselines) {
   const budget = new Budget(deps.now ?? Date.now);
   // Refused by an earlier run of this build, which stopped at the ceiling: counted with its reason
   // then, not checked again, so each resume moves past it.
@@ -291,7 +291,7 @@ async function measureFromCi(deps: RunDeps, rows: SnapshotRow[], baselines: Base
       throw new DiffCeilingError(done, rows.length, budget.used(), budget.slowest);
     await budget.spend(async () => {
       try {
-        await diffOne(deps, ciComparer(deps.blobs), shot, baseline);
+        await diffOne(deps, ciComparer(deps), shot, baseline);
       } catch (e) {
         if (!(e instanceof CiResultError)) throw e;
         deps.writes.update(shot, { diffStatus: null, diffError: e.message });
@@ -301,7 +301,7 @@ async function measureFromCi(deps: RunDeps, rows: SnapshotRow[], baselines: Base
     if (deps.writes.full) await deps.writes.flush();
     return true;
   });
-  if (refused.length > 0) throw new Error(refusedMessage(refused, rows.length));
+  await assertNoneRefused(deps.db, id, refused);
 }
 
 /**
@@ -321,7 +321,7 @@ export async function measureAll(
   const carries = new OpenCarries(onBranch ? rows : [], baselines);
   const run: RunDeps = { ...deps, writes: new SnapshotWrites(deps.db), carries };
   await written(run.writes, async () => {
-    if (!budget) return measureFromCi(run, rows, baselines);
+    if (!budget) return measureFromCi(run, build.id, rows, baselines);
     const where = { projectId: build.projectId, onBranch };
     const resolved = await withOverrides(deps.db, run.writes, where, rows);
     return measure(run, resolved, baselines, budget);

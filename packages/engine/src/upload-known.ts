@@ -6,7 +6,7 @@ import { sha256Of } from "./upload-form.ts";
 import { inOrder } from "./in-order.ts";
 
 /**
- * Which of a directory's PNGs the server already holds (PS-424): each is hashed, the hashes go to
+ * Which of a directory's PNGs the server already holds (PS-424): their hashes go to
  * `POST /builds/:id/known` in calls of at most `MAX_KNOWN`, and the ones it names are sent by hash
  * with no PNG. Anything that goes wrong here sends every PNG, as an upload always did.
  */
@@ -14,14 +14,18 @@ import { inOrder } from "./in-order.ts";
 /** The most hashes one `/known` call takes (the server refuses more). */
 export const MAX_KNOWN = 1000;
 
-/** The hashes of `entries`' PNGs, each once. */
-async function hashesOf(dir: string, entries: SnapshotEntry[]): Promise<string[]> {
-  const hashes = new Set<string>();
+/** A shot and the hash of its PNG. */
+export type HashedShot = { e: SnapshotEntry; hash: string };
+
+/** Each of `entries` with the hash of its PNG. */
+export async function hashShots(dir: string, entries: SnapshotEntry[]): Promise<HashedShot[]> {
+  const shots: HashedShot[] = [];
   await inOrder(entries, async (e) => {
-    hashes.add(sha256Of(new Uint8Array(await Bun.file(pngPath(dir, e)).arrayBuffer())));
+    const png = new Uint8Array(await Bun.file(pngPath(dir, e)).arrayBuffer());
+    shots.push({ e, hash: sha256Of(png) });
     return true;
   });
-  return [...hashes];
+  return shots;
 }
 
 /** What one `/known` call names: strings only, and only what was asked. */
@@ -37,17 +41,16 @@ async function askKnown(client: Client, buildId: string, part: string[]): Promis
 }
 
 /**
- * The hashes of `entries` the server holds. An empty set when it holds none, when it is older than
+ * The hashes of `shots` the server holds. An empty set when it holds none, when it is older than
  * this endpoint (a 404, said nothing about), or when the call failed (said once): the upload then
  * sends every PNG.
  */
 export async function knownImages(
   client: Client,
   buildId: string,
-  dir: string,
-  entries: SnapshotEntry[],
+  shots: HashedShot[],
 ): Promise<Set<string>> {
-  const asked = await hashesOf(dir, entries);
+  const asked = [...new Set(shots.map((s) => s.hash))];
   const known = new Set<string>();
   try {
     const parts: string[][] = [];

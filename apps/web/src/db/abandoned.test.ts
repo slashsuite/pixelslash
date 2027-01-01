@@ -4,6 +4,7 @@ import { ABANDONED_AFTER_MS, ABANDONED_REASON, sweepAbandoned } from "./abandone
 import { deleteOrg } from "./org-delete";
 import { createOrg, createProject } from "./orgs";
 import { builds, snapshots } from "./schema";
+import { unchangedShots } from "./schema-unchanged-shots";
 import { type TestDb, seededStore, testDb } from "#/test/store";
 import { must } from "#/test/must";
 
@@ -56,8 +57,9 @@ async function build(db: Db, projectId: string, over: Partial<typeof builds.$inf
 }
 
 async function shot(db: Db, buildId: string, createdAt: Date, name = "page") {
+  const id = crypto.randomUUID();
   await db.insert(snapshots).values({
-    id: crypto.randomUUID(),
+    id,
     buildId,
     name,
     platform: "web",
@@ -68,6 +70,7 @@ async function shot(db: Db, buildId: string, createdAt: Date, name = "page") {
     imageKey: `${name}.png`,
     createdAt,
   });
+  return id;
 }
 
 const read = async (db: Db, id: string) => {
@@ -110,6 +113,27 @@ describe("sweepAbandoned", () => {
     await shot(db, id, ago(HOUR), "new");
     expect(await sweep(db)).toEqual([]);
     expect((await read(db, id)).status).toBe("uploading");
+  });
+
+  test("an old build whose newest shot is an unchanged one without a row is untouched", async () => {
+    const { db, web } = await setup();
+    const baselineSnapshotId = await shot(
+      db,
+      await build(db, web, { status: "passed" }),
+      ago(SIX + 2 * HOUR),
+    );
+    const id = await build(db, web);
+    await db.insert(unchangedShots).values({
+      buildId: id,
+      name: "page",
+      platform: "web",
+      browser: "chromium",
+      viewport: "1280x720",
+      theme: "light",
+      baselineSnapshotId,
+      createdAt: ago(HOUR),
+    });
+    expect(await sweep(db)).toEqual([]);
   });
 
   test("an old build whose processingStartedAt is inside the limit is untouched", async () => {

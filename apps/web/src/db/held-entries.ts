@@ -1,9 +1,11 @@
-import { and, eq, exists, inArray, sql } from "drizzle-orm";
+import { and, eq, exists, inArray, isNull, sql } from "drizzle-orm";
 import {
   type Baselines,
   type SnapshotKey,
+  type PickOptions,
   type PickedShot,
   baselineFor,
+  pickOptions,
   selectBaselines,
   snapshotKeyOf,
 } from "./baselines";
@@ -11,9 +13,10 @@ import type { Build } from "./builds";
 import { inChunks } from "./chunks";
 import type { Db } from "./db";
 import { effectiveDefaultBranch, parentJoin, parentProjects } from "./effective";
-import { builds, flakes, projects, snapshots } from "./schema";
+import { flakes, projects, snapshots } from "./schema";
 import { unchangedShots } from "./schema-unchanged-shots";
 import { NATIVE } from "./stale";
+import { shotKey } from "./unchanged-shots";
 
 /**
  * Which shots of a build are held as `unchanged_shots` entries rather than rows: a shot that is
@@ -96,33 +99,49 @@ export const entryKeyed = (buildId: string, key: SnapshotKey) =>
     eq(unchangedShots.theme, key.theme),
   );
 
-/**
- * Delete the build's entry under `key`, only while the build is uploading: a shot sent again under
- * the key takes a row, and a finalise between a check and this delete leaves the entry be.
- */
-export const dropEntry = (db: Db, buildId: string, key: SnapshotKey) =>
-  db.delete(unchangedShots).where(
-    and(
-      entryKeyed(buildId, key),
-      exists(
-        db
-          .select({ one: sql`1` })
-          .from(builds)
-          .where(and(eq(builds.id, buildId), eq(builds.status, "uploading"))),
+/** Whether the build holds a row under the key of an `unchanged_shots` entry. */
+export const hasRow = (db: Db) =>
+  exists(
+    db
+      .select({ one: sql`1` })
+      .from(snapshots)
+      .where(
+        and(
+          eq(snapshots.buildId, unchangedShots.buildId),
+          eq(snapshots.name, unchangedShots.name),
+          eq(snapshots.platform, unchangedShots.platform),
+          eq(snapshots.browser, unchangedShots.browser),
+          eq(snapshots.viewport, unchangedShots.viewport),
+          eq(snapshots.theme, unchangedShots.theme),
+        ),
       ),
-    ),
   );
 
-/** Whether the build's shots may be held at all (a server-diff project), and on which branch. */
-export async function holdsFor(db: Db, build: Build): Promise<{ onBranch: boolean } | null> {
+/**
+ * Delete the entries of `buildId` whose keys it also holds rows for. Run after a batch writes its
+ * rows, as a PUT does after its own: an entry written meanwhile is dropped here, and one written
+ * after finds the row and is not written (`putHeldSnapshots`).
+ */
+export const dropTaken = (db: Db, buildId: string) =>
+  db.delete(unchangedShots).where(and(eq(unchangedShots.buildId, buildId), hasRow(db)));
+
+/** How the build's shots are held: on which branch, and with the pick its finalise makes. */
+export async function holdsFor(
+  db: Db,
+  build: Build,
+): Promise<{ onBranch: boolean; ci: boolean; options: PickOptions } | null> {
   const [project] = await db
     .select({ defaultBranch: effectiveDefaultBranch(), diffLocation: projects.diffLocation })
     .from(projects)
     .leftJoin(parentProjects, parentJoin)
     .where(eq(projects.id, build.projectId));
-  // A CI project's results are its CI job's: every shot is a row the job's results land on.
-  if (!project || project.diffLocation === "ci") return null;
-  return { onBranch: build.branch !== project.defaultBranch };
+  if (!project) return null;
+  const ci = project.diffLocation === "ci";
+  return {
+    onBranch: build.branch !== project.defaultBranch,
+    ci,
+    options: pickOptions(build, ci),
+  };
 }
 
 /** The keys of the project's open flaky shots. */
@@ -140,8 +159,12 @@ async function openFlakeKeys(db: Db, projectId: string): Promise<string[]> {
   return open.map(snapshotKeyOf);
 }
 
-/** The fields of the picks of `keys`, read by id. */
-async function basesOf(db: Db, baselines: Baselines, keys: Set<string>) {
+/**
+ * The fields of the picks of `keys`, read by id. For a `ci` project, less the picks the server
+ * measured while the project still diffed there: an entry would show their resolved options and
+ * review-UI boxes as its own, and a CI result is measured with the config alone.
+ */
+async function basesOf(db: Db, baselines: Baselines, keys: Set<string>, ci: boolean) {
   const ids = [...keys].flatMap((key) => baselines.byKey.get(key)?.shot.id ?? []);
   const rows = await inChunks(ids, 0, (part) =>
     db
@@ -150,7 +173,7 @@ async function basesOf(db: Db, baselines: Baselines, keys: Set<string>) {
         ...Object.fromEntries(SAME.map((f) => [f, snapshots[f]])),
       })
       .from(snapshots)
-      .where(inArray(snapshots.id, part)),
+      .where(and(inArray(snapshots.id, part), ci ? isNull(snapshots.resolvedDiff) : undefined)),
   );
   return new Map(rows.map((row) => [row.id, row]));
 }
@@ -162,63 +185,51 @@ export async function holdOf(
   {
     baselines,
     onBranch,
+    ci,
     keys,
     ownRows,
   }: Omit<Hold, "excluded" | "bases"> & {
+    ci: boolean;
     keys: Set<string>;
     ownRows: string[];
   },
 ): Promise<Hold> {
   const excluded = new Set([...(await openFlakeKeys(db, build.projectId)), ...ownRows]);
-  return { baselines, onBranch, excluded, bases: await basesOf(db, baselines, keys) };
+  return { baselines, onBranch, excluded, bases: await basesOf(db, baselines, keys, ci) };
 }
 
-const columns = (t: typeof snapshots | typeof unchangedShots) => ({
-  name: t.name,
-  platform: t.platform,
-  browser: t.browser,
-  viewport: t.viewport,
-  theme: t.theme,
-});
-
-/** The keys this build holds as rows and as entries, among shots named `names`. */
-async function keysHeld(db: Db, buildId: string, names: string[]) {
+/** The keys this build holds as rows, among shots named `names`. */
+export async function rowKeys(db: Db, buildId: string, names: string[]): Promise<string[]> {
   const rows = await inChunks(names, 1, (part) =>
     db
-      .select(columns(snapshots))
+      .select(shotKey(snapshots))
       .from(snapshots)
       .where(and(eq(snapshots.buildId, buildId), inArray(snapshots.name, part))),
   );
-  const entries = await inChunks(names, 1, (part) =>
-    db
-      .select(columns(unchangedShots))
-      .from(unchangedShots)
-      .where(and(eq(unchangedShots.buildId, buildId), inArray(unchangedShots.name, part))),
-  );
-  return { rows: rows.map(snapshotKeyOf), entries };
+  return rows.map(snapshotKeyOf);
 }
 
 /**
- * For shots sent to an uploading build: the base each held one is held against, by key, and the
- * entries the build already holds for keys that now take a row (a key sent again, its shot moved).
+ * For shots sent to an uploading build: the base each held one is held against, by key.
  */
 export async function holdsOfSent(db: Db, build: Build, shots: Map<string, HoldShot>) {
-  const nothing: SnapshotKey[] = [];
-  const none = { held: new Map<string, string>(), onBranch: false, dropped: nothing };
+  const none = { held: new Map<string, string>(), onBranch: false };
   const holds = shots.size > 0 ? await holdsFor(db, build) : null;
   if (!holds) return none;
   const keys = new Set(shots.keys());
-  const own = await keysHeld(db, build.id, [...new Set([...shots.values()].map((s) => s.name))]);
-  const baselines = await selectBaselines(db, build, keys);
-  const hold = await holdOf(db, build, { baselines, ...holds, keys, ownRows: own.rows });
+  const ownRows = await rowKeys(db, build.id, [...new Set([...shots.values()].map((s) => s.name))]);
+  const baselines = await selectBaselines(db, build, keys, holds.options);
+  const hold = await holdOf(db, build, {
+    baselines,
+    onBranch: holds.onBranch,
+    ci: holds.ci,
+    keys,
+    ownRows,
+  });
   const held = new Map<string, string>();
   for (const [key, shot] of shots) {
     const base = heldBase(shot, hold);
     if (base) held.set(key, base);
   }
-  const dropped = own.entries.filter((e) => {
-    const key = snapshotKeyOf(e);
-    return keys.has(key) && !held.has(key);
-  });
-  return { held, onBranch: holds.onBranch, dropped };
+  return { held, onBranch: holds.onBranch };
 }

@@ -20,15 +20,17 @@ const shots = (n: number) => ({
 
 describe("parseBatch", () => {
   test("each item is parsed as a PUT's meta, with its hash and flaky policy", () => {
-    const [held] = parseBatch({ snapshots: [{ ...META, sha256: SHA256, flaky: "skip" }] });
-    expect(held).toMatchObject({
+    const body = { snapshots: [{ ...META, sha256: SHA256, flaky: "skip" }] };
+    const { sent, onlyUnchanged } = parseBatch(body);
+    expect(onlyUnchanged).toBe(false);
+    expect(sent[0]).toMatchObject({
       sha256: SHA256,
       input: { name: "pricing", flaky: "skip", tags: [] },
     });
   });
 
   test("takes MAX_BATCH shots, and refuses one more", () => {
-    expect(parseBatch(shots(MAX_BATCH))).toHaveLength(MAX_BATCH);
+    expect(parseBatch(shots(MAX_BATCH)).sent).toHaveLength(MAX_BATCH);
     expect(() => parseBatch(shots(MAX_BATCH + 1))).toThrow(BadRequest);
   });
 
@@ -52,6 +54,7 @@ describe("parseBatch", () => {
     { why: "no list", body: {} },
     { why: "a list that is not one", body: { snapshots: "all" } },
     { why: "a body that is not an object", body: [] },
+    { why: "an onlyUnchanged that is not a boolean", body: { ...shots(1), onlyUnchanged: "yes" } },
   ])("$why is refused", ({ body }) => {
     expect(() => parseBatch(body)).toThrow(BadRequest);
   });

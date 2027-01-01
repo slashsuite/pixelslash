@@ -1,7 +1,7 @@
 import type { A11y } from "@slashsuite/pixelslash-engine/a11y-entry";
 import type { Composition } from "@slashsuite/pixelslash-engine/composition-entry";
 import { readPngSize } from "@slashsuite/pixelslash-engine/diff";
-import { SQL, and, count, eq, sql } from "drizzle-orm";
+import { SQL, and, count, eq, not, sql } from "drizzle-orm";
 import type { CiUpload } from "#/diff/ci-result";
 import { sha256Bytes } from "#/lib/crypto";
 import { type PartTimer, timeIf, timedBlobs } from "#/server/server-timing";
@@ -27,7 +27,7 @@ import {
 } from "./schema";
 import { buildShots, unchangedShots } from "./schema-unchanged-shots";
 import { shotById } from "./unchanged-shots";
-import { entryKeyed } from "./held-entries";
+import { entryKeyed, hasRow } from "./held-entries";
 
 export type Build = typeof builds.$inferSelect;
 
@@ -341,17 +341,19 @@ export async function finaliseBuild(
   expected: number,
   close: { timings?: BuildTimings | null; shotsPerBuild?: number | undefined } = {},
 ): Promise<Build> {
+  // An unchanged shot held without a row of its own is a delivered shot too (`unchanged_shots`).
+  // One whose key has just taken a row, and that is about to be dropped, is the same shot: counted once.
+  const narrow = db.$count(
+    unchangedShots,
+    and(eq(unchangedShots.buildId, build.id), not(hasRow(db))),
+  );
+  // Both in one statement: a diff already running can turn an entry into a row between two.
   const [held] = await db
-    .select({ n: count() })
+    .select({ rows: count(), narrow })
     .from(snapshots)
     // Removed markers are written by the diff, not uploaded, so they never count as deliveries.
     .where(and(eq(snapshots.buildId, build.id), heldShot()));
-  // An unchanged shot held without a row of its own is a delivered shot too (`unchanged_shots`).
-  const [narrow] = await db
-    .select({ n: count() })
-    .from(unchangedShots)
-    .where(eq(unchangedShots.buildId, build.id));
-  const actual = (held?.n ?? 0) + (narrow?.n ?? 0);
+  const actual = (held?.rows ?? 0) + (held?.narrow ?? 0);
   if (actual !== expected) throw new SnapshotCountError(expected, actual);
   // A retry after a lost reply: the build already moved on and is being, or has been, diffed.
   if (build.status !== "uploading") return build;

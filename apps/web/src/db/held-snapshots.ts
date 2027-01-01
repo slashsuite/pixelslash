@@ -1,5 +1,5 @@
 import { inOrder } from "@slashsuite/pixelslash-engine/in-order";
-import { Param, SQL, and, eq, getTableColumns, inArray, is, sql } from "drizzle-orm";
+import { Param, SQL, eq, getTableColumns, is, sql } from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { timeIf, type PartTimer } from "#/server/server-timing";
 import { type SnapshotKey, snapshotKeyOf } from "./baselines";
@@ -10,12 +10,12 @@ import {
   fieldsOf,
   stillUploading,
 } from "./builds";
-import { MAX_PARAMS, inChunks } from "./chunks";
+import { MAX_PARAMS } from "./chunks";
 import type { Db } from "./db";
 import { labelOpenFlakes } from "./flakes";
 import { heldImages } from "./held-images";
 import { type UploadHooks, refusedByHash } from "./image-deletes";
-import { dropEntry, entryKeyed, holdsOfSent } from "./held-entries";
+import { dropTaken, entryKeyed, holdsOfSent, rowKeys } from "./held-entries";
 import { tableCells } from "./insert-select";
 import { snapshots } from "./schema";
 import { unchangedShots } from "./schema-unchanged-shots";
@@ -89,7 +89,8 @@ function noRowUnder(buildId: string): { also: SQL; binds: number } {
  * Once written, the rows are checked against the orphan sweep (`refusedByHash`): a row whose image
  * the sweep may have deleted is removed again and its hash named in `missing`, as for a hash not held.
  * A shot that is its pick over again (`heldBase`) is written as an `unchanged_shots` entry, not a row:
- * no image, no measurement and a third of a row's index writes.
+ * no image, no measurement and a third of a row's index writes. `unchanged` gives the places in
+ * `sent` of those shots; with `onlyUnchanged` they are all that is stored, and the client sends the rest.
  *
  * `hooks` are for tests only.
  */
@@ -97,16 +98,19 @@ export async function putHeldSnapshots(
   { db, timer, hooks }: { db: Db; timer?: PartTimer | undefined; hooks?: UploadHooks | undefined },
   build: Build,
   sent: HeldShot[],
-): Promise<{ stored: number; missing: string[] }> {
+  onlyUnchanged = false,
+): Promise<{ stored: number; missing: string[]; unchanged: number[] }> {
   if (build.status !== "uploading") throw new BuildFinalisedError();
   const hashes = [...new Set(sent.map((s) => s.sha256))];
   const held = await timeIf(timer, "db", () => heldImages(db, build.projectId, hashes));
   const missing = hashes.filter((h) => !held.has(h));
   const byKey = new Map<string, typeof snapshots.$inferInsert>();
-  for (const { input, sha256 } of sent) {
+  const places = new Map<string, number>();
+  for (const [place, { input, sha256 }] of sent.entries()) {
     const image = held.get(sha256);
     if (!image) continue;
     const { name, platform, browser, viewport, theme } = input;
+    places.set(snapshotKeyOf(input), place);
     byKey.set(snapshotKeyOf(input), {
       id: crypto.randomUUID(),
       buildId: build.id,
@@ -119,24 +123,21 @@ export async function putHeldSnapshots(
     });
   }
   const holds = await timeIf(timer, "db", () => holdsOfSent(db, build, byKey));
-  // A key sent again whose shot now takes a row loses the entry it had, before the row is written.
-  await inOrder(holds.dropped, async (key) => {
-    await timeIf(timer, "db", () => dropEntry(db, build.id, key));
-    return true;
-  });
-  const rows = [...byKey].filter(([key]) => !holds.held.has(key)).map(([, row]) => row);
+  const rows = onlyUnchanged
+    ? []
+    : [...byKey].filter(([key]) => !holds.held.has(key)).map(([, row]) => row);
   const entries = [...holds.held].map(([key, base]) =>
     entryOf(build.id, byKey.get(key) ?? fail(), base, holds.onBranch),
   );
   await hooks?.beforeEntries?.();
-  const stored = [
-    ...(await writeRows({ db, timer }, build.id, rows)),
-    ...(await writeEntries({ db, timer }, build.id, entries)),
-  ];
+  const stored = await writeRows({ db, timer }, build.id, rows);
+  // A key held as an entry before, or by a request meanwhile, now takes its row instead.
+  if (rows.length > 0) await timeIf(timer, "db", () => dropTaken(db, build.id));
+  stored.push(...(await writeEntries({ db, timer }, build.id, entries)));
   // A finalise between the check above and a statement leaves that statement's shots unwritten. An
   // entry a PUT's row took the key from is not written either, and that shot is stored as the row.
   const taken = await rowsTaking(db, build.id, stored, entries);
-  if (stored.length + taken !== byKey.size) throw new BuildFinalisedError();
+  if (stored.length + taken !== rows.length + entries.length) throw new BuildFinalisedError();
   const images = [...held].map(([sha256, { imageKey }]) => ({ imageKey, sha256 }));
   const marked = await timeIf(timer, "db", () => refusedByHash(db, build.projectId, images, hooks));
   const imageOfRow = (key: SnapshotKey) => byKey.get(snapshotKeyOf(key));
@@ -153,7 +154,13 @@ export async function putHeldSnapshots(
   const refusedHashes = refused.map((s) => imageOfRow(s.key)?.imageSha256 ?? "");
   const keptRows = kept.flatMap((s) => (s.id === null ? [] : [{ ...s, id: s.id }]));
   await timeIf(timer, "flake", () => labelOpenFlakes(db, build.projectId, keptRows));
-  return { stored: kept.length, missing: [...new Set([...missing, ...refusedHashes])] };
+  return {
+    stored: kept.length,
+    missing: [...new Set([...missing, ...refusedHashes])],
+    unchanged: kept.flatMap((s) =>
+      s.id === null ? [places.get(snapshotKeyOf(s.key)) ?? fail()] : [],
+    ),
+  };
 }
 
 /** How many of `entries` were not written because the build now holds a row under the key. */
@@ -167,19 +174,7 @@ async function rowsTaking(
   const unwritten = entries.filter((e) => !written.has(snapshotKeyOf(e)));
   if (unwritten.length === 0) return 0;
   const names = [...new Set(unwritten.map((e) => e.name))];
-  const rows = await inChunks(names, 1, (part) =>
-    db
-      .select({
-        name: snapshots.name,
-        platform: snapshots.platform,
-        browser: snapshots.browser,
-        viewport: snapshots.viewport,
-        theme: snapshots.theme,
-      })
-      .from(snapshots)
-      .where(and(eq(snapshots.buildId, buildId), inArray(snapshots.name, part))),
-  );
-  const held = new Set(rows.map(snapshotKeyOf));
+  const held = new Set(await rowKeys(db, buildId, names));
   return unwritten.filter((e) => held.has(snapshotKeyOf(e))).length;
 }
 

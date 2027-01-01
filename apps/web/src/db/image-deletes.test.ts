@@ -115,7 +115,7 @@ describe("an upload against the orphan sweep", () => {
         await renameImage(ctx, row.id, "builds/elsewhere.png");
       },
     });
-    expect(reply).toEqual({ stored: 0, missing: [sha256] });
+    expect(reply).toEqual({ stored: 0, missing: [sha256], unchanged: [] });
     expect(await rows(ctx, build)).toEqual([]);
   });
 
@@ -175,6 +175,7 @@ describe("an upload against the orphan sweep", () => {
     ).toEqual({
       stored: 0,
       missing: [sha256],
+      unchanged: [],
     });
     expect(await rows(ctx, build)).toEqual([]);
   });

@@ -106,7 +106,7 @@ describe("an upload reads the marks after its row", () => {
     const build = await opened(ctx, 5);
     const reply = await putHeldSnapshots({ db }, build, [{ input, sha256 }]);
     await sweep.finish();
-    expect(reply).toEqual({ stored: 0, missing: [sha256] });
+    expect(reply).toEqual({ stored: 0, missing: [sha256], unchanged: [] });
     expect(await rows(ctx, build)).toEqual([]);
   });
 });

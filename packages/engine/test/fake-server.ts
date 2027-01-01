@@ -5,7 +5,8 @@ import { createHash } from "node:crypto";
  * It also holds the PNGs it is sent: `/known` names the ones it holds, and a shot sent by hash for
  * an image it does not hold is a 409 `image_unknown`, as the server's. With `batch` it also takes
  * `POST /builds/:id/snapshots/batch` and names the hashes it does not hold under `missing`; without
- * it that route is a 404, as on a server from before the endpoint.
+ * it that route is a 404, as on a server from before the endpoint. An `onlyUnchanged` batch is
+ * answered with the places of the shots `unchanged` says are their baselines.
  */
 export type Call = {
   method: string;
@@ -44,8 +45,12 @@ async function put(body: FormData, held: Set<string>): Promise<Response | undefi
 }
 
 /** The answer to a batch: a 404 without the endpoint, else the hashes it does not hold as `missing`. */
-function batched(call: Call, held: Set<string>, batch: boolean): Response {
+function batched(call: Call, held: Set<string>, { batch, unchanged }: Options): Response {
   if (!batch) return Response.json({ error: "not found" }, { status: 404 });
+  if (asksUnchanged(call))
+    return Response.json({
+      unchanged: batchedOf(call).flatMap((m, i) => (unchanged?.(m) ? [i] : [])),
+    });
   const hashes = batchedOf(call).flatMap((m) => (m.sha256 ? [m.sha256] : []));
   return Response.json({
     stored: hashes.filter((h) => held.has(h)).length,
@@ -54,9 +59,9 @@ function batched(call: Call, held: Set<string>, batch: boolean): Response {
 }
 
 /** What the stand-in answers once `failOn` has let a call through. */
-async function answer(call: Call, held: Set<string>, batch: boolean): Promise<Response> {
+async function answer(call: Call, held: Set<string>, options: Options): Promise<Response> {
   if (call.method === "POST" && call.url.endsWith("/snapshots/batch"))
-    return batched(call, held, batch);
+    return batched(call, held, options);
   if (call.method === "POST" && call.url.endsWith("/builds")) return Response.json({ id: "b1" });
   if (call.method === "POST" && call.url.endsWith("/known"))
     return Response.json({ known: askedOf(call).filter((h) => held.has(h)) });
@@ -81,6 +86,12 @@ const isMeta = (m: unknown): m is Meta =>
   typeof Reflect.get(m, "name") === "string" &&
   ["string", "undefined"].includes(typeof Reflect.get(m, "sha256"));
 
+type Options = { batch?: boolean; unchanged?: (meta: Meta) => boolean };
+
+/** Whether a batch call is the upload's first one, which stores only unchanged shots. */
+export const asksUnchanged = ({ body }: Call): boolean =>
+  typeof body === "object" && body !== null && Reflect.get(body, "onlyUnchanged") === true;
+
 /** The metas a batch call carried. */
 export function batchedOf(call: Call | undefined): Meta[] {
   const body = call?.body;
@@ -91,10 +102,7 @@ export function batchedOf(call: Call | undefined): Meta[] {
   return sent;
 }
 
-export function fakeServer(
-  failOn?: (call: Call) => Response | undefined,
-  options: { batch?: boolean } = {},
-) {
+export function fakeServer(failOn?: (call: Call) => Response | undefined, options: Options = {}) {
   const calls: Call[] = [];
   const held = new Set<string>();
   const fetch = async (url: string, init?: RequestInit) => {
@@ -108,7 +116,7 @@ export function fakeServer(
       body: typeof body === "string" ? JSON.parse(body) : body,
     };
     calls.push(call);
-    return failOn?.(call) ?? (await answer(call, held, options.batch === true));
+    return failOn?.(call) ?? (await answer(call, held, options));
   };
   return { calls, fetch };
 }
