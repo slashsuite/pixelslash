@@ -18,7 +18,7 @@
 
 # Use the bundled Dockerfile frontend and Google mirror to avoid Docker Hub limits on shared runners.
 FROM mirror.gcr.io/library/node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS node
-FROM mirror.gcr.io/oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4 AS base
+FROM mirror.gcr.io/oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS base
 WORKDIR /opt/pixelslash
 
 FROM base AS build

@@ -10,7 +10,7 @@
 # Pass the image digest at run time (-e PIXELSLASH_IMAGE_DIGEST=sha256:…) and the
 # fingerprint records it; without it the fingerprint records the version below.
 
-FROM oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4 AS base
+FROM oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS base
 
 # The font set: Liberation 2.1.5 (metric-compatible with Arial, Times New Roman,
 # Courier New), DejaVu 2.37 (wide coverage, fontconfig's default sans/serif/mono)

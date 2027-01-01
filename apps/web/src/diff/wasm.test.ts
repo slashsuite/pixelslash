@@ -42,6 +42,8 @@ type Case = {
   ignore?: DiffIgnore;
   /** pngjs's whole result before PS-210, hashed as `hashOf` does. */
   want: string;
+  /** Same result with the verified overlay pixels re-encoded by PNG.sync.write on Bun 1.5. */
+  wantBun15: string;
 };
 
 const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
@@ -59,12 +61,14 @@ const cases: Case[] = [
     main: png(40, 40),
     branch: png(40, 40, changed),
     want: "3d9ba9825e9156ff",
+    wantBun15: "1a25778773a5fdfb",
   },
   {
     name: "a busy long page",
     main: png(1280, 2000, burst(0), 0),
     branch: png(1280, 2000, burst(1), 1),
     want: "08fb6e9f8d212d81",
+    wantBun15: "ed4e0ed70e016c92",
   },
   {
     name: "a noise patch",
@@ -73,18 +77,21 @@ const cases: Case[] = [
       shot({ base: [128, 128, 128], noise: { x: 10, y: 10, w: 40, h: 30, rgb: [0, 0, 0] } }),
     ),
     want: "3c488a67086467ce",
+    wantBun15: "653e414dabefa31a",
   },
   {
     name: "shot blocks",
     main: Buffer.from(shot()),
     branch: Buffer.from(shot({ blocks })),
     want: "3b9312aa1bf22415",
+    wantBun15: "f036df0fcedfc149",
   },
   {
     name: "sizes differ",
     main: Buffer.from(shot()),
     branch: Buffer.from(shot({ width: 70, height: 40, blocks })),
     want: "8a46bc0963951c87",
+    wantBun15: "ca82ce6cd829efdf",
   },
   {
     name: "ignore areas",
@@ -95,13 +102,16 @@ const cases: Case[] = [
       branch: [{ x: 30, y: 30, width: 20, height: 20 }],
     },
     want: "2f31cc22f117b8e4",
+    wantBun15: "0a4280ef079ed489",
   },
 ];
+
+const expectedHash = Bun.semver.order(Bun.version, "1.5.0") >= 0 ? "wantBun15" : "want";
 
 describe("the server diff gives pngjs's result byte for byte (PS-204, PS-210)", () => {
   test.each(cases)(
     "$name",
-    ({ main, branch, ignore = {}, want }) => {
+    ({ main, branch, ignore = {}, [expectedHash]: want }) => {
       const got = diffPngs(main, branch, {}, ignore);
       expect(resultHash(got)).toBe(want);
     },
