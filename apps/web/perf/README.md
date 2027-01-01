@@ -173,7 +173,8 @@ server's speed); one corpus, one set of sizes, and a single run per N (plus the 
 and no Node-to-workerd hop. This section is what that measured **on a development machine, not on the CT**:
 a builder could not deploy a branch to the CT (`update.sh` reset it to `origin/main`; since PS-225
 `release.sh` deploys any clean commit), and a 500-shot
-run adds about 2.6 GB to a disk that had 2.9 GB free after PS-214. The CT run is still owed (below).
+run adds about 2.6 GB to a disk that had 2.9 GB free after PS-214. Independent operators can use
+the optional memory check below for their own instance.
 
 **Method.** Same harness, same corpus, same commit (**88ee718**'s product code plus `serve.ts`), one
 arm after the other on a fresh `.wrangler/state` and fresh units: `rss-burst.ts --local 1` drives
@@ -209,7 +210,8 @@ Peak `VmHWM` by process (MB), idle and after each burst has settled (+180 s):
 - **The sidecar is unchanged** (27 idle, 411 to 425 at its peak): it is the same process.
 - `GET /` probes never failed on the `serve.ts` arm (0 of 16, 82 and 183); the slowest answer was
   0.2, 2.4 and 9.9 s, against 0.2, 0.3 and 3.8 s under vite. The slow ones are the 500-shot PUTs
-  and finalize with a busy desktop and no cap; the CT run is where this matters.
+  and finalize with a busy desktop and no cap. An optional run on your own container can show the
+  effect of its memory cap.
 
 **ECONNRESET (ob 1876).** None on `serve.ts`: the CLI-shaped driver sent 1, 2 and 4 finalizes
 back to back (4 hand-offs in all, the next one sent the moment the last answered) straight to workerd's own socket
@@ -221,7 +223,7 @@ itself), so the pooled socket 1876 had to reset does not exist. What is left is 
 of the connection: a client whose keep-alive socket workerd closes 50 ms after a long answer.
 Bun's `fetch` does reset on that (a stand-in server that closes 40 ms after answering, then a
 second request 5 ms later: 20 of 40 failed), and workerd on the desktop keeps an idle socket
-15 s, so whether the CT's workerd closes early is for the CT run to show. If it does, the
+15 s, so whether the CT's workerd closes early can be measured with the optional check below. If it does, the
 real consequence is bounded: `upload-client.ts` retries a network error at 1, 2, 4, 8 and 15 s
 and the finalize is resumable ("until measured"), so the CLI pays a second, not a failure.
 
@@ -239,7 +241,9 @@ PS-214's settled workerd on the CT (850 to 960 MB at 200 and 500 shots against 4
 here), and on the CT's figure `serve.ts` (115) + workerd (960) is ~1.07 GB: a cap lowered by the
 saving would sit under it. Lowering needs the CT's own numbers.
 
-**Owed after the land**: deploy with `deploy/ssh/release.sh` (PS-225), then `perf/run.sh` on the CT (check
-`df -h /` first, the disk note above) and read the settled workerd, the cgroup peak, and whether
-any finalize hits `ECONNRESET` (`journalctl -u pixelslash-web`, and the driver stops on a failed
-request). That is the PS-217 Q10 number and the basis for any lower cap.
+**Optional check for independent self-host operators.** Before lowering a memory cap on your own test
+instance, check free disk space (`df -h /`, see the disk note above) and follow [Re-run](#re-run).
+Pass your test instance's URL, org and Proxmox connection with `--server`, `--org`, `--ssh` and
+`--ct`. Quote the full SSH command as one argument. Check settled workerd memory, the cgroup
+peak and `journalctl -u pixelslash-web` for `ECONNRESET` during finalize. The driver stops on a
+failed request.

@@ -3,7 +3,8 @@
 TanStack Start on Cloudflare Workers, D1 via Drizzle, R2 for the shots, GitHub sign-in. CI uploads
 builds with `pixelslash upload`; people review them here.
 
-To run your own: [`SELF-HOST.md`](SELF-HOST.md), from an empty Cloudflare account (or a box on your LAN) to a first upload.
+[pixelslash.dev](#deploy-to-cloudflare-pixelslashdev) is the sole managed service. For an independent
+installation, see [`SELF-HOST.md`](SELF-HOST.md) for Docker, your own Cloudflare account or a private network.
 
 ## Self-host in 5 minutes
 
@@ -36,7 +37,7 @@ registry: the image is built from this checkout.
 
 What it does (`deploy/docker/start.ts`, `docker/self-host/`):
 
-- The app is the production build on Miniflare, as on [the LAN box](#run-it-on-the-proxmox-server), through
+- The app is the production build on Miniflare, as on [an independent Proxmox self-host](#run-it-on-the-proxmox-server), through
   the same `deploy/ssh/serve.ts` options. Its `Db` and `orgBlobs` are the Cloudflare ones, backed by
   files under `/data/state/v3`, so the code is the hosted app's.
 - On every start it applies any pending `drizzle/` migration before it listens. It records each one
@@ -124,7 +125,7 @@ CLI): bodies, cookies, query strings, auth headers, tokens and image data are dr
 and breadcrumbs are removed. `src/server/sentry.test.ts` and `e2e/sentry.spec.ts` assert it against a
 local fake ingest.
 
-**Deploy.** The CT keeps the DSN in `apps/web/.dev.vars.e2e` as `SENTRY_DSN=…`. `release.sh` can
+**Optional Proxmox self-host.** The container keeps the DSN in `apps/web/.dev.vars.e2e` as `SENTRY_DSN=…`. `release.sh` can
 also carry it: with `PIXELSLASH_SENTRY_DSN` set, it goes into the tarball as a mode 600
 `.sentry-dsn` (never on a command line, never printed), and `update.sh` saves it into the CT's
 `.dev.vars.e2e` and deletes the carried file. `update.sh` then stamps the release's own
@@ -134,9 +135,10 @@ also carry it: with `PIXELSLASH_SENTRY_DSN` set, it goes into the tarball as a m
 
 1. Create a project in sentry.io (platform: Cloudflare Workers or JavaScript) and copy its DSN.
 2. Keep it in a secret store; set the variables any way you like.
-3. Deploy with it: `PIXELSLASH_SENTRY_DSN=<dsn> apps/web/deploy/ssh/release.sh "$(git rev-parse HEAD)"`
-   (the same command as the deploy above). Or put `SENTRY_DSN=<dsn>` in the CT's
-   `apps/web/.dev.vars.e2e` and deploy the current sha again.
+3. For pixelslash.dev, set the DSN using the [production Cloudflare instructions](#deploy-to-cloudflare-pixelslashdev).
+   For a Proxmox self-host, set `PIXELSLASH_SENTRY_DSN` when running the
+   [self-host release script](#run-it-on-the-proxmox-server), or put `SENTRY_DSN` in the container's
+   `apps/web/.dev.vars.e2e` before updating it.
 4. For the CLI, set `PIXELSLASH_SENTRY_DSN` where it runs (CI secrets); see "Error reporting" in [`docs/cli.md`](../../docs/cli.md).
 
 ## Operator health (`/_admin`, PS-330)
@@ -289,7 +291,7 @@ the sweeps above, or plan a move.
 `release.sh` asks the CT how much is free under `/home/pixelslash` before it builds anything, and refuses
 under 1 GiB with the free space it found; nothing is built or sent. A release unpacks and installs beside the
 serving one, and a full disk fails the app's own writes too. `update.sh` then removes what the CT holds for
-nothing: the old checkout's `node_modules` (each release installs its own) and Miniflare's local trace store
+nothing: `node_modules` in the shared directory (each release installs its own) and Miniflare's local trace store
 (`.wrangler/state/v3/observability`). The deploy's D1 calls (`wrangler d1 --local`) wrote it; they now run with
 `X_LOCAL_OBSERVABILITY=false`, so it does not grow back. `serve.ts` and `deploy/retention.ts` call Miniflare's
 API, which keeps no trace store unless asked.
@@ -567,23 +569,25 @@ To start over, stop the server and remove `.wrangler/state`.
 
 ## Deploy to Cloudflare (pixelslash.dev)
 
-The hosted app (PS-277) is `env.production` in `wrangler.jsonc`: the Worker `pixelslash-web-production` on the
-custom domain `pixelslash.dev`, D1 `pixelslash` (WEUR), R2 `pixelslash-blobs` and the queue
-`pixelslash-explain`, all in the maintainer's account. It is a named env, built with
-`CLOUDFLARE_ENV=production`, so the top level keeps its placeholder D1 id and no route: `vite dev`, the
-unnamed build, the e2e build and the LAN CT read the same config as before. Deploy checks the generated
-Worker name and custom domain before applying migrations. (For your own account, use
+The sole managed review app runs on Cloudflare. It uses `env.production` in `wrangler.jsonc`: the
+Worker `pixelslash-web-production` on the custom domain `pixelslash.dev`, with D1 `pixelslash` (WEUR),
+R2 `pixelslash-blobs` and the queue `pixelslash-explain`. Build it with
+`CLOUDFLARE_ENV=production`. The production D1 ID and route are defined only in that environment.
+Proxmox self-hosts build with `env.e2e`. Deploy checks the generated Worker name and custom domain
+before applying migrations. (For your own account, use
 [`SELF-HOST.md`](SELF-HOST.md).) It is still a production build to the stub guard: it refuses to start
 pointed at anything but github.com.
 
 ### From CI: the deploy workflow
 
-Production deploys run from `.github/workflows/deploy.yml`. Every push to `main` starts it: it waits for that
+Every push to `main` automatically starts [Deploy](../../.github/workflows/deploy.yml), which waits for that
 commit's CI jobs `changes`, `gate`, `web` and `example`, and once they pass the `deploy` job, named after
 the sha, runs in the `production` environment with no approval. `visual` and `self-host` do not count:
 `visual` uploads to pixelslash.dev itself, so a broken production would block its own fix. The run's summary
 names the commit and its subject. The job runs the steps below in order: the production build, the target
 check, the D1 migrations, `wrangler deploy` with `SENTRY_RELEASE`, `scripts/check-commit.ts` and `web:smoke`.
+After landing a change, confirm the production run deployed the intended commit by checking that
+**Check the live commit** and **Smoke** passed.
 
 While it waits on CI, a push's run stops with no deploy as soon as `main` moves past its commit (the newer
 push's run deploys), fails when no CI run for the commit has appeared after 10 minutes (CI disabled, say), and
@@ -794,38 +798,37 @@ that adds a table or a foreign key, and at least once a quarter.
 
 ## Run it on the Proxmox server
 
-The same local server, on a Proxmox host instead of your machine, so the dashboard is up without
-anything running here. It is **LAN only**: sign-in is still the GitHub stand-in, so anyone who can
-reach the address signs in as `e2e-octocat` and sees every org. No port forward, no tunnel, no
-public DNS. Real GitHub sign-in is a later ticket.
+This is an optional reference for operators running an independent self-host on a private network.
+See [the container setup](SELF-HOST.md#on-your-own-box) for prerequisites. The GitHub stand-in signs
+everyone who can reach it in as `e2e-octocat`, with access to every org. Keep it on a private network
+without port forwarding, a public tunnel or public DNS.
 
 | | |
 | --- | --- |
 | Dashboard | `http://<ct-address>:3000` |
 | Stand-in | `http://<ct-address>:4174` (the browser is sent there to sign in) |
-| Container | CT `$CT` `pixelslash` on the Proxmox host `$SSH_HOST`: Debian 13, unprivileged, 4 vCPU, 9216 MiB, 10 GB on `local-lvm`, starts on boot. The address is static in the CT config, below the router's DHCP pool. |
+| Container | An unprivileged systemd container with a static address on your Proxmox host. Enable startup on boot if you want it to start with the host. Set `CT` to its container ID and `SSH_HOST` to your Proxmox host. |
 | Releases | `/home/pixelslash/releases/<sha>/`, user `pixelslash`, one per deploy, built on the machine that deploys; `releases/current` is the one serving. The last 3 are kept. Bun is in `~pixelslash/.bun`, Node 24 (for wrangler) in `/usr/local`. |
-| Old checkout | `/home/pixelslash/pixelslash`, the git checkout the CT served from and built in before PS-225. Nothing runs from it now; it holds the state and the secrets below. |
-| State | D1 and R2 in the old checkout's `apps/web/.wrangler/state` on the CT's disk; every release's `apps/web/.wrangler/state` links to it, so it is kept across restarts, deploys and rollbacks. |
+| Shared directory | `/home/pixelslash/pixelslash` holds persistent state and configuration for the release scripts. |
+| State | D1 and R2 in the shared directory's `apps/web/.wrangler/state` on the CT's disk; every release's `apps/web/.wrangler/state` links to it, so it is kept across restarts, deploys and rollbacks. |
 | Units | `pixelslash-stub` (`bun e2e/github-stub.ts`) and `pixelslash-web` (`bun deploy/ssh/serve.ts`: the production build on Miniflare, no vite), from `deploy/ssh/`, in `releases/current/apps/web`. Both restart on failure and start on boot. The server diff runs in `pixelslash-web` (below). `pixelslash-watchdog.timer` restarts `pixelslash-web` when it is active and silent (below). |
 
 `deploy/ssh/serve.ts` calls Miniflare's API on the build (`dist/server` is the Worker, `dist/client` the
-assets): the D1 and R2 in `.wrangler/state/v3` that `vite preview` kept, the `wrangler.json` vars with
-`.dev.vars` over them, the explain queue. It listens on `0.0.0.0:3000`; `HOST` and `PORT` move it (the
-Rust front door of PS-217 will set `127.0.0.1` and `3001`). It does not migrate or build: the deploy does.
+assets), with D1 and R2 in `.wrangler/state/v3`, the `wrangler.json` vars with `.dev.vars` over them,
+and the explain queue. It listens on `0.0.0.0:3000` by default. Set `HOST` and `PORT` to override.
+The release scripts handle the build and migrations.
 
 The build is the `e2e` environment's with three values replaced. `apps/web/.dev.vars.e2e` on the CT
 (mode 600, gitignored, never in git) sets `GITHUB_OAUTH_BASE=http://<ct-address>:4174`, so the
 browser on another machine is sent to the stand-in at the CT's address rather than its own
 `localhost`, a random `IMAGE_SIGNING_SECRET`, and the deployment's `MODEL_KEY_SECRET` (without it
-the CT would seal keys under the `e2e` env's fixed test value). It lives in the old checkout and never
+the CT would seal keys under the `e2e` env's fixed test value). It lives in the shared directory and never
 leaves the CT: the build runs on the deploying machine, which ships no `.dev.vars`, and the deploy copies the
 CT's file into the release's `dist/server/.dev.vars` (mode 600), where `serve.ts` reads it. The `e2e`
 env in `wrangler.jsonc`, and so the tests, are unchanged.
 
-**Deploy (PS-225): the CT never builds.** A build beside the running workerd did not fit in the
-CT's memory, so the build runs on the deploying machine and the CT gets the result. From a clean checkout of
-the commit (main, after the merge):
+**Updating your own instance.** The release script builds on your machine and sends the artifacts
+to your container. Run it from a clean checkout of the commit you want to install:
 
 ```bash
 PIXELSLASH_LAN_SSH=root@$SSH_HOST PIXELSLASH_LAN_CT=$CT PIXELSLASH_LAN_SSH_KEY=~/.ssh/<key> \
@@ -929,8 +932,8 @@ fed 1280x16800 diffs, the diff process wedged the same way and stayed wedged pas
 - **No `MemoryHigh` and no swap.** Over `MemoryMax` the kernel kills the process, the unit fails,
   and `Restart=` brings it back. The same overload with no High was killed within seconds.
 - **One unit holds it all.** Every server diff runs in `pixelslash-web`, so its `MemoryMax` is
-  4000M: the 2500M it had, the 1000M of the diff process it replaced and 500M of headroom. The bundle renderer has its own 4800M beside it, so the two fit the CT's 9216 MiB; the stub is small. The Proxmox host is
-  overcommitted, so the limit is a ceiling, not a reservation.
+  4000M: the 2500M it had, the 1000M of the diff process it replaced and 500M of headroom. The bundle renderer has its own 4800M beside it. Size your container for both limits if you enable the renderer, with room for the stub
+  and system services.
 - **The limit rests on these numbers** (PS-464), measured locally with `perf/web-burst.ts` on one
   `systemd-run --user` unit shaped like the CT's (`MemoryMax=4000M`, `MemorySwapMax=0`, no
   `MemoryHigh`, `OOMPolicy=stop`), on synthetic busy PNGs with every pixel changed, three uploaders
@@ -978,7 +981,8 @@ pool. Preview only; the Cloudflare deploy does not run it.
 a client reaches it directly, so there is no pool socket to reset and the plugin is not on its path
 (it stays for `vite preview` on a development machine). A client whose keep-alive socket workerd closes right
 after a long answer can still see a reset; the CLI retries a network error for 30 s (1, 2, 4, 8 and 15 s), and a
-finalize is resumable. Whether the CT's workerd does that is checked by the CT run in `perf/README.md`.
+finalize is resumable. Independent operators can check for these resets with the
+[optional memory check](perf/README.md#ps-220-servets-in-place-of-vite-preview-desktop-ab).
 
 ### The bundle renderer (opt-in)
 

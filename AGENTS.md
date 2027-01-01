@@ -43,7 +43,7 @@ bunx moon run cli:test-built
 bunx moon run web:test-local-build
 ```
 
-Run [deployed smoke](docs/contributor-reference.md#test-layers) after each pixelslash.dev or self-host deploy. For capture, diff or report changes, run a real comparison and open and inspect its `report.html`.
+If you operate an independent self-host, run [deployed smoke](docs/contributor-reference.md#test-layers) after updating it. For capture, diff or report changes, run a real comparison and open and inspect its `report.html`.
 
 ## Flaky tests come first
 
@@ -55,7 +55,7 @@ File flakes immediately with failing output and run. Finish work in flight and f
 - Use Conventional Commits for commits, PR titles and squash subjects. Scope by area. Use `feat`, `fix` or `perf` for user-facing changes that belong in the changelog. Put GitHub issue numbers at the end when cited. Keep private IDs out of new branches, commits and PRs. No `Co-Authored-By` trailers or AI attribution in commits or PRs. Mark CLI contract or upload API breaks with `!` or a `BREAKING CHANGE:` footer, subject to invariant 7.
 - Require the PixelSlash PR check to pass before merge unless the PR says why no shot can change. The [visual job](.github/workflows/ci.yml) captures synthetic data only. Outside the web filter, record a skipped build without changing the baseline. Forks without the upload secret skip.
 - Use `chore(release): @slashsuite/pixelslash <version>` for release commits. Prepare CLI versions, lockfile and changelog with `bun run release:prepare`. Use the [release workflow](.github/workflows/release.yml) on `v*` tags to publish.
-- Main pushes trigger [production Deploy](.github/workflows/deploy.yml). After web or imported changes land, the maintainer deploys the merged revision from a clean checkout using `apps/web/deploy/ssh/release.sh`. Follow the [web README](apps/web/README.md#run-it-on-the-proxmox-server) and [self-host guide](apps/web/SELF-HOST.md).
+- Cloudflare serves the sole managed instance at pixelslash.dev. Main pushes trigger [production Deploy](.github/workflows/deploy.yml) automatically. Verify that the live build commit matches the deployed revision and that smoke passed, as described in the [web README](apps/web/README.md#deploy-to-cloudflare-pixelslashdev). The [self-host guide](apps/web/SELF-HOST.md) is for independent operators.
 
 ## Public repo constraints
 

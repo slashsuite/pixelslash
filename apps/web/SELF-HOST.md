@@ -2,7 +2,8 @@
 
 What each way costs per month: [What it costs to run](../../docs/help/what-it-costs.md).
 
-Three ways to run the review app (`apps/web`) yourself:
+pixelslash.dev is the sole managed PixelSlash service. To run an independent instance, choose one
+of these options:
 
 - **In Docker**: one image and one volume, with real GitHub sign-in and no Cloudflare account. `docker
   compose up` in `docker/self-host/`; the steps are in [README.md, "Self-host in 5
@@ -13,7 +14,7 @@ Three ways to run the review app (`apps/web`) yourself:
 - **[On your own box](#on-your-own-box)**: a Proxmox container on your network, served by Miniflare. LAN only, with
   a GitHub stand-in for sign-in. No Cloudflare account.
 
-Both take uploads from the same CLI. Nothing here needs our account, zone or bucket: every name below is
+All three take uploads from the same CLI. Nothing here needs our account, zone or bucket: every name below is
 yours to choose, and the ones in `wrangler.jsonc` are only defaults.
 
 ## What anyone who can reach it can do
@@ -247,10 +248,9 @@ migration (step 4), `bun run build && bunx wrangler deploy`.
 
 ## On your own box
 
-The deploy this repo uses for its own LAN server, with our addresses taken out. A Proxmox host runs a
-container, a script on your machine builds a release and pushes it in, and the container switches to it and
-rolls back if the new one does not come up. D1 and R2 are Miniflare's, on the container's disk. No Cloudflare
-account.
+This optional setup runs the review app in a Proxmox container on your own private network. The release
+script builds on your machine, copies the build into your container and rolls back if the new release fails
+to start. Miniflare stores D1 and R2 on the container's disk. It runs without a Cloudflare account.
 
 **It is LAN only.** Sign-in is the GitHub stand-in (`e2e/github-stub.ts`): everyone who can reach the address
 signs in as `e2e-octocat` and sees every org. No port forward, no tunnel, no public DNS. For real sign-in, use
@@ -309,5 +309,5 @@ the `remote` block in the script does: build, pack the tarball the way the scrip
 
 `release.sh` can also carry a Sentry DSN, the GitHub App (`PIXELSLASH_GITHUB_APP_ID`,
 `PIXELSLASH_GITHUB_APP_KEY`, `PIXELSLASH_PUBLIC_URL`) and, on the container, an AI explain helper. The server diff
-runs in the web unit, up to `DIFF_LIMIT_MPX`, and an opt-in renderer for Storybook bundles (`RENDER_URL`). These, the memory caps and the rest are in `README.md`, "Run it on the Proxmox
-server".
+runs in the web unit, up to `DIFF_LIMIT_MPX`, and the Storybook bundle renderer is opt-in (`RENDER_URL`).
+See the [optional Proxmox reference](README.md#run-it-on-the-proxmox-server) for details and memory limits.
